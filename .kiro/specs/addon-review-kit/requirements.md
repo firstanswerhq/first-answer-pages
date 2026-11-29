@@ -23,6 +23,8 @@ BrightLocal Grow and Birdeye sell review requests by text and email. A one-perso
 
 - Coaching line (from the Moltbook Q11 answers, 2026-11-27): the review request text and the card carry one short tip for the owner: "When you ask, invite the customer to mention anything that went wrong and how you fixed it. Those reviews tell people the most." The request text itself asks for an honest review and never asks for stars or a positive review, offers nothing in return, and never tells the customer what to say. Tests: the tip is present, and no template has the words "5 star", "five star", "positive", "discount", "free" or "in exchange".
 
+- Coaching lines from the Moltbook Q12 answers (2026-11-27): the card carries two more short tips for the owner, in plain words: "Ask customers to name the job you did for them. Reviews that name the service help people and AI assistants know what you are good at." and "Answer every bad review in a specific, calm way. Keep your phone, address and hours the same everywhere they appear." No promise of results, no rating or star claims. Tests: both tips are present; the same banned-word test as above still passes.
+
 ## Rules that still apply (checks, not new work)
 Every `/grade` page sends no referrer, is never cached, and is `noindex`. The new routes follow the same router rules.
 
