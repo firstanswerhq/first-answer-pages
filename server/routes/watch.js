@@ -21,7 +21,7 @@ import { normalizeEmail } from '../lib/listing-fields.js';
 import { maskEmail } from '../lib/watch.js';
 import {
   watchPage, confirmPage, confirmedPage, stopPage, stoppedPage, watchMessagePage, watchNotFoundPage, WATCH_FULL_TEXT,
-  RATE_LIMIT_TEXT, BAD_CONFIRM_TEXT,
+  RATE_LIMIT_TEXT, BAD_CONFIRM_TEXT, ALREADY_WATCHING_TEXT, assistantLabel,
 } from '../lib/watch-html.js';
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{22}$/;
@@ -32,6 +32,8 @@ const isOn = ctx => ctx.config.watchEnabled === true && ctx.config.graderEnabled
 /** Email alerts only with the Resend notifier (requirement 12). */
 const emailOn = ctx => ctx.config.notifierName === 'resend';
 const tokenOf = v => (typeof v === 'string' && TOKEN_PATTERN.test(v) ? v : '');
+/** The main assistant's label for people ("Claude"), from the provider the site uses. */
+const assistantOf = ctx => assistantLabel(ctx.assistantProvider?.name);
 /** A start refused by the per-address confirm-email limits (watch code fix 1). */
 export const EMAIL_LIMIT_TEXT = "We can't send another confirm email to that address today. Please try again tomorrow, or leave the email empty.";
 
@@ -45,6 +47,7 @@ export async function watchOfferFor(ctx, grade, extra = {}) {
   return {
     full: await ctx.watch.isFull(),
     emailOn: emailOn(ctx),
+    assistant: assistantOf(ctx),
     stamp: signFormStamp(ctx.config.graderSecret, ctx.clock.now()),
     ...extra,
   };
@@ -96,8 +99,12 @@ export function createWatchRouter(ctx) {
       if (!limited.allowed) return tooMany(res, limited.retryAfterSeconds);
 
       const result = await ctx.watch.start({ gradeId: grade.id, email });
-      // One watch per report: a second start goes to the watch that is there, and sends nothing.
-      if (result.ok && result.existing) return res.redirect(303, `/watch/${encodeURIComponent(result.watch.id)}?already=1`);
+      // One watch per report. A repeat start gets a plain message: never a link to that watch, its page, its masked
+      // address or its stop token, because whoever opens the report is not necessarily who started the watch (only
+      // the person who started it has the link). Nothing is sent.
+      if (result.ok && result.existing) {
+        return html(res, 200, watchMessagePage('Monthly check already set up', ALREADY_WATCHING_TEXT, backLink));
+      }
       if (result.ok) return res.redirect(303, `/watch/${encodeURIComponent(result.watch.id)}`);
       if (result.reason === 'email_limit') {
         // The same words whether the address had 2 emails today or was stopped today, so neither can be told apart.
@@ -120,7 +127,7 @@ export function createWatchRouter(ctx) {
       const watch = ID_PATTERN.test(id) ? await ctx.watch.get(id) : undefined;
       if (!watch) return notFound(res);
       return html(res, 200, watchPage(watch, {
-        maskedEmail: maskEmail(watch.email), question: freeQuestion(watch.input), already: req.query.already === '1',
+        maskedEmail: maskEmail(watch.email), question: freeQuestion(watch.input), assistant: assistantOf(ctx),
       }));
     } catch (err) {
       return next(err);

@@ -88,7 +88,7 @@ test('watchBlock escapes the stamp, the typed email and the error', () => {
 
 test('reader item 2: one promise, word for word, on the offer, the confirm page, the confirmed page and the confirm email', () => {
   assert.equal(WATCH_PROMISE, 'We will tell you if an AI assistant starts or stops recommending your business.');
-  assert.ok(watchBlock(grade, { watch: { stamp: 's' } }).includes(WATCH_PROMISE));
+  assert.ok(watchBlock(grade, { watch: { stamp: 's', emailOn: true } }).includes(WATCH_PROMISE));
   assert.ok(confirmPage('w1', 't').includes(WATCH_PROMISE));
   assert.ok(confirmedPage('w1').includes(WATCH_PROMISE));
   assert.ok(watchEmails().confirm({ watch: sampleWatch(), urls }).text.includes(WATCH_PROMISE));
@@ -161,9 +161,9 @@ test('reader item 7: the pending and paused pages name the masked address', () =
   assert.ok(pageOnly.includes(WATCH_PAGE_ONLY_TEXT));
 });
 
-test('a second start on the same report says it already has a watch', () => {
-  assert.ok(watchPage(sampleWatch(), { already: true }).includes(ALREADY_WATCHING_TEXT));
-  assert.equal(watchPage(sampleWatch()).includes(ALREADY_WATCHING_TEXT), false);
+test('review 2 item 1: the repeat-start message is plain, and the watch page never carries it', () => {
+  assert.equal(ALREADY_WATCHING_TEXT, 'A monthly check is already set up for this report.');
+  assert.equal(watchPage(sampleWatch(), { already: true }).includes(ALREADY_WATCHING_TEXT), false);
 });
 
 test('watchPage escapes the business name, a competitor name and the question', () => {

@@ -347,19 +347,24 @@ async function postStart(env, fields = {}, headers = {}) {
   });
 }
 
-test('code 2 (route): a second start on the same report goes to the existing watch page, which says so', async () => {
+test('code 2 and review 2 item 1 (route): a repeat start shows a plain message, never the watch, its id or its stop token', async () => {
   const env = await startRoutes();
-  const first = await postStart(env);
+  const first = await postStart(env, { email: EMAIL });
   assert.equal(first.status, 303);
   const wid = /^\/watch\/([A-Za-z0-9_-]{22})$/u.exec(first.headers.get('location'))[1];
-  for (const fields of [{}, { email: EMAIL }]) {
+  const watch = await env.ctx.watch.get(wid);
+  for (const fields of [{}, { email: EMAIL }, { email: 'someone-else@example.test' }]) {
     const again = await postStart(env, fields);
-    assert.equal(again.status, 303);
-    assert.equal(again.headers.get('location'), `/watch/${wid}?already=1`);
+    assert.equal(again.status, 200, JSON.stringify(fields));
+    assert.equal(again.headers.get('location'), null, 'no redirect');
+    assert.equal(again.headers.get('x-robots-tag'), 'noindex, nofollow');
+    const body = await again.text();
+    assert.ok(body.includes(ALREADY_WATCHING_TEXT));
+    for (const secret of [wid, watch.stopToken, watch.confirmToken, `/watch/`, 'Stop watching', 'o\u2026@z\u2026', EMAIL]) {
+      assert.equal(body.includes(secret), false, `no "${secret}" in the reply`);
+    }
   }
-  const page = await (await fetch(`${env.base}/watch/${wid}?already=1`)).text();
-  assert.ok(page.includes(ALREADY_WATCHING_TEXT));
-  assert.equal((await (await fetch(`${env.base}/watch/${wid}`)).text()).includes(ALREADY_WATCHING_TEXT), false);
+  assert.equal((await env.ctx.store.collection('watches').read()).length, 1);
 });
 
 test('code 1 (route): the address limit shows one plain message', async () => {

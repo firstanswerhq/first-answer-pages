@@ -39,7 +39,7 @@ import { createAdminRouter }   from './routes/admin.js';
 import { createGradeRouter }   from './routes/grade.js';
 import { createWatchRouter }   from './routes/watch.js';
 import { createWatchService, watchTick, shouldStartWatchTimer, startWatchTimer } from './lib/watch-service.js';
-import { watchEmails } from './lib/watch-html.js';
+import { watchEmails, assistantLabel } from './lib/watch-html.js';
 import { createPagesRouter }    from './routes/pages.js';
 import { mountA2A }             from './routes/a2a.js';
 import { layout, markDemo, applySiteName, applyTitleSuffix } from './lib/html.js';
@@ -213,7 +213,12 @@ export function createApp(deps = {}) {
     clock,
     config,
     log: watchLog,
-    emails: watchEmails({ contactEmail: config.contactEmail ?? '', postalAddress: config.notifyPostalAddress ?? '' }),
+    emails: watchEmails({
+      contactEmail: config.contactEmail ?? '',
+      postalAddress: config.notifyPostalAddress ?? '',
+      // The main assistant's real label, so the emails never name an assistant the site does not use.
+      assistantName: assistantLabel(ctx.assistantProvider?.name),
+    }),
   });
   // One hourly tick: nothing runs while GRADE_MAX_RUNNING checks are running; a failure logs a step name only.
   ctx.watchTick = () => watchTick({ service: ctx.watch, grader: ctx.grader, log: watchLog });

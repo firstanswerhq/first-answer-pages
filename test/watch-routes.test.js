@@ -311,7 +311,8 @@ test('rate limits: start 5 an hour per client; confirm 20 an hour; stop is count
   const env = await startEnv();
   const id = await makeGrade(env);
   const ip = '198.51.100.7';
-  for (let i = 0; i < 5; i += 1) assert.equal((await startWatch(env, id, {}, { ip })).status, 303, `start ${i + 1}`);
+  // The first start makes the watch (303); starts 2 to 5 get the "already set up" message (200), and still count.
+  for (let i = 0; i < 5; i += 1) assert.equal((await startWatch(env, id, {}, { ip })).status, i === 0 ? 303 : 200, `start ${i + 1}`);
   const sixth = await startWatch(env, id, {}, { ip });
   assert.equal(sixth.status, 429);
   assert.ok(sixth.headers.get('retry-after'));

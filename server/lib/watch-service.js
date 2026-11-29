@@ -35,6 +35,9 @@ export const WATCH_RUNS_NOTE = 'watchRuns';
 export const MAX_CONFIRM_EMAILS = 2;
 /** A paused watch, and its address, is deleted after this many days (code fix 4). */
 export const PAUSED_DAYS = 14;
+/** A first answer kept for a postponed confirm ask is used for at most this many days, then asked again. */
+export const PENDING_READING_DAYS = 7;
+const SOURCES_KEPT = new Set(['ask', 'reused']);
 /** The address-limit maps keep at most this many keys. */
 const ADDRESS_KEYS_MAX = 10000;
 
@@ -323,8 +326,10 @@ export function createWatchService({
   /** Counts one ask. False when the cap is reached, or the aiBudget note could not be written. */
   const countAsk = now => {
     if (capReached(now)) return false;
+    if (aiBudget.note(WATCH_RUNS_NOTE) === 0) return false;
+    // Counted only when the ask really goes ahead: a postponed ask never bumps the count (review 2 item 4).
     runs.count += 1;
-    return aiBudget.note(WATCH_RUNS_NOTE) !== 0;
+    return true;
   };
 
   /**
@@ -350,6 +355,7 @@ export function createWatchService({
       const retries = (Number.isInteger(w.retries) ? w.retries : 0) + 1;
       if (retries > WATCH_MAX_RETRIES) {
         Object.assign(w, addReading(w, makeReading({ at: now, named: false, source: 'none' }), { now, repeatDays: repeatDays() }));
+        delete w.pendingReading;
         gaveUp = true;
       } else {
         w.retries = retries;
@@ -373,10 +379,20 @@ export function createWatchService({
     const before = lastReading(claimed);
     let reading = null;
     let source = 'reused';
-    try {
-      reading = await reusedReading(claimed, now);
-    } catch {
-      reading = null;
+    // A first answer kept when the cap postponed its confirm ask (review 2 item 4): only the confirm ask is left to do.
+    // One older than PENDING_READING_DAYS is dropped and the month is asked again.
+    const kept = claimed.pendingReading;
+    const keptAt = Date.parse(kept?.at);
+    if (kept && typeof kept.named === 'boolean' && Number.isFinite(keptAt) && keptAt > now - PENDING_READING_DAYS * DAY_MS) {
+      reading = { named: kept.named, position: kept.position, total: kept.total, competitors: kept.competitors };
+      source = SOURCES_KEPT.has(kept.source) ? kept.source : 'ask';
+    }
+    if (!reading) {
+      try {
+        reading = await reusedReading(claimed, now);
+      } catch {
+        reading = null;
+      }
     }
     if (!reading) {
       source = 'ask';
@@ -391,7 +407,23 @@ export function createWatchService({
     if (before && before.named !== reading.named) {
       if (belowFloor()) return failed(claimed.id, now);
       const second = await ask(claimed, now);
-      if (second?.capped) return 'capped';
+      if (second?.capped) {
+        // The first answer is kept and the watch is marked "second opinion pending"; the confirm ask runs on the next
+        // day the cap allows (the claim already moved the due date to tomorrow). Not a failure, and not counted.
+        const answer = reading;
+        await change(claimed.id, w => {
+          w.pendingReading = {
+            at: kept && reading.named === kept.named ? kept.at : iso(now),
+            named: answer.named,
+            position: Number.isInteger(answer.position) ? answer.position : null,
+            total: Number.isInteger(answer.total) ? answer.total : 0,
+            competitors: Array.isArray(answer.competitors) ? answer.competitors.slice(0, 5) : [],
+            source,
+          };
+        });
+        log(`watch-confirm-postponed id=${claimed.id}`);
+        return 'capped';
+      }
       if (!second) return failed(claimed.id, now);
       changed = confirmedChange(before, reading, second);
       if (!changed) {
@@ -405,6 +437,7 @@ export function createWatchService({
       Object.assign(w, addReading(w, makeReading({ ...reading, at: now, source }), {
         now, repeatDays: repeatDays(), changed: Boolean(changed),
       }));
+      delete w.pendingReading;
     });
     if (!saved) return 'gone';
     log(`watch-read id=${saved.id} source=${source}${changed ? ` change=${changed}` : ''}`);
