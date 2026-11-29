@@ -1,7 +1,8 @@
 /**
- * addon-fix-pack: the fix pack. A Google Business Profile description, FAQ text and FAQ markup built only from what
- * the owner typed and what the check found; the "Your fix pack" section of the full report; and the plain-text
- * download. Pure builders first, then the page, then the route.
+ * addon-fix-pack: the fix pack, with the reader (wording) and code fixes of 2026-11-27. A Google Business Profile
+ * description, FAQ text and the hidden FAQ code built only from what the owner typed and what the check found; the
+ * "Your fix pack" section of the full report; and the plain-text download. Pure builders first, then the page, then
+ * the route. Tests named "reader N" and "code N" follow the two fix lists item by item.
  */
 
 import { test, after } from 'node:test';
@@ -14,10 +15,13 @@ import fc from 'fast-check';
 
 import {
   GBP_DESCRIPTION_MAX, GBP_ALLOWS_LINKS, GBP_ALLOWS_PHONE, FAQ_MIN_PAIRS, FAQ_ADD_FIRST, FAQ_MARKUP_LINE,
-  GBP_ABOUT_LEFT_OUT, FAQ_QUESTIONS, PACK_HEADINGS, FAQ_JSON_TEXT_NOTE,
-  gbpDescription, gbpAboutLeftOut, faqPairs, faqText, faqJsonData, faqJsonLd, fixPackText,
+  GBP_ABOUT_LEFT_OUT, GBP_OWN_WORDS_NOTE, FAQ_QUESTIONS, PACK_HEADINGS, FAQ_JSON_TEXT_NOTE, FAQ_CODE_NO_WEBSITE,
+  gbpDescription, gbpAboutLeftOut, gbpLeftOutNote, gbpOwnWordsWarning, ownWords, unsafeKinds,
+  faqPairs, faqText, faqJsonData, faqJsonLd, faqCodeOffered, fixPackText,
 } from '../server/lib/fix-kit.js';
-import { reportPage, PACK_HELP, fixPackTextFor } from '../server/lib/grade-html.js';
+import {
+  reportPage, PACK_HELP, PACK_ALL_TITLE, PACK_INTRO, PACK_DOWNLOAD_TEXT, fixPackTextFor,
+} from '../server/lib/grade-html.js';
 import { createApp } from '../server/app.js';
 
 const REPO_DATA = fileURLToPath(new URL('../data/', import.meta.url));
@@ -29,9 +33,11 @@ const FULL = {
   phone: '(615) 555-0100', website: 'https://acme.example/', address: '12 Main Street, Nashville, TN 37203',
   hours: ['Monday to Friday, 7:00 am to 6:00 pm'],
 };
+const PLACE = ' Serving Nashville, TN.';
 
-const PROMISE = /will name|guarantee|\$|rank you|get you named/iu;
+const PROMISE = /will name|will rank|guarantee|\$|rank you|get you named/iu;
 const BRITISH = /colour|neighbour|licence|centre|organis|favourite/iu;
+const TOOL = /\btools?\b/iu;
 const BANNED = ['licensed', 'insured', 'family owned', 'free estimate', '24/7', 'emergency', 'award', 'guarantee', 'best', '#1'];
 
 /** The JSON inside a `<script type="application/ld+json">` block. */
@@ -43,79 +49,142 @@ function jsonOf(block) {
   return JSON.parse(inner);
 }
 
-// ---- task 1: the limits ---------------------------------------------------------------------------------------
+/** Every output of the pack for one set of facts, joined. */
+const everything = f => [gbpDescription(f), faqText(faqPairs(f)), faqJsonLd(faqPairs(f)), fixPackText(f), fixPackText(f, { markup: 'script' })].join('\n');
 
-test('task 1: the Google Business Profile description limits (from the spec)', () => {
+// ---- the limits -------------------------------------------------------------------------------------------------
+
+test('the Google Business Profile description limits (from the spec)', () => {
   assert.equal(GBP_DESCRIPTION_MAX, 750);
   assert.equal(GBP_ALLOWS_LINKS, false);
   assert.equal(GBP_ALLOWS_PHONE, false);
   assert.equal(FAQ_MIN_PAIRS, 2);
 });
 
-// ---- task 2: the Google description -------------------------------------------------------------------------
+// ---- the Google description -------------------------------------------------------------------------------------
 
 test('gbpDescription: the typed service and the place when there are no own words', () => {
-  assert.equal(gbpDescription(FULL), 'Acme Roofing offers roofers. Serving Nashville, TN.');
-  assert.equal(gbpDescription({ ...FULL, service: 'HVAC repair' }), 'Acme Roofing offers HVAC repair. Serving Nashville, TN.');
+  assert.equal(gbpDescription(FULL), `Acme Roofing offers roofers.${PLACE}`);
+  assert.equal(gbpDescription({ ...FULL, service: 'HVAC repair' }), `Acme Roofing offers HVAC repair.${PLACE}`);
   assert.equal(gbpDescription({ name: 'Acme Roofing', service: 'Roofers' }), 'Acme Roofing offers roofers.');
   assert.equal(gbpDescription({ name: '', service: 'Roofers', city: 'Nashville' }), '', 'no name, no description');
-});
-
-test('gbpDescription: the place sentence for a storefront and for no storefront', () => {
-  assert.ok(gbpDescription(FULL).endsWith(' Serving Nashville, TN.'));
-  assert.ok(gbpDescription({ ...FULL, noStorefront: true }).endsWith(' Serving Nashville, TN and nearby areas.'));
   assert.ok(gbpDescription({ ...FULL, state: '' }).endsWith(' Serving Nashville.'));
 });
 
+test('reader 10: never "and nearby areas"; the place sentence is the same with or without a storefront', () => {
+  assert.ok(gbpDescription(FULL).endsWith(PLACE));
+  assert.ok(gbpDescription({ ...FULL, noStorefront: true }).endsWith(PLACE));
+  assert.equal(faqPairs({ ...FULL, noStorefront: true })[1].answer, 'Acme Roofing serves Nashville, TN.');
+  for (const noStorefront of [true, false]) assert.equal(everything({ ...FULL, noStorefront }).includes('nearby'), false);
+});
+
 test('gbpDescription: the owner\'s words are the first sentence exactly as typed', () => {
-  assert.equal(gbpDescription({ ...FULL, about: 'We fix leaking pipes' }), 'We fix leaking pipes. Serving Nashville, TN.');
-  assert.equal(gbpDescription({ ...FULL, about: 'We fix pipes!' }), 'We fix pipes! Serving Nashville, TN.', 'no second end mark');
-  assert.equal(gbpDescription({ ...FULL, about: 'we FIX pipes' }), 'we FIX pipes. Serving Nashville, TN.', 'never recased');
+  assert.equal(gbpDescription({ ...FULL, about: 'We fix leaking pipes' }), `We fix leaking pipes.${PLACE}`);
+  assert.equal(gbpDescription({ ...FULL, about: 'We fix pipes!' }), `We fix pipes!${PLACE}`, 'no second end mark');
+  assert.equal(gbpDescription({ ...FULL, about: 'we FIX pipes' }), `we FIX pipes.${PLACE}`, 'never recased');
   assert.equal(gbpAboutLeftOut({ ...FULL, about: 'We fix leaking pipes' }), false);
   assert.equal(gbpAboutLeftOut(FULL), false, 'no words typed, nothing left out');
 });
 
-test('gbpDescription: own words with a web address, an email, a phone number or an emoji are not used, and the box says why', () => {
+test('code 1: own words with any web address, email or phone number never reach the Google description', () => {
+  const plain = `Acme Roofing offers roofers.${PLACE}`;
   for (const about of [
     'See www.acme.example for more', 'Visit https://acme.example today', 'Email jo@acme.example',
-    'Call 615 555 0100 now', 'Call (615) 555-0100', 'Text 6155550100', 'Fast roofs \u{1F680}',
+    'Find us at acmeplumbing.com', 'acme-plumbing.co.uk has photos',
+    'Call 615 555 0100 now', 'Call (615) 555-0100', 'Text 6155550100', 'Call 615.555.0100',
+    'Call 615\u2013555\u20130100', 'Call 615\u2014555\u20140100', 'Call 615/555/0100',
+    'Call \uFF16\uFF11\uFF15\uFF15\uFF15\uFF15\uFF10\uFF11\uFF10\uFF10', 'Mail \uFF4A\uFF4F\uFF20acme.example',
+    'Fast roofs \u{1F680}',
   ]) {
-    const out = gbpDescription({ ...FULL, about });
-    assert.equal(out, 'Acme Roofing offers roofers. Serving Nashville, TN.', about);
+    assert.equal(gbpDescription({ ...FULL, about }), plain, about);
     assert.equal(gbpAboutLeftOut({ ...FULL, about }), true, about);
   }
-  assert.ok(GBP_ABOUT_LEFT_OUT.includes('web address'));
 });
 
-const word = fc.stringMatching(/^[A-Za-z][a-z]{0,9}$/);
-const words = (min, max) => fc.array(word, { minLength: min, maxLength: max }).map(a => a.join(' '));
-
-test('gbpDescription: at most 750 code points, cut at a word, never a web address, an @ or 7 digits in a row', () => {
-  fc.assert(fc.property(words(1, 5), words(1, 4), words(1, 2), fc.option(words(1, 220), { nil: undefined }), fc.boolean(),
-    (name, service, city, about, noStorefront) => {
-      const f = { ...FULL, name, service, city, about, noStorefront };
-      const out = gbpDescription(f);
-      assert.ok(len(out) <= GBP_DESCRIPTION_MAX, String(len(out)));
-      assert.equal(/https?:\/\/|www\.|@/iu.test(out), false);
-      assert.equal(/(?:\d[\s().-]{0,2}){6}\d/u.test(out), false);
-      assert.equal(out.includes('555'), false, 'the phone is never put in');
-      if (about) {
-        const full = `${about}. ${noStorefront ? `Serving ${city}, TN and nearby areas.` : `Serving ${city}, TN.`}`;
-        assert.ok(out === full || (full.startsWith(out) && full[out.length] === ' '), 'cut at a word, never mid-word');
-      }
-    }), { numRuns: 300 });
+test('code 1: a name or service holding a web address, email or phone number is left out of the sentence', () => {
+  assert.equal(gbpDescription({ ...FULL, name: 'Acme acmeroofing.com' }), `We offer roofers.${PLACE}`);
+  assert.equal(gbpDescription({ ...FULL, name: 'Acme 615-555-0199' }), `We offer roofers.${PLACE}`);
+  assert.equal(gbpDescription({ ...FULL, service: 'roofs, call 6155550199' }), `Acme Roofing.${PLACE}`);
+  assert.equal(gbpDescription({ ...FULL, service: 'roofs jo@acme.example' }), `Acme Roofing.${PLACE}`);
+  assert.equal(gbpDescription({ ...FULL, name: 'www.acme.example', service: '6155550199' }), PLACE.trim());
 });
 
-// ---- task 3: the FAQ ---------------------------------------------------------------------------------------------
+test('code 1: property: the Google description never holds a web address, email or phone number', () => {
+  const piece = fc.oneof(
+    fc.stringMatching(/^[A-Za-z]{1,8}$/),
+    fc.stringMatching(/^[0-9]{1,4}$/),
+    fc.constantFrom('acme.com', 'x@y.org', 'www.a', '615-555-0100', '(615)', '555.0100', '\u2013', '/', '.', '@', 'Sons\u2122', '\u{1F600}'),
+  );
+  const words = fc.array(piece, { minLength: 1, maxLength: 12 }).map(a => a.join(' '));
+  fc.assert(fc.property(words, words, words, fc.option(words, { nil: undefined }), (name, service, city, about) => {
+    const out = gbpDescription({ name, service, city, state: 'TN', about });
+    assert.deepEqual(unsafeKinds(out), [], out);
+    assert.ok(len(out) <= GBP_DESCRIPTION_MAX);
+  }), { numRuns: 400 });
+});
 
-test('faqPairs: the five pairs in order, each built from one fact', () => {
+test('code 4: the trademark, copyright and registered signs are not emoji, so the words are kept', () => {
+  for (const about of ['Smith & Sons\u2122 plumbing', 'Pipes\u00AE and drains', 'Roofing \u00A9 since long ago']) {
+    assert.deepEqual(unsafeKinds(about), [], about);
+    assert.equal(gbpDescription({ ...FULL, about }).startsWith(about), true, about);
+  }
+  assert.equal(gbpDescription({ ...FULL, about: 'Smith & Sons\u2122 plumbing' }), `Smith & Sons\u2122 plumbing.${PLACE}`);
+});
+
+test('code 4 and reader 9: the left-out note says what was found', () => {
+  assert.equal(gbpLeftOutNote(FULL), '');
+  assert.equal(gbpLeftOutNote({ ...FULL, about: 'We fix roofs' }), '');
+  assert.equal(gbpLeftOutNote({ ...FULL, about: 'Call 6155550100' }),
+    'We did not use your own description here, because it has a phone number, which does not belong in this box. We used what you do instead.');
+  assert.equal(gbpLeftOutNote({ ...FULL, about: 'Email jo@acme.example' }),
+    'We did not use your own description here, because it has an email, which does not belong in this box. We used what you do instead.');
+  assert.equal(gbpLeftOutNote({ ...FULL, about: 'See acme.com or call 6155550100' }),
+    'We did not use your own description here, because it has a web address or phone number, which do not belong in this box. We used what you do instead.');
+  // All four: the fixed sentence of the reader list.
+  assert.equal(gbpLeftOutNote({ ...FULL, about: 'www.acme.com jo@acme.example 6155550100 \u{1F680}' }), GBP_ABOUT_LEFT_OUT);
+  assert.equal(GBP_ABOUT_LEFT_OUT, 'We did not use your own description here, because it has a web address, email, phone number or emoji, which do not belong in this box. We used what you do instead.');
+  assert.equal(/google'?s? rules/iu.test(GBP_ABOUT_LEFT_OUT), false, 'no claim about Google\'s rules');
+});
+
+test('code 2: sales words or capital-letter shouting are kept as typed, with one plain line to read it first', () => {
+  const about = 'We guarantee the best price';
+  assert.equal(gbpDescription({ ...FULL, about }), `${about}.${PLACE}`, 'kept as typed');
+  assert.equal(gbpOwnWordsWarning({ ...FULL, about }), true);
+  for (const a of ['#1 roofer in town', 'Open 24/7 for leaks', 'WE FIX ALL ROOFS FAST', 'THE ROOFING PEOPLE']) {
+    assert.equal(gbpOwnWordsWarning({ ...FULL, about: a }), true, a);
+  }
+  for (const a of ['We fix roofs and gutters', 'HVAC repair and AC work', undefined]) {
+    assert.equal(gbpOwnWordsWarning({ ...FULL, about: a }), false, String(a));
+  }
+  assert.equal(gbpOwnWordsWarning({ ...FULL, about: 'The best roofs, call 6155550100' }), false, 'words left out: no warning');
+  assert.ok(GBP_OWN_WORDS_NOTE.startsWith('Read this once before you paste it. It uses your own words'));
+});
+
+test('code 5: very long own words are cut at a word, keep the place sentence, and end with a period', () => {
+  const word = fc.stringMatching(/^[a-z]{1,10}$/);
+  fc.assert(fc.property(fc.array(word, { minLength: 60, maxLength: 260 }), list => {
+    const about = list.join(' ');
+    const out = gbpDescription({ ...FULL, about });
+    assert.ok(len(out) <= GBP_DESCRIPTION_MAX, String(len(out)));
+    assert.ok(out.endsWith(PLACE), 'the place sentence is kept');
+    const head = out.slice(0, -PLACE.length);
+    assert.ok(head.endsWith('.'), 'the cut part ends with a period');
+    const words = head.slice(0, -1);
+    assert.ok(about === words || (about.startsWith(words) && about[words.length] === ' '), 'cut at a word, never mid-word');
+  }), { numRuns: 200 });
+});
+
+// ---- the FAQ -------------------------------------------------------------------------------------------------------
+
+test('faqPairs: the five pairs in order, each built from one fact (reader 11, code 8: "Visit {website}.")', () => {
   assert.deepEqual(faqPairs(FULL), [
     { question: FAQ_QUESTIONS.what, answer: 'Acme Roofing offers roofers.' },
     { question: FAQ_QUESTIONS.where, answer: 'Acme Roofing serves Nashville, TN. The address is 12 Main Street, Nashville, TN 37203.' },
     { question: FAQ_QUESTIONS.reach, answer: 'Call Acme Roofing at (615) 555-0100.' },
     { question: FAQ_QUESTIONS.open, answer: 'Acme Roofing is open Monday to Friday, 7:00 am to 6:00 pm.' },
-    { question: FAQ_QUESTIONS.website, answer: 'The website is https://acme.example/' },
+    { question: 'Where can I find you online?', answer: 'Visit https://acme.example/.' },
   ]);
+  assert.equal(FAQ_QUESTIONS.website, 'Where can I find you online?');
   assert.equal(faqPairs({ ...FULL, about: 'We fix roofs and gutters' })[0].answer, 'We fix roofs and gutters.', 'own words as typed');
 });
 
@@ -127,16 +196,41 @@ test('faqPairs: each pair appears only with its fact', () => {
   assert.equal(questions({ ...FULL, website: '' }).includes(FAQ_QUESTIONS.website), false);
   assert.equal(questions({ ...FULL, city: '', state: '' }).includes(FAQ_QUESTIONS.where), false);
   assert.equal(questions({ ...FULL, service: '' }).includes(FAQ_QUESTIONS.what), false);
-  // No address found: the place only. No storefront: never the address, even if one was found.
   assert.equal(faqPairs({ ...FULL, address: '' })[1].answer, 'Acme Roofing serves Nashville, TN.');
-  assert.equal(faqPairs({ ...FULL, noStorefront: true })[1].answer, 'Acme Roofing serves Nashville, TN and nearby areas.');
   for (const p of faqPairs({ ...FULL, phone: '', hours: [], website: '' })) {
     assert.equal(/ADD YOUR|\bXXX\b/u.test(p.answer), false, 'never a placeholder');
   }
   assert.deepEqual(faqPairs({ ...FULL, name: '' }), []);
 });
 
-test('faqText: questions and answers in plain text; fewer than 2 pairs says what to add first', () => {
+test('code 7: garbage hours (empty, "???", very long) are left out', () => {
+  const open = f => faqPairs(f).find(p => p.question === FAQ_QUESTIONS.open);
+  for (const hours of [[], [''], ['   '], ['???'], ['--- ???'], [`${'x'.repeat(150)} 9 am`], ['???', '']]) {
+    assert.equal(open({ ...FULL, hours }), undefined, JSON.stringify(hours));
+  }
+  assert.equal(open({ ...FULL, hours: ['Monday to Friday, 7:00 am to 6:00 pm', '???'] }).answer,
+    'Acme Roofing is open Monday to Friday, 7:00 am to 6:00 pm.');
+});
+
+test('code 3: the FAQ, the hidden code and the text file leave out own words holding a web address, email or phone', () => {
+  const facts = { ...FULL, phone: '' };
+  for (const [about, secret] of [
+    ['Call us on 615-555-0199 any time', '0199'], ['See acmeplumbing.com for photos', 'acmeplumbing'], ['Email jo@roofmail.example', 'roofmail'],
+  ]) {
+    const f = { ...facts, about };
+    assert.equal(everything(f).includes(secret), false, about);
+    assert.equal(faqPairs(f)[0].answer, 'Acme Roofing offers roofers.', 'the typed service instead');
+    assert.deepEqual(ownWords(f), { about, use: false, leftOut: unsafeKinds(about) });
+  }
+  // The same words used everywhere when they are safe.
+  const ok = { ...facts, about: 'We fix roofs and gutters' };
+  assert.equal(ownWords(ok).use, true);
+  for (const out of [gbpDescription(ok), faqText(faqPairs(ok)), faqJsonLd(faqPairs(ok)), fixPackText(ok)]) {
+    assert.ok(out.includes('We fix roofs and gutters'), out);
+  }
+});
+
+test('reader 8: faqText says what to add first with fewer than 2 pairs', () => {
   const text = faqText(faqPairs({ ...FULL, hours: [], website: '' }));
   assert.equal(text, [
     'What do you do?', 'Acme Roofing offers roofers.', '',
@@ -147,11 +241,11 @@ test('faqText: questions and answers in plain text; fewer than 2 pairs says what
   assert.equal(one.length, 1);
   assert.equal(faqText(one), FAQ_ADD_FIRST);
   assert.equal(faqText([]), FAQ_ADD_FIRST);
-  assert.equal(FAQ_ADD_FIRST, 'Add what you do and your phone number to your website, then run a new check.');
+  assert.equal(FAQ_ADD_FIRST, 'We could not build your questions and answers yet, because we did not have enough facts. Add what you do and your phone number to your website, then run a new check.');
 });
 
 test('banned words: none appear unless the owner typed them in their own words', () => {
-  const plain = [gbpDescription(FULL), faqText(faqPairs(FULL)), fixPackText(FULL, { markup: 'script' }), fixPackText({ ...FULL, noStorefront: true })].join('\n').toLowerCase();
+  const plain = [everything(FULL), everything({ ...FULL, noStorefront: true })].join('\n').toLowerCase();
   for (const w of BANNED) assert.equal(plain.includes(w), false, w);
   const typed = { ...FULL, about: 'Licensed and insured roofers, 24/7 emergency calls, best in town' };
   const out = fixPackText(typed).toLowerCase();
@@ -164,10 +258,12 @@ test('property: no invented fact (every word with a capital or a digit comes fro
   const tokens = s => String(s ?? '').split(/\s+/u).map(strip).filter(Boolean);
   const fixed = [
     ...Object.values(FAQ_QUESTIONS), ...Object.values(PACK_HEADINGS), FAQ_ADD_FIRST, FAQ_MARKUP_LINE, FAQ_JSON_TEXT_NOTE,
-    'Serving and nearby areas', 'Call at', 'The address is', 'The website is', 'offers serves is open',
-    // The markup's own schema.org words.
+    FAQ_CODE_NO_WEBSITE, 'Serving', 'Call at', 'The address is', 'Visit', 'We offer', 'offers serves is open',
+    // The hidden code's own schema.org words.
     'FAQPage Question Answer acceptedAnswer mainEntity',
   ];
+  const word = fc.stringMatching(/^[A-Za-z][a-z]{0,9}$/);
+  const words = (min, max) => fc.array(word, { minLength: min, maxLength: max }).map(a => a.join(' '));
   const facts = fc.record({
     name: words(1, 5),
     service: words(1, 4),
@@ -190,14 +286,13 @@ test('property: no invented fact (every word with a capital or a digit comes fro
     for (const t of tokens(out)) {
       if (!/[A-Z0-9]/u.test(t)) continue;
       if (t.startsWith('"') || t.startsWith('{') || t.startsWith('@')) continue; // the JSON's own keys and marks
-      if (/^"?@?(context|type)"?:?$/iu.test(t)) continue;
       assert.ok(source.has(t), `${t} is not from the facts`);
     }
     if (f.noStorefront) assert.equal(out.includes('12 Main Street'), false, 'no street address with no storefront');
   }), { numRuns: 300 });
 });
 
-// ---- task 4: the markup and the whole pack ------------------------------------------------------------------------
+// ---- the hidden FAQ code and the whole pack -------------------------------------------------------------------------
 
 test('faqJsonLd: parses as FAQPage JSON, has no <, and equals the FAQ text one for one', () => {
   const pairs = faqPairs({ ...FULL, name: 'A </script><b>"x"</b>' });
@@ -210,7 +305,6 @@ test('faqJsonLd: parses as FAQPage JSON, has no <, and equals the FAQ text one f
     assert.equal(q.name, pairs[i].question);
     assert.deepEqual(q.acceptedAnswer, { '@type': 'Answer', text: pairs[i].answer });
   });
-  // The FAQ text holds the same pairs.
   const text = faqText(pairs).split('\n\n').map(block => block.split('\n'));
   assert.deepEqual(text, data.mainEntity.map(q => [q.name, q.acceptedAnswer.text]));
   for (const key of ['aggregateRating', 'review', 'ratingValue']) assert.equal(faqJsonLd(pairs).includes(key), false, key);
@@ -223,25 +317,35 @@ test('faqJsonLd: nothing with fewer than 2 pairs', () => {
   assert.equal(faqJsonData([{ question: 'Q?', answer: 'A.' }]), '');
 });
 
-test('fixPackText: three parts under plain headings; the markup part only with 2 or more pairs and a website', () => {
+test('fixPackText: three parts under plain headings; the hidden code with 2 or more pairs and a website', () => {
   const text = fixPackText(FULL);
-  const parts = text.trimEnd().split('\n\n');
   assert.ok(text.startsWith(`${PACK_HEADINGS.gbp}\n${gbpDescription(FULL)}\n\n${PACK_HEADINGS.faq}\n`));
   assert.ok(text.includes(`${PACK_HEADINGS.markup}\n${FAQ_JSON_TEXT_NOTE}\n${faqJsonData(faqPairs(FULL))}`));
-  assert.ok(parts.length >= 3);
   assert.equal(/<\/?[a-z][^>]*>/iu.test(text), false, 'the text version holds no HTML tags');
   assert.ok(text.endsWith('\n'));
-
   const script = fixPackText(FULL, { markup: 'script' });
   assert.ok(script.includes(`${PACK_HEADINGS.markup}\n${FAQ_MARKUP_LINE}\n${faqJsonLd(faqPairs(FULL))}`));
-
-  const noSite = fixPackText({ ...FULL, website: '' });
-  assert.equal(noSite.includes(PACK_HEADINGS.markup), false, 'no markup without a website');
 
   const few = fixPackText({ name: 'Acme Roofing', phone: '(615) 555-0100' });
   assert.ok(few.includes(`${PACK_HEADINGS.faq}\n${FAQ_ADD_FIRST}`), 'the "add this first" sentence');
   assert.equal(few.includes(PACK_HEADINGS.markup), false);
+  assert.equal(few.includes(FAQ_CODE_NO_WEBSITE), false, 'with too few pairs only the "add first" sentence');
   assert.ok(few.startsWith(`${PACK_HEADINGS.gbp}\nAcme Roofing.`));
+});
+
+test('code 6: with no website the hidden code is withheld everywhere, and the text file says so in one line', () => {
+  const noSite = { ...FULL, website: '' };
+  assert.equal(faqCodeOffered(noSite), false);
+  assert.equal(faqCodeOffered(FULL), true);
+  assert.equal(faqCodeOffered({ name: 'Acme Roofing', phone: '(615) 555-0100', website: 'https://acme.example/' }), true, 'pairs: reach and website');
+  assert.equal(faqCodeOffered({ name: 'Acme Roofing', website: 'https://acme.example/' }), false, 'one pair only');
+  for (const markup of ['json', 'script']) {
+    const text = fixPackText(noSite, { markup });
+    assert.equal(text.includes(PACK_HEADINGS.markup), false, markup);
+    assert.equal(text.includes('FAQPage'), false, markup);
+    assert.ok(text.trimEnd().endsWith(`\n\n${FAQ_CODE_NO_WEBSITE}`), markup);
+  }
+  assert.equal(FAQ_CODE_NO_WEBSITE.includes('\n'), false, 'one line');
 });
 
 test('fixPackText: control characters and line breaks are stripped from inserted values', () => {
@@ -252,17 +356,40 @@ test('fixPackText: control characters and line breaks are stripped from inserted
   for (const line of text.split('\n')) assert.equal(line.startsWith('Bcc:'), false);
 });
 
-test('wording: the fixed text has no promise words, no dollar signs and American spelling', () => {
+// ---- the fixed wording (reader list) ------------------------------------------------------------------------------
+
+test('reader 1: the hidden code\'s heading, and no "markup" or "JSON-LD" anywhere an owner reads', () => {
+  assert.equal(PACK_HEADINGS.markup, 'Hidden FAQ code for your website (for your web person)');
+  const owner = [FAQ_MARKUP_LINE, FAQ_JSON_TEXT_NOTE, FAQ_CODE_NO_WEBSITE, FAQ_ADD_FIRST, GBP_ABOUT_LEFT_OUT, GBP_OWN_WORDS_NOTE,
+    PACK_INTRO, PACK_ALL_TITLE, PACK_DOWNLOAD_TEXT, ...Object.values(PACK_HELP), ...Object.values(PACK_HEADINGS), ...Object.values(FAQ_QUESTIONS)];
+  for (const line of owner) assert.equal(/markup|json-ld/iu.test(line), false, line);
+});
+
+test('reader 2 and 3: the lines above the hidden code (page) and in the text file', () => {
+  assert.equal(FAQ_MARKUP_LINE, "This is a short block of code that visitors never see. It tells Google and AI assistants what the questions and answers on your page are. If you have a web person, send them this box. Otherwise paste it at the very bottom of the same page where you pasted the FAQ, in the page's HTML or custom code area. Only use it on a page that also shows these questions and answers to visitors.");
+  assert.equal(FAQ_JSON_TEXT_NOTE, 'This is code for your website. Give it to whoever looks after your website, to add to the same page as the questions and answers above. Visitors will not see it. Only use it on a page that also shows those questions and answers.');
+});
+
+test('reader 4, 5, 6, 7 and 12: the box help, the combined box, the intro and the download link', () => {
+  assert.equal(PACK_HELP.faq, 'Put these questions and answers on your website, on your home page or a page called FAQ. Paste them as plain text, one question with its answer under it. If someone built your site for you, send them this box. Read it once before you paste it, because it uses your own words.');
+  assert.equal(PACK_HELP.gbp, 'Paste this into the Description box when you edit your Google Business Profile. Read it once first and fix any typo.');
+  assert.equal(PACK_HELP.all, 'The same three pieces as above, in one box, with a label over each. Use this to send everything to your web person in one email. Do not paste this whole box into Google. Paste each part where its box says.');
+  assert.equal(PACK_ALL_TITLE, 'All three pieces together (to send to your web person)');
+  assert.equal(PACK_INTRO, 'Ready-made text to paste: a description for your Google Business Profile, and questions and answers for your website. We wrote it only from what you typed and what we found on your website. We did not add anything else. Read each piece before you paste it. Changes can take days to weeks to show up.');
+  assert.equal(PACK_DOWNLOAD_TEXT, 'Download the fix pack as a text file to email to your web person');
+});
+
+test('wording: the fixed text has no promise words, no dollar signs, no "tool" and American spelling', () => {
   const fixed = [
-    FAQ_ADD_FIRST, FAQ_MARKUP_LINE, GBP_ABOUT_LEFT_OUT, FAQ_JSON_TEXT_NOTE, ...Object.values(FAQ_QUESTIONS),
-    ...Object.values(PACK_HEADINGS), ...Object.values(PACK_HELP),
+    FAQ_ADD_FIRST, FAQ_MARKUP_LINE, GBP_ABOUT_LEFT_OUT, GBP_OWN_WORDS_NOTE, FAQ_JSON_TEXT_NOTE, FAQ_CODE_NO_WEBSITE,
+    PACK_INTRO, PACK_ALL_TITLE, PACK_DOWNLOAD_TEXT, ...Object.values(FAQ_QUESTIONS), ...Object.values(PACK_HEADINGS), ...Object.values(PACK_HELP),
   ].join('\n');
   assert.equal(PROMISE.test(fixed), false);
   assert.equal(BRITISH.test(fixed), false);
-  assert.equal(FAQ_MARKUP_LINE, 'Only paste this on a page that also shows these questions and answers to visitors.');
+  assert.equal(TOOL.test(fixed), false);
 });
 
-// ---- task 6: the report section ---------------------------------------------------------------------------------
+// ---- the report section ---------------------------------------------------------------------------------------
 
 function storedGrade(input = {}, found = {}) {
   return {
@@ -275,6 +402,7 @@ function storedGrade(input = {}, found = {}) {
 }
 
 const preOf = (html, id) => new RegExp(`<pre id="${id}">([\\s\\S]*?)</pre>`, 'u').exec(html)?.[1];
+const packOf = html => html.slice(html.indexOf('<section class="grade-kit grade-pack">'), html.indexOf('</section>', html.indexOf('<section class="grade-kit grade-pack">')));
 
 test('page: the full report has the four pack boxes, after the fix kit, with hidden Copy buttons', () => {
   const html = reportPage(storedGrade(), { leadGate: false });
@@ -284,15 +412,26 @@ test('page: the full report has the four pack boxes, after the fix kit, with hid
     assert.ok(preOf(html, id) !== undefined, id);
     assert.ok(html.includes(`<button type="button" class="copy-btn button" data-copy="${id}" hidden>Copy</button>`), id);
   }
-  assert.equal(preOf(html, 'pack-gbp'), 'Acme Roofing offers roofers. Serving Nashville, TN.');
-  assert.ok(html.includes(PACK_HELP.gbp));
-  assert.ok(html.includes(PACK_HELP.faq));
-  assert.ok(html.includes(FAQ_MARKUP_LINE));
+  assert.equal(preOf(html, 'pack-gbp'), `Acme Roofing offers roofers.${PLACE}`);
+  const pack = packOf(html);
+  assert.ok(pack.includes(PACK_INTRO));
+  assert.ok(pack.includes(PACK_HELP.gbp));
+  assert.ok(pack.includes(PACK_HELP.faq));
+  assert.ok(pack.includes(PACK_HELP.all));
+  assert.ok(pack.includes(`<h3>${PACK_ALL_TITLE}</h3>`));
+  assert.ok(pack.includes(`<h3>${PACK_HEADINGS.markup}</h3>`));
+  assert.ok(pack.includes(FAQ_MARKUP_LINE.replace(/'/gu, '&#39;')));
+  assert.ok(pack.includes(`href="/grade/packAAAAAAAAAAAAAAAAAA/fix-pack.txt">${PACK_DOWNLOAD_TEXT}</a>`));
   assert.ok(preOf(html, 'pack-faq-json').startsWith('&lt;script type=&quot;application/ld+json&quot;&gt;'));
-  assert.ok(html.includes('href="/grade/packAAAAAAAAAAAAAAAAAA/fix-pack.txt"'));
-  // Without JavaScript every box's text is on the page; only the Copy buttons stay hidden.
-  assert.ok(preOf(html, 'pack-faq').includes('What do you do?'));
+  assert.ok(preOf(html, 'pack-faq').includes('Where can I find you online?\nVisit https://acme.example/.'));
   assert.ok(preOf(html, 'pack-all').includes(PACK_HEADINGS.gbp));
+});
+
+test('reader 1 (page): no "markup" or "JSON-LD" in the words of the pack section', () => {
+  const pack = packOf(reportPage(storedGrade(), { leadGate: false }));
+  const words = pack.replace(/<pre id="pack-(?:faq-json|all)">[\s\S]*?<\/pre>/gu, '').replace(/<[^>]*>/gu, ' ');
+  assert.equal(/markup|json-ld/iu.test(words), false);
+  assert.equal(TOOL.test(words), false);
 });
 
 test('page: a locked report has no fix pack', () => {
@@ -302,15 +441,19 @@ test('page: a locked report has no fix pack', () => {
   assert.equal(html.includes('fix-pack.txt'), false);
 });
 
-test('page: no website means no markup box; no storefront means no street address in the pack', () => {
+test('code 6 (page): no website means no hidden-code box, and the combined box says why', () => {
   const noSite = reportPage(storedGrade({ website: '' }, { website: '' }), { leadGate: false });
   assert.ok(preOf(noSite, 'pack-faq') !== undefined);
   assert.equal(preOf(noSite, 'pack-faq-json'), undefined);
+  assert.ok(preOf(noSite, 'pack-all').includes(FAQ_CODE_NO_WEBSITE));
+});
+
+test('page: no storefront means no street address in the pack', () => {
   const ns = reportPage(storedGrade({ noStorefront: true }), { leadGate: false });
   for (const id of ['pack-gbp', 'pack-faq', 'pack-faq-json', 'pack-all']) {
     assert.equal(preOf(ns, id).includes('12 Main Street'), false, id);
   }
-  assert.ok(preOf(ns, 'pack-gbp').endsWith('Serving Nashville, TN and nearby areas.'));
+  assert.ok(preOf(ns, 'pack-gbp').endsWith(PLACE));
 });
 
 test('page: the name and the owner\'s words are escaped', () => {
@@ -319,22 +462,33 @@ test('page: the name and the owner\'s words are escaped', () => {
   assert.equal(pack.includes('<script>alert(1)</script>'), false);
   assert.equal(pack.includes('<b>roofs</b>'), false);
   // Typed words that end in a mark other than a letter or digit get no "." added.
-  assert.equal(preOf(html, 'pack-gbp'), 'We fix &lt;b&gt;roofs&lt;/b&gt; Serving Nashville, TN.');
+  assert.equal(preOf(html, 'pack-gbp'), `We fix &lt;b&gt;roofs&lt;/b&gt;${PLACE}`);
 });
 
-test('page: own words that cannot go in the Google description say why under the box', () => {
+test('code 4 (page): own words that cannot go in say what was found, under the box', () => {
   const html = reportPage(storedGrade({ about: 'See www.acme.example' }), { leadGate: false });
-  assert.ok(html.includes(GBP_ABOUT_LEFT_OUT));
-  assert.equal(reportPage(storedGrade({ about: 'We fix roofs' }), { leadGate: false }).includes(GBP_ABOUT_LEFT_OUT), false);
+  assert.ok(html.includes(gbpLeftOutNote({ about: 'See www.acme.example' })));
+  assert.ok(html.includes('because it has a web address, which does not belong in this box'));
+  assert.equal(reportPage(storedGrade({ about: 'We fix roofs' }), { leadGate: false }).includes('We did not use your own description'), false);
+});
+
+test('code 2 (page): sales words get the read-first line above the Google box, and only then', () => {
+  const html = reportPage(storedGrade({ about: 'We guarantee the best price' }), { leadGate: false });
+  const note = GBP_OWN_WORDS_NOTE.replace(/"/gu, '&quot;'); // escaped on the page
+  const box = html.slice(html.indexOf('<h3>Google Business Profile description</h3>'), html.indexOf('<pre id="pack-gbp">'));
+  assert.ok(box.includes(note));
+  assert.ok(box.indexOf(note) < box.indexOf(PACK_HELP.gbp), 'above the box help');
+  assert.equal(preOf(html, 'pack-gbp'), `We guarantee the best price.${PLACE}`, 'kept as typed');
+  assert.equal(reportPage(storedGrade({ about: 'We fix roofs' }), { leadGate: false }).includes(note), false);
 });
 
 test('fixPackTextFor reads the stored Grade (the found phone, the typed name)', () => {
   const text = fixPackTextFor(storedGrade());
   assert.ok(text.includes('Call Acme Roofing at (615) 555-0100.'));
-  assert.ok(text.includes('The website is https://acme.example/'));
+  assert.ok(text.includes('Visit https://acme.example/.'));
 });
 
-// ---- task 7: the download -------------------------------------------------------------------------------------
+// ---- the download -------------------------------------------------------------------------------------------------
 
 const cleanups = [];
 after(async () => {
@@ -357,6 +511,7 @@ async function startEnv() {
   });
   const ctx = app.locals.ctx;
   await ctx.store.collection('grades').append(storedGrade());
+  await ctx.store.collection('grades').append({ ...storedGrade({ website: '' }, { website: '' }), id: 'nositeAAAAAAAAAAAAAAAA' });
   return { ctx, base: `http://127.0.0.1:${server.address().port}` };
 }
 
@@ -379,6 +534,11 @@ test('route: 303 to the report without access; text/plain with Content-Dispositi
   assert.ok(body.startsWith(PACK_HEADINGS.gbp));
   assert.ok(body.includes(PACK_HEADINGS.faq));
   assert.ok(body.includes(PACK_HEADINGS.markup));
+
+  // Code 6: the download of a report with no website says the hidden code was left out.
+  const noSite = await (await fetch(`${env.base}/grade/nositeAAAAAAAAAAAAAAAA/fix-pack.txt`, { redirect: 'manual' })).text();
+  assert.equal(noSite.includes(PACK_HEADINGS.markup), false);
+  assert.ok(noSite.includes(FAQ_CODE_NO_WEBSITE));
 
   assert.equal((await fetch(`${env.base}/grade/bad/fix-pack.txt`, { redirect: 'manual' })).status, 404);
   assert.equal((await fetch(`${env.base}/grade/nopeAAAAAAAAAAAAAAAAAA/fix-pack.txt`, { redirect: 'manual' })).status, 404);

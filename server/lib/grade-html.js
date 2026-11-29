@@ -24,8 +24,8 @@ import { scoreGrade } from './grade-score.js';
 import { healthModel, healthMapHtml, checkTip, checkName, CHECK_ROW_IDS } from './health-map.js';
 import { hasPlaceholder, REPLACE_CAPITALS } from './fix-kit.js';
 import {
-  gbpDescription, gbpAboutLeftOut, faqPairs, faqText, faqJsonLd, fixPackText, FAQ_MIN_PAIRS, FAQ_ADD_FIRST,
-  FAQ_MARKUP_LINE, GBP_ABOUT_LEFT_OUT, PACK_HEADINGS,
+  gbpDescription, gbpLeftOutNote, gbpOwnWordsWarning, faqPairs, faqText, faqJsonLd, fixPackText, faqCodeOffered,
+  FAQ_MIN_PAIRS, FAQ_ADD_FIRST, FAQ_MARKUP_LINE, GBP_OWN_WORDS_NOTE, PACK_HEADINGS,
 } from './fix-kit.js';
 import { registeredDomain } from './name-match.js';
 import {
@@ -1126,12 +1126,18 @@ export function fixPackFacts(grade) {
 /** The plain-text download of the fix pack (`GET /grade/:id/fix-pack.txt`). */
 export const fixPackTextFor = grade => fixPackText(fixPackFacts(grade));
 
-/** Where each pack box goes, in one sentence (requirement 2). */
+/** Where each pack box goes (requirement 2; reader pass 2026-11-27). */
 export const PACK_HELP = Object.freeze({
-  gbp: 'Paste this into the description box of your Google Business Profile. Read it once before you paste it.',
-  faq: 'Add these questions and answers to a page on your website, such as your home page.',
-  all: 'Everything above in one box, with a plain label above each part, to send to whoever looks after your listing and website.',
+  gbp: 'Paste this into the Description box when you edit your Google Business Profile. Read it once first and fix any typo.',
+  faq: 'Put these questions and answers on your website, on your home page or a page called FAQ. Paste them as plain text, one question with its answer under it. If someone built your site for you, send them this box. Read it once before you paste it, because it uses your own words.',
+  all: 'The same three pieces as above, in one box, with a label over each. Use this to send everything to your web person in one email. Do not paste this whole box into Google. Paste each part where its box says.',
 });
+/** The combined box's title. */
+export const PACK_ALL_TITLE = 'All three pieces together (to send to your web person)';
+/** The section's opening line. */
+export const PACK_INTRO = 'Ready-made text to paste: a description for your Google Business Profile, and questions and answers for your website. We wrote it only from what you typed and what we found on your website. We did not add anything else. Read each piece before you paste it. Changes can take days to weeks to show up.';
+/** The download link's words. */
+export const PACK_DOWNLOAD_TEXT = 'Download the fix pack as a text file to email to your web person';
 
 /**
  * "Your fix pack" (addon-fix-pack): a Google Business Profile description, FAQ text and the FAQ markup, made only from
@@ -1151,22 +1157,27 @@ function fixPack(grade, contactEmail) { // eslint-disable-line no-unused-vars
     </div>`;
   const items = [];
   if (gbp) {
-    const leftOut = gbpAboutLeftOut(facts) ? `\n      <p class="hint">${h(GBP_ABOUT_LEFT_OUT)}</p>` : '';
-    items.push(box('pack-gbp', PACK_HEADINGS.gbp, `<p class="hint">${h(PACK_HELP.gbp)}</p>${leftOut}`, gbp));
+    // Own words with sales words or shouting: kept as typed, with one plain line above the box (code fix 2).
+    const warn = gbpOwnWordsWarning(facts) ? `<p class="hint"><strong>${h(GBP_OWN_WORDS_NOTE)}</strong></p>\n      ` : '';
+    // Own words left out: the line says what was found in them (code fix 4).
+    const note = gbpLeftOutNote(facts);
+    const leftOut = note ? `\n      <p class="hint">${h(note)}</p>` : '';
+    items.push(box('pack-gbp', PACK_HEADINGS.gbp, `${warn}<p class="hint">${h(PACK_HELP.gbp)}</p>${leftOut}`, gbp));
   }
   if (enough) {
     items.push(box('pack-faq', PACK_HEADINGS.faq, `<p class="hint">${h(PACK_HELP.faq)}</p>`, faqText(pairs)));
-    // The markup belongs on a page of the website, so it is offered only when there is one.
-    if (facts.website) items.push(box('pack-faq-json', PACK_HEADINGS.markup, `<p class="hint">${h(FAQ_MARKUP_LINE)}</p>`, faqJsonLd(pairs)));
+    // The hidden FAQ code belongs on a page of the website, so it is offered only when there is one (the same rule as
+    // the text download).
+    if (faqCodeOffered(facts)) items.push(box('pack-faq-json', PACK_HEADINGS.markup, `<p class="hint">${h(FAQ_MARKUP_LINE)}</p>`, faqJsonLd(pairs)));
   } else {
     items.push(`<p class="hint grade-pack-first">${h(FAQ_ADD_FIRST)}</p>`);
   }
-  items.push(box('pack-all', 'Everything in one box', `<p class="hint">${h(PACK_HELP.all)}</p>`, fixPackText(facts, { markup: 'script' })));
+  items.push(box('pack-all', PACK_ALL_TITLE, `<p class="hint">${h(PACK_HELP.all)}</p>`, fixPackText(facts, { markup: 'script' })));
   return `<section class="grade-kit grade-pack">
   <h2>Your fix pack</h2>
-  <p>Text you can paste today: a description for your Google Business Profile, and questions and answers for your website. It is made only from what you typed and what we found on your website.</p>
+  <p>${h(PACK_INTRO)}</p>
   ${items.join('\n    ')}
-  <p><a href="/grade/${h(grade.id)}/fix-pack.txt">Download the fix pack as a text file</a></p>
+  <p><a href="/grade/${h(grade.id)}/fix-pack.txt">${h(PACK_DOWNLOAD_TEXT)}</a></p>
 </section>`;
 }
 

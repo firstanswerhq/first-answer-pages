@@ -179,28 +179,35 @@ export const GBP_ALLOWS_PHONE = false;
 
 /** The fewest FAQ pairs worth pasting; with fewer the pack says what to add first (requirement 7). */
 export const FAQ_MIN_PAIRS = 2;
-/** Said instead of the FAQ and its markup when fewer than 2 pairs can be built. */
-export const FAQ_ADD_FIRST = 'Add what you do and your phone number to your website, then run a new check.';
-/** The line above the FAQ markup (requirement 6). */
-export const FAQ_MARKUP_LINE = 'Only paste this on a page that also shows these questions and answers to visitors.';
-/** Under the Google description when the owner's own words could not be used. */
-export const GBP_ABOUT_LEFT_OUT = 'We used what you do instead of your own words, because your words hold a web address, an email, a phone number or an emoji.';
+/** Said instead of the FAQ and its hidden code when fewer than 2 pairs can be built. */
+export const FAQ_ADD_FIRST = 'We could not build your questions and answers yet, because we did not have enough facts. Add what you do and your phone number to your website, then run a new check.';
+/** The line above the hidden FAQ code (requirement 6). */
+export const FAQ_MARKUP_LINE = "This is a short block of code that visitors never see. It tells Google and AI assistants what the questions and answers on your page are. If you have a web person, send them this box. Otherwise paste it at the very bottom of the same page where you pasted the FAQ, in the page's HTML or custom code area. Only use it on a page that also shows these questions and answers to visitors.";
+/** Under the Google description when the owner's own words could not be used, and all four kinds were found. */
+export const GBP_ABOUT_LEFT_OUT = 'We did not use your own description here, because it has a web address, email, phone number or emoji, which do not belong in this box. We used what you do instead.';
+/** Above the Google description when the owner's own words are used and hold sales words or capital-letter shouting. */
+export const GBP_OWN_WORDS_NOTE = 'Read this once before you paste it. It uses your own words, and Google may not accept sales words like "best" or promises about results.';
 /** The fixed questions, in order. Only the answers hold facts. */
 export const FAQ_QUESTIONS = Object.freeze({
   what: 'What do you do?',
   where: 'Where do you work?',
   reach: 'How can I reach you?',
   open: 'When are you open?',
-  website: 'What is your website?',
+  website: 'Where can I find you online?',
 });
 /** The plain headings of the pack's parts (the text download and the combined box). */
 export const PACK_HEADINGS = Object.freeze({
   gbp: 'Google Business Profile description',
   faq: 'FAQ for your website',
-  markup: 'FAQ markup (JSON-LD)',
+  markup: 'Hidden FAQ code for your website (for your web person)',
 });
-/** In the text download the markup is bare JSON, so the file holds no HTML tags; this line says how to use it. */
-export const FAQ_JSON_TEXT_NOTE = 'Paste this inside a script tag of type application/ld+json, on a page that also shows these questions and answers to visitors.';
+/** In the text download the code is bare JSON, so the file holds no HTML tags; this line says how to use it. */
+export const FAQ_JSON_TEXT_NOTE = 'This is code for your website. Give it to whoever looks after your website, to add to the same page as the questions and answers above. Visitors will not see it. Only use it on a page that also shows those questions and answers.';
+/** In the text download (and the combined box) when the hidden FAQ code is left out for lack of a website. */
+export const FAQ_CODE_NO_WEBSITE = 'We left out the hidden FAQ code, because the check has no website for your business. Add your website to the check form and run a new check to get it.';
+
+/** An hours line longer than this, or with no digit and no day name, is not readable and is left out. */
+const HOURS_LINE_MAX = 100;
 
 // One plain line: control characters, direction marks and line breaks removed (requirement 10).
 const plainValue = v => String(v ?? '')
@@ -213,14 +220,46 @@ function cleanAbout(about) {
   return plainValue(about);
 }
 
-// A web address, an email, 7 or more digits in a row (spaces, dashes, dots and brackets between them count as a row,
-// so a typed phone number is caught), or an emoji: the owner's words are then not used in the Google description.
-const ABOUT_UNSAFE = /https?:\/\/|www\.|[^\s@]+@[^\s@]+\.[^\s@]|(?:\d[\s().-]{0,2}){6}\d|\p{Extended_Pictographic}/iu;
+// What must never reach the Google description. Text is checked after NFKC, so fullwidth digits and signs count.
+// - an email; a web address (http, www., or a bare domain like acmeplumbing.com), looked for after emails are removed;
+// - a phone number: 7 or more digits in a row, with spaces, brackets, dots, dashes (en and em too) or slashes between;
+// - an emoji (not the trademark, copyright or registered signs, which are kept).
+const EMAIL_PART = /[^\s@]+@[^\s@]+\.[^\s@]+/gu;
+const UNSAFE = Object.freeze({
+  web: /https?:\/\/|www\.|\b[\p{L}\p{N}][\p{L}\p{N}-]*\.[a-z]{2,24}\b/iu,
+  email: /[^\s@]+@[^\s@]+\.[^\s@]/u,
+  phone: /(?:\d[\s().\-\u2010-\u2015/]{0,2}){6}\d/u,
+  emoji: /(?![\u00A9\u00AE\u2122])\p{Extended_Pictographic}/u,
+});
+const KIND_ORDER = ['web', 'email', 'phone', 'emoji'];
 
-const aboutUsable = about => about !== '' && !ABOUT_UNSAFE.test(about);
+/** The kinds of unsafe text found ('web', 'email', 'phone', 'emoji'), in that order. */
+export function unsafeKinds(text) {
+  const t = String(text ?? '').normalize('NFKC');
+  const found = [];
+  if (UNSAFE.web.test(t.replace(EMAIL_PART, ' '))) found.push('web');
+  for (const kind of KIND_ORDER.slice(1)) if (UNSAFE[kind].test(t)) found.push(kind);
+  return found;
+}
+
+/**
+ * The one decision about the owner's own words, used by all four outputs (the Google description, the FAQ, the hidden
+ * FAQ code and the text file): they are used only when they hold no web address, email, phone number or emoji.
+ * @returns {{ about: string, use: boolean, leftOut: string[] }}
+ */
+export function ownWords(found) {
+  const about = cleanAbout(found?.about);
+  if (about === '') return { about: '', use: false, leftOut: [] };
+  const leftOut = unsafeKinds(about);
+  return { about, use: leftOut.length === 0, leftOut };
+}
 
 /** One terminal "." added only when the text ends in a letter or a digit; never recased or rewritten. */
 const endSentence = s => (/[\p{L}\p{N}]$/u.test(s) ? `${s}.` : s);
+
+/** A readable hours line: not too long, and with a digit or a day name. "???" and empty lines are left out. */
+const readableHoursLine = s => len(s) <= HOURS_LINE_MAX
+  && (/\d/u.test(s) || /\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b/iu.test(s));
 
 /** The pack's facts: the kit's `clean()`, every value on one plain line, plus `about` and the no-storefront flag. */
 function packFacts(found = {}) {
@@ -233,31 +272,90 @@ function packFacts(found = {}) {
     phone: plainValue(f.phone),
     website: plainValue(f.website),
     address: plainValue(f.address),
-    hours: f.hours.map(plainValue).filter(Boolean),
+    hours: f.hours.map(plainValue).filter(Boolean).filter(readableHoursLine),
     about: cleanAbout(found?.about),
     noStorefront: found?.noStorefront === true,
   };
 }
 
-/** True when the owner typed their own words but they could not go in the Google description. */
+/** True when the owner typed their own words but they could not go in the pack. */
 export function gbpAboutLeftOut(found) {
-  const about = cleanAbout(found?.about);
-  return about !== '' && !aboutUsable(about);
+  const own = ownWords(found);
+  return own.about !== '' && !own.use;
+}
+
+const KIND_WORDS = Object.freeze({
+  web: ['a web address', 'web address'],
+  email: ['an email', 'email'],
+  phone: ['a phone number', 'phone number'],
+  emoji: ['an emoji', 'emoji'],
+});
+
+/**
+ * The line under the Google description when the owner's words were left out, naming what was found in them: "…
+ * because it has a phone number, which does not belong in this box. …". '' when nothing was left out.
+ */
+export function gbpLeftOutNote(found) {
+  const { leftOut } = ownWords(found);
+  if (leftOut.length === 0) return '';
+  const words = leftOut.map((k, i) => KIND_WORDS[k][i === 0 ? 0 : 1]);
+  const list = words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`;
+  return `We did not use your own description here, because it has ${list}, which ${words.length === 1 ? 'does' : 'do'} not belong in this box. We used what you do instead.`;
+}
+
+// Sales and promise words, and capital-letter shouting, in the owner's own words (code fix 2). They are kept as typed;
+// the box gets one plain line saying to read it first.
+const SALES_WORDS = /\bguarant(?:ee|eed|ees|y)\b|\bbest\b|#\s?1\b|\bnumber one\b|\b24\s?\/\s?7\b|\bcheapest\b|\blowest price/iu;
+function shouting(text) {
+  const words = text.match(/\p{L}+/gu) ?? [];
+  let run = 0;
+  for (const w of words) {
+    const caps = len(w) >= 3 && w === w.toUpperCase() && w !== w.toLowerCase();
+    run = caps ? run + 1 : 0;
+    if (run >= 3) return true;
+  }
+  const letters = text.replace(/[^\p{L}]/gu, '');
+  return len(letters) >= 8 && letters === letters.toUpperCase() && letters !== letters.toLowerCase();
+}
+
+/** True when the Google description uses the owner's words and they hold sales words or capital-letter shouting. */
+export function gbpOwnWordsWarning(found) {
+  const own = ownWords(found);
+  return own.use && (SALES_WORDS.test(own.about) || shouting(own.about));
 }
 
 /**
- * The Google Business Profile description: the owner's words (or "{Name} offers {service}."), then the place, at most
- * 750 code points, cut at a word. No web address or phone number is ever put in. '' without a name.
+ * The Google Business Profile description: the owner's words (or "{Name} offers {service}."), then "Serving {city},
+ * {state}.", at most 750 code points. Long words are cut at a word before the place sentence, which is always kept, and
+ * the cut part ends with a period. A name or service holding a web address, email or phone number is left out of the
+ * sentence, and a final check on the whole text falls back to the plain sentence, so none ever reaches the text.
+ * '' without a name.
  */
 export function gbpDescription(found) {
   const p = packFacts(found);
   if (!p.name) return '';
-  const first = aboutUsable(p.about)
-    ? endSentence(p.about)
-    : (p.service ? `${p.name} offers ${serviceInSentence(p.service)}.` : endSentence(p.name));
+  const own = ownWords(found);
+  const safe = s => s !== '' && unsafeKinds(s).length === 0;
   const where = place(p.city, p.state);
-  const second = where ? (p.noStorefront ? `Serving ${where} and nearby areas.` : `Serving ${where}.`) : '';
-  return cutAtWord([first, second].filter(Boolean).join(' '), GBP_DESCRIPTION_MAX);
+  const second = where && safe(where) ? `Serving ${where}.` : '';
+  const svc = safe(p.service) ? serviceInSentence(p.service) : '';
+  const plainFirst = () => {
+    if (safe(p.name)) return svc ? `${p.name} offers ${svc}.` : endSentence(p.name);
+    return svc ? `We offer ${svc}.` : '';
+  };
+  const assemble = first => {
+    const room = GBP_DESCRIPTION_MAX - (second ? len(second) + 1 : 0);
+    let head = first;
+    if (len(head) > room) {
+      head = cutAtWord(head, Math.max(0, room - 1)).replace(/[\s,;:\u2013\u2014-]+$/u, '');
+      if (head && !/[.!?]$/u.test(head)) head += '.';
+    }
+    return [head, second].filter(Boolean).join(' ');
+  };
+  let text = assemble(own.use ? endSentence(own.about) : plainFirst());
+  if (unsafeKinds(text).length > 0) text = assemble(plainFirst());
+  if (unsafeKinds(text).length > 0) text = second;
+  return text;
 }
 
 /**
@@ -268,18 +366,21 @@ export function faqPairs(found) {
   const p = packFacts(found);
   if (!p.name) return [];
   const pairs = [];
-  if (p.about) pairs.push({ question: FAQ_QUESTIONS.what, answer: endSentence(p.about) });
+  // The owner's words follow the same leave-out rule as the Google description (one decision, `ownWords`).
+  const own = ownWords(found);
+  if (own.use) pairs.push({ question: FAQ_QUESTIONS.what, answer: endSentence(own.about) });
   else if (p.service) pairs.push({ question: FAQ_QUESTIONS.what, answer: `${p.name} offers ${serviceInSentence(p.service)}.` });
   const where = place(p.city, p.state);
   if (where) {
-    let answer = p.noStorefront ? `${p.name} serves ${where} and nearby areas.` : `${p.name} serves ${where}.`;
+    // Only the place the owner typed: never "and nearby areas".
+    let answer = `${p.name} serves ${where}.`;
     // The street address only when the site showed one and the business has a storefront.
     if (!p.noStorefront && p.address) answer += ` The address is ${endSentence(usAddressStyle(p.address))}`;
     pairs.push({ question: FAQ_QUESTIONS.where, answer });
   }
   if (p.phone) pairs.push({ question: FAQ_QUESTIONS.reach, answer: `Call ${p.name} at ${p.phone}.` });
   if (p.hours.length) pairs.push({ question: FAQ_QUESTIONS.open, answer: endSentence(`${p.name} is open ${p.hours.join('; ')}`) });
-  if (p.website) pairs.push({ question: FAQ_QUESTIONS.website, answer: `The website is ${p.website}` });
+  if (p.website) pairs.push({ question: FAQ_QUESTIONS.website, answer: `Visit ${p.website}.` });
   return pairs;
 }
 
@@ -314,9 +415,18 @@ export function faqJsonLd(pairs) {
 }
 
 /**
- * The whole pack under plain headings, parts separated by blank lines. The markup part is there only with 2 or more
- * pairs and a website (it belongs on a page of the website). `markup: 'json'` (the text download) gives the bare JSON
- * with a line saying where it goes, so the file holds no HTML tags; `markup: 'script'` gives the script block.
+ * The hidden FAQ code is offered only with 2 or more FAQ pairs and a website (it belongs on a page of the website).
+ * The report's boxes and the text download both ask this.
+ */
+export function faqCodeOffered(found) {
+  return faqPairs(found).length >= FAQ_MIN_PAIRS && packFacts(found).website !== '';
+}
+
+/**
+ * The whole pack under plain headings, parts separated by blank lines. The hidden FAQ code is there only when
+ * `faqCodeOffered`; with 2 or more pairs and no website one plain line says it was left out and why. `markup: 'json'`
+ * (the text download) gives the bare JSON with a line saying where it goes, so the file holds no HTML tags;
+ * `markup: 'script'` gives the script block.
  */
 export function fixPackText(found, { markup = 'json' } = {}) {
   const parts = [];
@@ -324,10 +434,13 @@ export function fixPackText(found, { markup = 'json' } = {}) {
   if (gbp) parts.push(`${PACK_HEADINGS.gbp}\n${gbp}`);
   const pairs = faqPairs(found);
   parts.push(`${PACK_HEADINGS.faq}\n${faqText(pairs)}`);
-  if (pairs.length >= FAQ_MIN_PAIRS && packFacts(found).website) {
-    parts.push(markup === 'script'
-      ? `${PACK_HEADINGS.markup}\n${FAQ_MARKUP_LINE}\n${faqJsonLd(pairs)}`
-      : `${PACK_HEADINGS.markup}\n${FAQ_JSON_TEXT_NOTE}\n${faqJsonData(pairs)}`);
+  if (pairs.length >= FAQ_MIN_PAIRS) {
+    if (!faqCodeOffered(found)) parts.push(FAQ_CODE_NO_WEBSITE);
+    else {
+      parts.push(markup === 'script'
+        ? `${PACK_HEADINGS.markup}\n${FAQ_MARKUP_LINE}\n${faqJsonLd(pairs)}`
+        : `${PACK_HEADINGS.markup}\n${FAQ_JSON_TEXT_NOTE}\n${faqJsonData(pairs)}`);
+    }
   }
   return `${parts.join('\n\n')}\n`;
 }

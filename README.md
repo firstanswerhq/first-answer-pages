@@ -230,7 +230,7 @@ Every number on the report is something the Grader measured. It shows no dollar 
 
 **How the AI cap is shared.** Grader AI calls count against `MAX_AI_CALLS_PER_DAY`. They have their own daily share, `GRADE_AI_CALLS_PER_DAY` (default 60). Grader and photo calls together never use the quarter of the day kept for Séance runs. If the Grader's share is used up, the report says the AI check can be run again later. A second grade with the same details within 7 days reuses the earlier AI answer.
 
-**Fix pack.** The full report also has "Your fix pack", right after the fix kit: a Google Business Profile description (at most 750 characters, no web address or phone number), up to 5 questions and answers for the website, and the matching FAQ markup, all built only from what the owner typed and what the check found on their website, and also available as a plain-text download.
+**Fix pack.** The full report also has "Your fix pack", right after the fix kit: a Google Business Profile description (at most 750 characters, no web address or phone number), up to 5 questions and answers for the website, and the matching hidden FAQ code (schema.org `FAQPage`, offered only when there are at least 2 questions and the business has a website), all built only from what the owner typed and what the check found on their website, and also available as a plain-text download. The owner's own description is left out of all of it when it holds a web address, email, phone number or emoji.
 
 | Route | What it returns |
 | --- | --- |
