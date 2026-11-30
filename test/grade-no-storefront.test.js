@@ -217,12 +217,13 @@ test('F4: the fix uses the Grade\'s own city, "your city" when it is empty, and 
   }
   assert.ok(serviceAreaFix(undefined).includes('your city'));
 
-  const long = 'L'.repeat(80);
+  // 90 letters: with the fixture's state "TN" the sentence passes 160 characters (80 gives exactly 160, which is kept).
+  const long = 'L'.repeat(90);
   const fix = checkById('address-shown', { ...noStore, city: long }).fix;
   assert.ok(Array.from(fix).length <= 160, `${Array.from(fix).length} characters`);
   assert.equal(fix, 'Add a line to your home page that names the area you serve.');
   // Words are never cut: the fix is either the whole sentence or the short one.
-  for (let n = 1; n <= 80; n += 1) {
+  for (let n = 1; n <= 90; n += 1) {
     const f = serviceAreaFix({ city: 'x'.repeat(n) });
     assert.ok(Array.from(f).length <= 160);
     assert.ok(f.endsWith(`${'x'.repeat(n)}".`) || f === 'Add a line to your home page that names the area you serve.');
