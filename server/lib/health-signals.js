@@ -69,20 +69,40 @@ export const LABELS = Object.freeze({
   newestAmber: `No review seen in the last ${NEWEST_REVIEW_DAYS} days`,
 });
 
+/** Final read item 35: the address example in the owner's own city and state, never "Nashville" (health-map.js too). */
+export const addressOneLine = input => {
+  const city = String(input?.city ?? '').trim();
+  const state = String(input?.state ?? '').trim();
+  if (!city || !state) return 'Write your full street address on one line, with the street, city, state and ZIP, so we can compare it with Google.';
+  return `Write your full street address on one line, like "123 Main St, ${city}, ${state}", so we can compare it with Google.`;
+};
+
+/** Final read item 35: the "what you do" fix with the owner's own service as the example, never "emergency plumber". */
+export function saysWhatYouDoFix(input) {
+  const service = String(input?.service ?? '').replace(/\s+/gu, ' ').trim().toLowerCase();
+  const withExample = `Say plainly on your home page what you do, in the words customers use, like "${service}".`;
+  return service && Array.from(withExample).length <= 160 ? withExample : FIXES.saysWhatYouDo;
+}
+
 /** The fix sentences, each at most 160 characters. No promise that anything makes an AI assistant name a business. */
 export const FIXES = Object.freeze({
-  sitemap: 'Add a sitemap (a list of your pages for search engines) so search and AI tools can find them all. Most website builders make one for you.',
-  wordsInPage: 'Put your business name and phone number in the plain text of your page, so every tool can read them. Your web designer can help.',
-  saysWhatYouDo: 'Say plainly on your home page what you do, in the words customers use, like "emergency plumber" or "roof repair".',
-  saysWhereYouWork: 'Say which city and nearby areas you serve in the text of your home page.',
-  answersQuestions: 'Add a short questions-and-answers section that answers what customers ask, like your prices, hours and the areas you serve.',
+  // Final read item 17: "search engines and AI assistants", never "tools".
+  sitemap: 'Add a sitemap (a list of your pages for search engines) so search engines and AI assistants can find them all. Most website builders make one for you.',
+  wordsInPage: 'Put your business name and phone number in the plain text of your page, so search engines and AI assistants can read them. Your web designer can help.',
+  // The example is the owner's own service when it is known (`saysWhatYouDoFix`, final read item 35).
+  saysWhatYouDo: 'Say plainly on your home page what you do, in the words customers use.',
+  // Final read item 16: never "and nearby areas".
+  saysWhereYouWork: 'Say which city and areas you serve in the text of your home page.',
+  // Final read item 25: the pack has one ready to paste.
+  answersQuestions: "Add a short questions-and-answers section with what customers ask, like prices and hours. There's one ready to paste further down this page.",
   pagePerService: 'Give each main service its own page with a plain description, so people and AI tools can find the exact thing you do.',
   recentlyUpdated: 'Update your website now and then and keep your sitemap dates current, so people and AI tools can tell it is looked after.',
   googleFound: 'Add or claim your free Google Business Profile so your name, phone number and hours show on Google.',
   googleOpen: 'Your Google profile says you are closed. If that is wrong, fix the status in your Google Business Profile.',
   googleCategory: 'Check the main category on your Google profile and pick the one that best matches what you do.',
   googleHours: 'Add your business hours to your Google Business Profile so customers can see them.',
-  reviewCount: 'Ask happy customers to leave a Google review. Real reviews help people trust you.',
+  // Final read item 25 (and the review kit's rule: ask every customer, not only the happy ones).
+  reviewCount: 'Ask your customers to leave a Google review. Real reviews help people trust you. Messages to ask for reviews are further down this page.',
   rating: 'Read your lower-rated Google reviews and reply politely. Fix what you can.',
   newestReview: 'Ask recent customers for a Google review, so people see that you are busy now.',
   phoneMatch: 'Use the same phone number on your website and on your Google profile.',
@@ -90,7 +110,7 @@ export const FIXES = Object.freeze({
   nameMatch: 'Use your business name the same way on your website and on your Google profile.',
   hoursMatch: 'Make your hours the same on your website and on your Google profile.',
   googleLinksToWebsite: 'Add your website address to your Google Business Profile so people can go from Google to your site.',
-  bingFound: 'Check that your business is on Bing Places, so it shows on Bing Maps. Add it there if it is not.',
+  bingFound: 'Check that your business is on Bing Places, so it shows on Bing Maps. Add it there if it isn\'t.',
   bingDetails: 'Use the same name, phone number and address on Bing as on your website.',
   linkGoogle: 'Add a link to your Google profile on your website so people and AI can connect the two.',
   // R22: a business may not have these pages, so the fix does not assume it does.
@@ -485,7 +505,7 @@ function googleSignals({ input, facts, found, places, websiteHours, now }) {
   if (addr === 'unknown') {
     out.addressMatch = unknown('addressMatch', !addressParts(siteAddress)
       // J9: what to do, said to the owner.
-      ? 'Write your full street address on one line, like "123 Main St, Nashville, TN 37201", so we can compare it with Google.'
+      ? addressOneLine(input)
       : "Google doesn't show a street address for you.");
   }
   else if (addr === 'match') out.addressMatch = good('addressMatch', 'Matches');
@@ -688,7 +708,7 @@ export function buildSignals(args = {}) {
     ...aliveSignals({ hasSite: Boolean(input.website), alive: args.alive ?? null, now }),
     sitemap: sitemapSignal({ hasSite: Boolean(input.website), sitemap: args.sitemap ?? null }),
     wordsInPage: wordsInPageSignal({ input, facts: args.facts ?? null, found: args.found }),
-    saysWhatYouDo: textSignal('saysWhatYouDo', () => textHasService(args.facts.text, input.service), FIXES.saysWhatYouDo, { input, facts: args.facts ?? null }),
+    saysWhatYouDo: textSignal('saysWhatYouDo', () => textHasService(args.facts.text, input.service), saysWhatYouDoFix(input), { input, facts: args.facts ?? null }),
     saysWhereYouWork: textSignal('saysWhereYouWork', () => wholePhrase(args.facts.text, input.city), FIXES.saysWhereYouWork, { input, facts: args.facts ?? null }),
     answersQuestions: textSignal('answersQuestions', () => args.facts.faq === true || linksToQuestions(args.facts.links), FIXES.answersQuestions, { input, facts: args.facts ?? null }),
     pagePerService: pagePerServiceSignal({ input, facts: args.facts ?? null, sitemapInfo }),

@@ -87,7 +87,7 @@ export function createWatchRouter(ctx) {
 
       const body = req.body ?? {};
       if (!checkFormStamp(ctx.config.graderSecret, body.t, ctx.clock.now()).ok) {
-        return html(res, 422, watchMessagePage('That did not go through', 'Please go back to the report and press the button again.', backLink));
+        return html(res, 422, watchMessagePage("That didn't go through", 'Please go back to the report and tap the button again.', backLink));
       }
       const typed = emailOn(ctx) && typeof body.email === 'string' ? body.email.trim() : '';
       const email = typed === '' ? null : normalizeEmail(typed);
@@ -103,7 +103,7 @@ export function createWatchRouter(ctx) {
       // address or its stop token, because whoever opens the report is not necessarily who started the watch (only
       // the person who started it has the link). Nothing is sent.
       if (result.ok && result.existing) {
-        return html(res, 200, watchMessagePage('Monthly check already set up', ALREADY_WATCHING_TEXT, backLink));
+        return html(res, 200, watchMessagePage('Monthly watch already on', ALREADY_WATCHING_TEXT, backLink));
       }
       if (result.ok) return res.redirect(303, `/watch/${encodeURIComponent(result.watch.id)}`);
       if (result.reason === 'email_limit') {
@@ -141,7 +141,7 @@ export function createWatchRouter(ctx) {
       const watch = ID_PATTERN.test(id) ? await ctx.watch.get(id) : undefined;
       if (!watch) return notFound(res);
       // A button, never an action: a mail scanner opening the link confirms nothing.
-      return html(res, 200, confirmPage(watch.id, tokenOf(req.query.t)));
+      return html(res, 200, confirmPage(watch.id, tokenOf(req.query.t), assistantOf(ctx)));
     } catch (err) {
       return next(err);
     }
@@ -154,9 +154,9 @@ export function createWatchRouter(ctx) {
       const limited = ctx.rateLimiter.consume(`watch-manage:${req.ip}`, RULES['watch-manage']);
       if (!limited.allowed) return tooMany(res, limited.retryAfterSeconds);
       const result = await ctx.watch.confirm(id, tokenOf(req.body?.t ?? req.query.t));
-      if (result.ok) return html(res, 200, confirmedPage(id));
+      if (result.ok) return html(res, 200, confirmedPage(id, assistantOf(ctx)));
       if (result.state === 'not_found') return notFound(res);
-      return html(res, 400, watchMessagePage('That link did not work', BAD_CONFIRM_TEXT));
+      return html(res, 400, watchMessagePage("That link didn't work", BAD_CONFIRM_TEXT));
     } catch (err) {
       return next(err);
     }
@@ -187,7 +187,7 @@ export function createWatchRouter(ctx) {
       const still = await ctx.watch.get(id);
       // Already stopped (or never there): say so. A wrong token keeps the watch.
       if (!still) return html(res, 200, stoppedPage());
-      return html(res, 400, watchMessagePage('That link did not work', 'Open your watch page and press Stop watching there.'));
+      return html(res, 400, watchMessagePage("That link didn't work", 'Open your watch page and tap Stop watching there.'));
     } catch (err) {
       return next(err);
     }

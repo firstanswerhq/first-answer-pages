@@ -17,7 +17,7 @@ import { CHECK_ROW_NAMES, CHECK_ROW_IDS } from '../server/lib/health-map.js';
 import { CHECKS } from '../server/lib/grade-checks.js';
 import {
   voiceSection, sitesSection, printPage, reportCsvFor, reportPage, notCheckedLine, answersFromLine, POWERED_BY, ALREADY_HAVE,
-  PRINT_KIT_LINE, SEND_THIS_PAGE, PRINT_CARDS_NOTE, PRINT_FOOTER_TAIL, PRINT_FOR_CLIENTS, SNAPSHOT_LINE, NO_QUESTION_SAVED,
+  PRINT_KIT_LINE, SEND_THIS_PAGE, PRINT_CARDS_NOTE, PRINT_FOOTER_TAIL, PREPARED_BY_HINT, SNAPSHOT_LINE, NO_QUESTION_SAVED,
   howWeChecked, voiceSummary, failedNote, PRINT_HEALTH_NOTE, oneAnswerLine,
 } from '../server/lib/grade-html.js';
 import { FOUNDING_NOTE, MAP_INTRO_NO_LISTING, healthModel } from '../server/lib/health-map.js';
@@ -166,10 +166,10 @@ test('batch 4 Y4: the CSV has the same answers as "across N answers" (an answer 
 });
 
 test('13.3: the evidence says who answered, the model, when, and whether it searched the web live', () => {
-  // Batch 6 item 6: the reviewers' wording, and one time zone label (CST, the same as every other time on the report).
-  assert.equal(evidence(answer(), 'Claude'), 'Evidence: Claude claude-test, Nov 24, 2026, 12:00 PM CST, live web search on.');
-  assert.equal(evidenceTime(AT), 'Nov 24, 2026, 12:00 PM CST');
-  assert.equal(evidence(answer({ model: '', webSearch: false }), 'Gemini'), 'Evidence: Gemini, Nov 24, 2026, 12:00 PM CST, live web search off.');
+  // Batch 6 item 6: the reviewers' wording. Final read item 35: the date only, no time zone letters.
+  assert.equal(evidence(answer(), 'Claude'), 'Evidence: Claude claude-test, Nov 24, 2026, live web search on.');
+  assert.equal(evidenceTime(AT), 'Nov 24, 2026');
+  assert.equal(evidence(answer({ model: '', webSearch: false }), 'Gemini'), 'Evidence: Gemini, Nov 24, 2026, live web search off.');
   assert.equal(evidence(answer({ at: 'not a date' }), 'Claude'), 'Evidence: Claude claude-test, live web search on.', 'no time when none was stored');
   assert.ok(evidence(answer(), 'Claude').length <= 160);
 });
@@ -426,7 +426,8 @@ test('K10, K11, K12, K13: one name per check; the kit is linked; boxes already d
   assert.equal(html.includes('Business label for AI'), false);
   // K11: the full report points at the kit, with a link.
   // Batch 6 nit 11: lower case.
-  assert.ok(html.includes('(<a href="#kit-label">the code is in your fix kit, at the end of this report</a>)'));
+  // Final read item 10: "further down this page".
+  assert.ok(html.includes('(<a href="#kit-label">the code is in your fix kit, further down this page</a>)'));
   assert.equal(html.includes('in your full report)'), false);
   // K12: boxes for checks that passed.
   assert.equal((html.match(new RegExp(ALREADY_HAVE.replace(/[.]/g, '\\.'), 'g')) ?? []).length, 2);
@@ -542,11 +543,11 @@ test('batch 6 item 5: "Who AI named" and "Sites AI used" come right after the sc
     answer({ provider: 'chatgpt', named: true, competitors: ['Hollow Creek', 'Maple Street'] }),
     answer({ provider: 'perplexity', competitors: ['Hollow Creek', 'Maple Street', 'Ridge'] }),
   ]);
-  assert.equal(voiceSummary(g), 'Two competitors were named in every answer. You were named in 3 of 5.');
+  assert.equal(voiceSummary(g), 'Two other businesses were named in every answer. You were named in 3 of 5.');
   assert.equal(voiceSummary(grade([answer({ competitors: ['Ridge'] }), answer({ named: true })])), 'You were named in 1 of 2.');
   assert.equal(voiceSummary(grade([answer()])), '', 'one answer: nothing to sum up');
   const html = reportPage(g, { leadGate: false });
-  assert.ok(html.includes('<p class="grade-voice-summary">Two competitors were named in every answer. You were named in 3 of 5.</p>'));
+  assert.ok(html.includes('<p class="grade-voice-summary">Two other businesses were named in every answer. You were named in 3 of 5.</p>'));
   const score = html.indexOf('<div class="grade-top">');
   const voice = html.indexOf('<section class="grade-voice">');
   const sites = html.indexOf('<section class="grade-sites">');
@@ -574,10 +575,11 @@ test('batch 6 item 8: "How we checked" from the real counts, a snapshot, never a
   }
 });
 
-test('batch 6 item 9: the share box says which page is for clients', () => {
+test('final read 31 (replaces batch 6 item 9): the "Prepared by" box says what it is for', () => {
   const html = reportPage(grade([answer()]), { leadGate: false });
-  assert.ok(html.includes(PRINT_FOR_CLIENTS));
-  assert.equal(PRINT_FOR_CLIENTS, 'Use the print page for clients; the web page above is for you.');
+  assert.ok(html.includes(PREPARED_BY_HINT));
+  assert.equal(PREPARED_BY_HINT, 'Printing for a client? Add your company name here and it shows on the printout.');
+  assert.equal(html.includes('the web page above is for you'), false);
 });
 
 test('batch 6 item 10: an answer without its question, next to answers with one, gets a neutral heading', () => {
@@ -592,7 +594,7 @@ test('batch 6 item 10: an answer without its question, next to answers with one,
 });
 
 test('batch 6 nits 11 to 13: lower-case "your fix kit", lining numerals, and "the map" instead of "the lights"', async () => {
-  assert.equal(failedNote(13), "13 checks make up your score. The map also shows extra checks that don't count toward your score.");
+  assert.equal(failedNote(13), "13 checks make up your score. The health map below also shows extra checks that don't count toward your score.");
   assert.equal(failedNote(1).startsWith('1 check makes up your score.'), true);
   const css = await fs.readFile(fileURLToPath(new URL('../public/css/style.css', import.meta.url)), 'utf8');
   assert.match(css, /font-variant-numeric: lining-nums;/);
@@ -637,7 +639,7 @@ test('fix B must-fix 1: the print page puts the map right after the score box; t
   const health = print.indexOf('<section class="health"');
   const voice = print.indexOf('<section class="grade-voice">');
   assert.ok(top < health && health < voice, 'score box, then the health map, then "Who AI named"');
-  assert.ok(print.includes(`<p class="hint grade-print-only">${PRINT_HEALTH_NOTE}</p>\n  <div class="health-layout">`));
+  assert.ok(print.includes(`<p class="hint grade-print-only">${PRINT_HEALTH_NOTE.replace(/'/gu, '&#39;')}</p>\n  <div class="health-layout">`));
   // On screen the order of batch 6 item 5 stays.
   const screen = reportPage(g, { leadGate: false });
   assert.ok(screen.indexOf('<section class="grade-voice">') < screen.indexOf('<section class="health"'));

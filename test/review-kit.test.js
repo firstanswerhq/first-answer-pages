@@ -15,12 +15,12 @@ import {
   reviewLinkFor, reviewTemplates, smsLength, smsLengthWithoutName, fitsQr, REVIEW_LINK_PLACEHOLDER, CUSTOMER_PLACEHOLDER,
   INTRO_LINE, POLICY_LINE, NO_LINK_LINE, foundLinkLine, otherSiteLine, SAVE_HELP, SAVED_LINE, LINK_ERROR, PASTE_FOR_CARD,
   placeholderLine, COPY_LINE, TIP_WHAT_WENT_WRONG, TIP_NAME_THE_JOB, TIP_ANSWER_CALMLY, CARD_TIPS, CARD_TIPS_HEADING,
-  CARD_HOW, CARD_HELP, TOO_LONG_LINE, NO_CARD_YET, CARD_PRINT_HELP, REMOVED_LINE,
+  CARD_HOW, CARD_HELP, TOO_LONG_LINE, NO_CARD_YET, CARD_PRINT_HELP, REMOVED_LINE, REMOVE_HELP,
 } from '../server/lib/review-kit.js';
 import { reviewLinkHref, isReviewShaped, siteReviewLinkHref } from '../server/lib/review-link.js';
 import {
   reportPage, reviewCardPage, REVIEW_KIT_HEADING, REVIEW_CARD_LINK_TEXT, REVIEW_CARD_ASK, REVIEW_HELP,
-  REVIEW_CARD_LINE_TAIL, REVIEW_CARD_LINK_ONLY_TAIL,
+  REVIEW_CARD_LINE_TAIL, REVIEW_CARD_LINK_ONLY_TAIL, PRINT_CARD_TEXT, REVIEW_LINK_OTHER_LABEL,
 } from '../server/lib/grade-html.js';
 import { createApp } from '../server/app.js';
 
@@ -174,7 +174,9 @@ test('a hostile name and link are one plain line in the messages', () => {
 
 test('reader 7: the reworded tips, each shown once, under "Tips for you (these don\'t print)"', () => {
   assert.equal(TIP_WHAT_WENT_WRONG, "Let customers know it's fine to mention anything that went wrong and how you fixed it. What they write is up to them.");
-  assert.equal(TIP_NAME_THE_JOB, "It's fine to remind a customer which job you did for them. What they write is up to them. Reviews that name the job help people and AI assistants understand what you do.");
+  // Final read item 32: "What they write is up to them." once, not in two tips in a row.
+  assert.equal(TIP_NAME_THE_JOB, "It's fine to remind a customer which job you did for them. Reviews that name the job help people and AI assistants understand what you do.");
+  assert.equal(CARD_TIPS.join(' ').split('What they write is up to them.').length - 1, 1);
   assert.equal(TIP_ANSWER_CALMLY, 'Answer every bad review calmly, and say what you did about it.');
   assert.equal(CARD_TIPS_HEADING, "Tips for you (these don't print)");
   for (const tip of CARD_TIPS) {
@@ -227,7 +229,10 @@ test('reader 13, 14 and 15: the first line, the help under the box, the placehol
   const kit = kitOf(reportPage(storedGrade({ reviewLink: GOOGLE }), { leadGate: false }));
   assert.ok(kit.includes(`<h2>${REVIEW_KIT_HEADING}</h2>\n  <p>${esc(INTRO_LINE)}</p>`));
   assert.equal(INTRO_LINE, "Here are ready-made messages to ask customers for an honest Google review, plus a card you can print. Copy a message, put in the customer's name, and send it from your own phone or email. We don't send anything for you.");
-  assert.ok(kit.includes(esc(SAVE_HELP)));
+  // Final read item 26: under the box only how to remove it (the "paste it and tap Save the link" words are above it).
+  assert.ok(kit.includes(esc(REMOVE_HELP)));
+  assert.equal(REMOVE_HELP, 'To remove it, clear the box and tap Save the link.');
+  assert.equal(kit.includes(esc(SAVE_HELP)), false);
   assert.equal(SAVE_HELP, "Tap Save the link and we'll put it in every message below. To remove it, clear the box and tap Save the link.");
   assert.ok(kit.includes(esc(COPY_LINE)));
   assert.equal(COPY_LINE, 'Tap Copy, or select the text and copy it.');
@@ -300,7 +305,10 @@ test('present when unlocked, absent when locked; four hidden Copy buttons', () =
     assert.ok(preOf(html, id) !== undefined, id);
     assert.ok(kit.includes(`<button type="button" class="copy-btn button" data-copy="${id}" hidden>Copy</button>`), id);
   }
-  assert.ok(html.indexOf('Your fix pack') < html.indexOf(REVIEW_KIT_HEADING));
+  assert.ok(html.indexOf('Words to paste: Google profile and FAQ') !== -1);
+  assert.ok(html.indexOf('Words to paste: Google profile and FAQ') < html.indexOf(REVIEW_KIT_HEADING));
+  // Final read item 23: "Want help?" after "Ask for reviews".
+  assert.ok(html.indexOf(REVIEW_KIT_HEADING) < html.indexOf('<h2>Want help?</h2>'));
   assert.equal(reportPage(storedGrade({ reviewLink: GOOGLE })).includes(REVIEW_KIT_HEADING), false);
 });
 
@@ -320,7 +328,31 @@ test('reader 1 and 4: the card says how to scan it, and the page how to test and
   assert.equal(CARD_HOW, "Point your phone's camera at the square below and tap the link. It opens our Google review page, where you can leave an honest review.");
   assert.ok(card.includes(esc(CARD_HELP)));
   assert.ok(CARD_HELP.startsWith('Test it first:'));
-  assert.equal(/<script/iu.test(card), false);
+  // Final read item 27: only the small optional script for the Print button; no inline script.
+  assert.deepEqual([...card.matchAll(/<script\b[^>]*>/giu)].map(m => m[0]), ['<script type="module" src="/js/report-tools.js">']);
+  assert.ok(card.includes(`<a href="#print" class="button" data-print hidden>${PRINT_CARD_TEXT}</a>`));
+  assert.equal(PRINT_CARD_TEXT, 'Print this card');
+  assert.ok(card.includes(esc(CARD_HELP)), 'the keyboard words stay as the fallback');
+  assert.equal(reviewCardPage(storedGrade()).includes('data-print'), false, 'no button without a card');
+});
+
+test('final read 26: a link found on the website: the box is optional and has no save help', () => {
+  const site = kitOf(reportPage(storedGrade({ found: { reviewsLink: GOOGLE } }), { leadGate: false }));
+  assert.ok(site.includes(`<label for="review-link">${REVIEW_LINK_OTHER_LABEL}</label>`));
+  assert.equal(REVIEW_LINK_OTHER_LABEL, 'Use a different link (optional)');
+  assert.equal(site.includes(esc(SAVE_HELP)), false);
+  assert.equal(site.includes(esc(REMOVE_HELP)), false);
+  // No link: the "tap Save the link" sentence once (above the box), and under it only the remove line.
+  const none = kitOf(reportPage(storedGrade(), { leadGate: false }));
+  assert.equal(none.split('tap Save the link. We&#39;ll fill it').length - 1, 1);
+  assert.ok(none.includes(esc(REMOVE_HELP)));
+  assert.equal(none.includes(esc(SAVE_HELP)), false);
+});
+
+test('final read 35: the longer text message ends with the link', () => {
+  const t = reviewTemplates({ name: 'Acme Roofing', link: GOOGLE });
+  assert.ok(t.smsLong.endsWith(GOOGLE));
+  assert.ok(reviewTemplates({ name: 'Acme Roofing' }).smsLong.endsWith(REVIEW_LINK_PLACEHOLDER));
 });
 
 test('reader 5 and code 2: a link too long for a code: the card says so and shows the link only', () => {

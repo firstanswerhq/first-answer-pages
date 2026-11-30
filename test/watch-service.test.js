@@ -323,8 +323,8 @@ test('runDue: a change confirmed by a second ask is kept and emailed', async () 
   assert.ok(mail.text.includes('Last time we asked, Claude named your business. This time it did not.'));
   assert.match(mail.text, /^We asked: Who are the best .+ in Nashville, TN\? Name your top 5\.$/mu);
   assert.ok(mail.text.includes('Businesses Claude named this time: Other Co, Rival Pipes'));
-  assert.ok(mail.text.includes('Claude can answer differently each time you ask, so treat this as one example, not your place in a list.'));
-  assert.ok(mail.text.includes('Sent by the AI Grader from First Answer Pages.'));
+  assert.ok(mail.text.includes('Claude can answer differently each time you ask, so treat this as a snapshot, not a ranking.'));
+  assert.ok(mail.text.includes('Sent by the AI Visibility Check from First Answer Pages.'));
   assert.ok(mail.text.includes(`${BASE}/watch/${w.id}`));
   assert.equal(mail.headers['List-Unsubscribe'], `<${BASE}/watch/${w.id}/stop?t=${w.stopToken}>`);
   assert.equal(mail.headers['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click');

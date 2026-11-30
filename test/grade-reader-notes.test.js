@@ -132,10 +132,10 @@ test('V207: counts read as plain words: all, any of, both', () => {
 test('V208: the two numbers are tied together, and a partial score says "could check today"', () => {
   const ok = grade({ ai: [entry(FREE, true)], state: 'ok', results: [...WEBSITE_ONLY, pass('ai-named', { earned: 30 })] });
   const s = scoreGrade(ok.results);
-  assert.ok(locked(ok).includes(`You earned ${s.earned} of the ${s.available} points we checked. That is ${s.score} out of 100.`));
+  assert.ok(locked(ok).includes(`You earned ${s.earned} of the ${s.available} points we checked. That's ${s.score} out of 100.`));
   const failed = grade({ state: 'failed' });
   const p = scoreGrade(failed.results);
-  assert.ok(locked(failed).includes(`You earned ${p.earned} of the ${p.available} points we could check today. That is ${p.score} out of 100.`));
+  assert.ok(locked(failed).includes(`You earned ${p.earned} of the ${p.available} points we could check today. That's ${p.score} out of 100.`));
 });
 
 test('V209, V240: one paragraph says what was asked, which answers count and what the others are for', () => {
@@ -160,7 +160,7 @@ test('V212: the about page says plainly what is asked and who sees Google\'s liv
   const html = aboutPage();
   assert.ok(html.includes('We ask Claude up to 3 questions. We ask the first question up to 3 times, because AI answers change.'));
   assert.ok(html.includes("When it's switched on, we use Google's Gemini as a checker to see whether each answer names the business."));
-  assert.ok(html.includes("The person who ran the check can also see what Google's AI says right now. It is private to them, and we never save it, score it or share it."));
+  assert.ok(html.includes("The person who ran the check can also see what Google's AI says right now. It's private to them, and we never save it, score it or share it."));
 });
 
 // ---- V213, V214, V216 -------------------------------------------------------------------------------------------

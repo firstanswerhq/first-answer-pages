@@ -46,7 +46,9 @@ export function reasonFacts(row, missed) {
     const secondOrThird = row.topThreeCount - row.firstCount;
     if (secondOrThird > 0) facts.push(`Listed second or third in ${answersPhrase(secondOrThird, row.total)}.`);
   }
-  const left = missedLine(row.missedCount, missed);
+  // Final read item 28: when the owner was named in none (or all) of the answers, the "left you out" line would be the
+  // same on every row, so it is left out.
+  const left = missed < row.total ? missedLine(row.missedCount, missed) : '';
   if (left) facts.push(left);
   return facts;
 }

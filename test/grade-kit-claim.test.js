@@ -201,13 +201,13 @@ test('F5: an unticked claim keeps the address and the city as the service area',
   assert.equal(draft.fields.reviewsLink, YELP);
 });
 
-test('F5: a no-storefront claim has no address and "<city> and nearby areas", and neither is a missing field', async () => {
+test('F5 and final read 16: a no-storefront claim has no address and "<city>, <state>" (never "and nearby areas")', async () => {
   const ctx = await startEnv(page([GOOGLE]));
   const { grade, draft } = await runAndClaim(ctx, { ...INPUT, noStorefront: true });
   assert.equal(grade.input.noStorefront, true);
   assert.ok(grade.found.address.includes('12 Main Street'), 'the page showed an address');
   assert.equal(draft.fields.address, '', 'but the Draft leaves it out');
-  assert.equal(draft.fields.serviceArea, 'Nashville and nearby areas');
+  assert.equal(draft.fields.serviceArea, 'Nashville, TN');
   assert.equal(draft.missingFields.includes('address'), false);
   assert.equal(draft.missingFields.includes('serviceArea'), false);
   assert.equal(draft.fields.reviewsLink, GOOGLE);
@@ -219,10 +219,11 @@ test('F5: a no-storefront claim has no address and "<city> and nearby areas", an
   const schema = buildSchema(listing, null, { baseUrl: 'https://firstanswer.example' });
   assert.equal(Object.hasOwn(schema.address, 'streetAddress'), false);
   assert.equal(schema.address.addressLocality, 'Nashville');
-  assert.equal(schema.areaServed, 'Nashville and nearby areas');
+  assert.equal(schema.areaServed, 'Nashville, TN');
   const html = listingDetail(listing, JSON.stringify(schema), { categories });
   assert.ok(html.includes('<dt>City</dt>\n    <dd>Nashville, TN</dd>'));
   assert.equal(html.includes('<dt>Address</dt>'), false);
-  assert.ok(html.includes('<dt>Service area</dt>\n    <dd>Nashville and nearby areas</dd>'));
+  assert.ok(html.includes('<dt>Service area</dt>\n    <dd>Nashville, TN</dd>'));
+  assert.equal(html.includes('nearby areas'), false);
   assert.equal(html.includes('streetAddress'), false);
 });

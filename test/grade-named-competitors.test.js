@@ -222,8 +222,8 @@ test('review3 7: a six-item bullet list shows the stored names\' count lines and
   assert.equal(html.includes('Gold Leak Fix'), false, 'a name that was not stored is not shown');
   for (const name of six.slice(0, 5)) {
     const item = new RegExp(`<li><strong>${name}</strong>[\\s\\S]*?</ul>`, 'u').exec(html)[0];
-    assert.deepEqual([...item.matchAll(/<li>([^<]*)<\/li>/gu)].map(m => m[1]),
-      ['Named in the 1 answer we got.', 'It was named in the 1 answer that left you out.'], name);
+    // Final read item 28: the owner was named in none of the answers, so no "left you out" line.
+    assert.deepEqual([...item.matchAll(/<li>([^<]*)<\/li>/gu)].map(m => m[1]), ['Named in the 1 answer we got.'], name);
   }
   assert.equal(/Fast|friendly|jobs|city/u.test(html.replace(/<[^>]*>/gu, ' ')), false);
   assertOnlyTemplates(html, new Set(six.slice(0, 5)));
@@ -344,7 +344,22 @@ test('review2 1: no sentence about what the AI thought; a row shows its count li
   const html = competitorReasons(bare);
   for (const re of GONE) assert.equal(re.test(html), false, String(re));
   const aceItem = /<li><strong>Ace Plumbing<\/strong>[\s\S]*?<\/ul>/u.exec(html)[0];
-  assert.deepEqual([...aceItem.matchAll(/<li>([^<]*)<\/li>/gu)].map(m => m[1]), ['Named in the 1 answer we got.', 'Listed first in the 1 answer we got.', 'It was named in the 1 answer that left you out.']);
+  assert.deepEqual([...aceItem.matchAll(/<li>([^<]*)<\/li>/gu)].map(m => m[1]), ['Named in the 1 answer we got.', 'Listed first in the 1 answer we got.']);
+});
+
+test('final read 28: no "left you out" line when the owner was named in none or in all of the answers', () => {
+  const none = grade([
+    answer('1. Ace Plumbing\n2. Ridge Drains', { competitors: ['Ace Plumbing', 'Ridge Drains'] }),
+    answer('1. Ace Plumbing', { competitors: ['Ace Plumbing'] }),
+  ]);
+  assert.equal(competitorReasons(none).includes('left you out'), false);
+  const all = grade([
+    answer('1. Zephyr Plumbing\n2. Ace Plumbing', { named: true, position: 1, competitors: ['Ace Plumbing'] }),
+    answer('1. Zephyr Plumbing\n2. Ace Plumbing', { named: true, position: 1, competitors: ['Ace Plumbing'] }),
+  ]);
+  assert.equal(competitorReasons(all).includes('left you out'), false);
+  // Named in some: the line stays.
+  assert.ok(competitorReasons(TWO()).includes('It was named in the 1 answer that left you out.'));
 });
 
 // ---- places (review 2 item 4, unchanged by review 3) ------------------------------------------------------------------

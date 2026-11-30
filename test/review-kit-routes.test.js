@@ -236,7 +236,8 @@ test('GET review-card: 303 without access; the card with a Google link; the "no 
   assert.equal((card.match(/<svg/gu) ?? []).length, 1);
   assert.ok(card.includes(GOOGLE));
   assert.ok(card.includes(REVIEW_CARD_ASK));
-  assert.equal(/<script/iu.test(card), false);
+  // Final read item 27: only the small optional script for the Print button.
+  assert.deepEqual([...card.matchAll(/<script\b[^>]*>/giu)].map(m => m[0]), ['<script type="module" src="/js/report-tools.js">']);
 
   await env.ctx.grader.setReviewLink(ID, '');
   const none = await (await fetch(`${env.base}/grade/${ID}/review-card`, { headers: { cookie } })).text();

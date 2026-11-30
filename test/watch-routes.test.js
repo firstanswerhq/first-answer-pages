@@ -115,7 +115,7 @@ test('off: every watch path is the site 404 (still noindex), and the report show
   const env = await startEnv({ config: { watchEnabled: false } });
   const id = await makeGrade(env);
   const report = await (await get(env, `/grade/${id}`)).text();
-  assert.equal(report.includes('Watch this every month'), false);
+  assert.equal(report.includes('id="monthly-watch"'), false);
   for (const p of ['/watch/abcdefghijklmnopqrstuv', '/watch/abcdefghijklmnopqrstuv/confirm?t=x', '/watch/abcdefghijklmnopqrstuv/stop?t=x']) {
     const res = await get(env, p);
     assert.equal(res.status, 404, p);
@@ -134,20 +134,23 @@ test('not eligible (no claimed listing): no form, and a start does nothing', asy
   const env = await startEnv();
   const id = await makeGrade(env, { claimed: false });
   const report = await (await get(env, `/grade/${id}`)).text();
-  assert.equal(report.includes('Watch this every month'), false);
+  assert.equal(report.includes('id="monthly-watch"'), false);
   assert.equal(stampOf(report), undefined);
 });
 
-test('eligible: the full report shows the form after the recheck part, with the email field under resend', async () => {
+test('eligible: the full report shows the form after "Who AI named", never last, with the email field under resend', async () => {
   const env = await startEnv();
   const id = await makeGrade(env);
   const report = await (await get(env, `/grade/${id}`)).text();
-  assert.ok(report.includes('Watch this every month'));
+  assert.ok(report.includes('<h2 id="monthly-watch">Monthly watch</h2>'));
+  assert.ok(report.includes('>Start the monthly watch</button>'));
   assert.ok(report.includes('name="email"'));
-  // With no website the recheck part is one line ("nothing to check again"); the watch form comes right after it.
-  const recheck = report.indexOf('so there is nothing to check again');
+  // Final read item 22: the watch offer is no longer after the recheck part at the end of the page.
+  const form = report.indexOf(`action="/grade/${id}/watch"`);
+  const recheck = report.indexOf("so there's nothing to check again");
   assert.ok(recheck > report.indexOf('id="full-report"'));
-  assert.ok(recheck < report.indexOf(`action="/grade/${id}/watch"`));
+  assert.ok(form < recheck, 'before the recheck line');
+  assert.ok(form < report.indexOf('id="full-report"'), 'up with "Who AI named"');
   assert.ok(stampOf(report));
 });
 
@@ -168,7 +171,7 @@ test('a locked report (lead gate on, not opened) shows no form and cannot start 
   const env = await startEnv({ config: { graderLeadGate: true } });
   const id = await makeGrade(env);
   const report = await (await get(env, `/grade/${id}`)).text();
-  assert.equal(report.includes('Watch this every month'), false);
+  assert.equal(report.includes('id="monthly-watch"'), false);
   const res = await post(env, `/grade/${id}/watch`, { t: 'x' });
   assert.equal(res.status, 303);
   assert.equal(res.headers.get('location'), `/grade/${id}`);

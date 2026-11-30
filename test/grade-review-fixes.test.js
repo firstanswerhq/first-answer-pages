@@ -159,7 +159,7 @@ test('a report with no website hides the search preview and Check again, and exp
   const id = await env.grade({ ...ROOFER, website: '' });
   const html = await (await fetch(`${env.base}/grade/${id}`)).text();
   assert.ok(html.includes('We could only run the AI check. Add a website to get a score.'));
-  assert.ok(html.includes('A free listing gives AI something to read about the business.'));
+  assert.ok(html.includes('A free listing gives AI something to read about your business.'));
   assert.equal(html.includes('How you look in search'), false);
   assert.equal(html.includes('Check again'), false);
   assert.equal(html.includes('checks failed'), false);

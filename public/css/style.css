@@ -2858,6 +2858,9 @@ p.grade-prepared-by { font-weight: 700; font-size: 1.1rem; }
   display: flex; align-items: center; justify-content: center;
 }
 .drill-close:hover { background: var(--color-surface, #111b30); }
+/* Final read item 1: the close button stays hidden until the script shows it, and sits inside the health box. */
+.drill-close[hidden] { display: none; }
+.health { position: relative; }
 
 /* Level 2: sub-check rows become interactive */
 .health-row[data-drill-sub] { transition: background 200ms; border-radius: 4px; padding: 0.25rem 0.4rem; }
@@ -3284,3 +3287,51 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
     --health-glow: #0C2C73;
   }
 }
+
+/* Final read item 36: the three report inputs ("Email for alerts", "Your Google review link", "Prepared by") look like
+   the /grade form's fields: full width on phones, at least 44px tall, the same padding, border and font. No new colors. */
+.grade-watch input[type="email"],
+.grade-review-link input[type="url"],
+.grade-prepared input {
+  width: 100%;
+  max-width: 36rem;
+  margin-top: 0.25rem;
+  padding: 0.55rem 0.75rem;
+  min-height: 2.75rem;
+  border: 1.5px solid var(--color-divider);
+  border-radius: var(--radius);
+  font: inherit;
+  color: var(--color-text);
+  background-color: var(--color-input-bg);
+}
+@media (max-width: 40rem) {
+  .grade-watch input[type="email"],
+  .grade-review-link input[type="url"],
+  .grade-prepared input { max-width: none; }
+}
+
+/* Final read item 21: the "On this page" links under the score. */
+.grade-jumps { margin: 0.5rem 0 1rem; }
+.grade-jumps p { margin: 0; }
+.grade-jumps a { white-space: nowrap; }
+
+/* Final read item 21: on a phone the script starts the health list collapsed, with a "Show all" button. Without the
+   script nothing is collapsed. */
+.health-list.health-collapsed > :nth-child(n+3):not(.health-show-all) { display: none; }
+.health-show-all { margin-top: 0.5rem; }
+.health-show-all[hidden] { display: none; }
+
+/* Final read item 6: the combined fix pack box starts closed. */
+.grade-pack-all > summary { cursor: pointer; }
+.grade-pack-all > summary h3 { display: inline; }
+
+/* Final read item 27: the card's Print button, shown by the script, never on paper. */
+.review-card-print-button a[hidden] { display: none; }
+@media print {
+  .review-card .review-card-print-button { display: none !important; }
+  .health-list.health-collapsed > :nth-child(n+3) { display: revert; }
+  .health-show-all { display: none !important; }
+}
+
+/* Final read item 37: the watch table's short dates never break mid-word on a phone. */
+.watch-readings td:first-child { white-space: nowrap; }

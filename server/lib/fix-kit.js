@@ -91,7 +91,8 @@ export function suggestedSummary(found) {
   s += '.';
   if (f.phone) s += ` Call ${f.phone} today.`;
   if (f.city) {
-    const extra = ` Serving ${f.city} and nearby areas.`;
+    // Final read item 16: only the place the owner typed, never "and nearby areas".
+    const extra = ` Serving ${where}.`;
     if (len(s + extra) <= SUMMARY_MAX) s += extra;
   }
   return cutAtWord(s, SUMMARY_MAX);
@@ -182,19 +183,24 @@ export const FAQ_MIN_PAIRS = 2;
 /** Said instead of the FAQ and its hidden code when fewer than 2 pairs can be built. */
 export const FAQ_ADD_FIRST = "We couldn't build your questions and answers yet, because we didn't have enough facts. Add what you do and your phone number to your website, then run a new check.";
 /** The line above the hidden FAQ code (requirement 6). */
-export const FAQ_MARKUP_LINE = "This is a short block of code that visitors never see. It tells Google and AI assistants what the questions and answers on your page are. If you have a web person, send them this box. Otherwise paste it at the very bottom of the same page where you pasted the FAQ, in the page's HTML or custom code area. Only use it on a page that also shows these questions and answers to visitors.";
+export const FAQ_MARKUP_LINE = "This is a short block of code (called FAQ schema) that visitors never see. It tells Google and AI assistants what the questions and answers on your page are. If you have a web person, send them this box. Otherwise paste it at the very bottom of the same page where you pasted the FAQ, in the page's HTML or custom code area. Only use it on a page that also shows these questions and answers to visitors.";
 /** Under the Google description when the owner's own words could not be used, and all four kinds were found. */
-export const GBP_ABOUT_LEFT_OUT = "We didn't use your own description here, because it has a web address, email, phone number or emoji, which don't belong in this box. We used what you do instead.";
+export const GBP_ABOUT_LEFT_OUT = "We didn't use your own description here, because it has a web address, email, phone number or emoji, which don't belong in this box. We used the service you picked instead.";
 /** Above the Google description when the owner's own words are used and hold sales words or capital-letter shouting. */
 export const GBP_OWN_WORDS_NOTE = 'Read this once before you paste it. It uses your own words, and Google may not accept sales words like "best" or promises about results.';
 /** The fixed questions, in order. Only the answers hold facts. */
 export const FAQ_QUESTIONS = Object.freeze({
   what: 'What do you do?',
-  where: 'Where do you work?',
+  where: 'What area do you serve?',
   reach: 'How can I reach you?',
   open: 'When are you open?',
-  website: 'Where can I find you online?',
 });
+/** Final read item 3: a service that names people ("house cleaners"), so "{name} offers {service}." would not read. */
+const PEOPLE_CATEGORIES = new Set(['plumbers', 'electricians', 'lawyers', 'cleaners', 'landscapers', 'roofers']);
+export const isPeopleService = service => {
+  const s = tidy(service).toLowerCase();
+  return s !== '' && (/ers$/u.test(s) || PEOPLE_CATEGORIES.has(s));
+};
 /** The plain headings of the pack's parts (the text download and the combined box). */
 export const PACK_HEADINGS = Object.freeze({
   gbp: 'Google Business Profile description',
@@ -300,7 +306,7 @@ export function gbpLeftOutNote(found) {
   if (leftOut.length === 0) return '';
   const words = leftOut.map((k, i) => KIND_WORDS[k][i === 0 ? 0 : 1]);
   const list = words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`;
-  return `We didn't use your own description here, because it has ${list}, which ${words.length === 1 ? "doesn't" : "don't"} belong in this box. We used what you do instead.`;
+  return `We didn't use your own description here, because it has ${list}, which ${words.length === 1 ? "doesn't" : "don't"} belong in this box. We used the service you picked instead.`;
 }
 
 // Sales and promise words, and capital-letter shouting, in the owner's own words (code fix 2). They are kept as typed;
@@ -339,8 +345,11 @@ export function gbpDescription(found) {
   const where = place(p.city, p.state);
   const second = where && safe(where) ? `Serving ${where}.` : '';
   const svc = safe(p.service) ? serviceInSentence(p.service) : '';
+  // Final read item 3: a service that names people reads "{name}: house cleaners serving Tallahassee, FL.", never
+  // "{name} offers house cleaners."
+  const people = svc !== '' && isPeopleService(p.service);
   const plainFirst = () => {
-    if (safe(p.name)) return svc ? `${p.name} offers ${svc}.` : endSentence(p.name);
+    if (safe(p.name)) return svc ? (people ? `${p.name}: ${svc}.` : `${p.name} offers ${svc}.`) : endSentence(p.name);
     return svc ? `We offer ${svc}.` : '';
   };
   const assemble = first => {
@@ -352,8 +361,9 @@ export function gbpDescription(found) {
     }
     return [head, second].filter(Boolean).join(' ');
   };
-  let text = assemble(own.use ? endSentence(own.about) : plainFirst());
-  if (unsafeKinds(text).length > 0) text = assemble(plainFirst());
+  const plainWhole = () => (people && safe(p.name) && second ? `${p.name}: ${svc} serving ${where}.` : assemble(plainFirst()));
+  let text = own.use ? assemble(endSentence(own.about)) : plainWhole();
+  if (unsafeKinds(text).length > 0) text = plainWhole();
   if (unsafeKinds(text).length > 0) text = second;
   return text;
 }
@@ -368,9 +378,15 @@ export function faqPairs(found) {
   const pairs = [];
   // The owner's words follow the same leave-out rule as the Google description (one decision, `ownWords`).
   const own = ownWords(found);
-  if (own.use) pairs.push({ question: FAQ_QUESTIONS.what, answer: endSentence(own.about) });
-  else if (p.service) pairs.push({ question: FAQ_QUESTIONS.what, answer: `${p.name} offers ${serviceInSentence(p.service)}.` });
   const where = place(p.city, p.state);
+  if (own.use) pairs.push({ question: FAQ_QUESTIONS.what, answer: endSentence(own.about) });
+  else if (p.service) {
+    const svc = serviceInSentence(p.service);
+    // Final read item 3: "{name} is one of the house cleaners serving Tallahassee, FL." for a service that names people.
+    const answer = !isPeopleService(p.service) ? `${p.name} offers ${svc}.`
+      : where ? `${p.name} is one of the ${svc} serving ${where}.` : `${p.name}: ${svc}.`;
+    pairs.push({ question: FAQ_QUESTIONS.what, answer });
+  }
   if (where) {
     // Only the place the owner typed: never "and nearby areas".
     let answer = `${p.name} serves ${where}.`;
@@ -380,7 +396,7 @@ export function faqPairs(found) {
   }
   if (p.phone) pairs.push({ question: FAQ_QUESTIONS.reach, answer: `Call ${p.name} at ${p.phone}.` });
   if (p.hours.length) pairs.push({ question: FAQ_QUESTIONS.open, answer: endSentence(`${p.name} is open ${p.hours.join('; ')}`) });
-  if (p.website) pairs.push({ question: FAQ_QUESTIONS.website, answer: `Visit ${p.website}.` });
+  // Final read item 33: no "Where can I find you online?" (the FAQ sits on that website).
   return pairs;
 }
 
@@ -434,13 +450,12 @@ export function fixPackText(found, { markup = 'json' } = {}) {
   if (gbp) parts.push(`${PACK_HEADINGS.gbp}\n${gbp}`);
   const pairs = faqPairs(found);
   parts.push(`${PACK_HEADINGS.faq}\n${faqText(pairs)}`);
-  if (pairs.length >= FAQ_MIN_PAIRS) {
-    if (!faqCodeOffered(found)) parts.push(FAQ_CODE_NO_WEBSITE);
-    else {
-      parts.push(markup === 'script'
-        ? `${PACK_HEADINGS.markup}\n${FAQ_MARKUP_LINE}\n${faqJsonLd(pairs)}`
-        : `${PACK_HEADINGS.markup}\n${FAQ_JSON_TEXT_NOTE}\n${faqJsonData(pairs)}`);
-    }
+  // Final read item 4: the "We left out the hidden FAQ code" line is for the owner, so it is on the page, outside the
+  // boxes, and never in this text. Item 6: the code's note is the one for the web person, in both forms.
+  if (pairs.length >= FAQ_MIN_PAIRS && faqCodeOffered(found)) {
+    parts.push(markup === 'script'
+      ? `${PACK_HEADINGS.markup}\n${FAQ_JSON_TEXT_NOTE}\n${faqJsonLd(pairs)}`
+      : `${PACK_HEADINGS.markup}\n${FAQ_JSON_TEXT_NOTE}\n${faqJsonData(pairs)}`);
   }
   return `${parts.join('\n\n')}\n`;
 }

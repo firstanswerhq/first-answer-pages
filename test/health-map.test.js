@@ -16,7 +16,7 @@ import { buildSignals } from '../server/lib/health-signals.js';
 import { escapeHtml } from '../server/lib/html.js';
 import {
   healthModel, healthMapHtml, mainStatus, linkSvg, MAIN_NODES, SUB_NODES, MAIN_WORDS, SYMBOLS, FOUNDING_NOTE, MAP_INTRO,
-  MAP_SIZES, TAP_HINT, OLD_REPORT_NOTE, CLICK_HINT, SPEAKS_NOTE, ADDRESS_ONE_LINE, PHONE_AS_TEXT,
+  MAP_SIZES, TAP_HINT, OLD_REPORT_NOTE, CLICK_HINT, SPEAKS_NOTE, ADDRESS_ONE_LINE, PHONE_AS_TEXT, addressOneLine,
 } from '../server/lib/health-map.js';
 
 const NOW = Date.UTC(2026, 10, 24, 18, 0, 0);
@@ -338,7 +338,9 @@ test('J2, batch 6 item 4: a passed address or phone that could not be read is am
   const web = sparse.mains.find(x => x.id === 'website').subs;
   const address = web.find(s => s.name === 'Street address on the home page');
   // Batch 6 item 4: never a green mark next to "but": "partly", and the score card says "Partly" with the same tip.
-  assert.deepEqual([address.status, address.label, address.reason], ['partly', 'Found, but not on one line', ADDRESS_ONE_LINE]);
+  // Final read item 35: the example in the owner's own city and state.
+  assert.deepEqual([address.status, address.label, address.reason], ['partly', 'Found, but not on one line', addressOneLine(grade().input)]);
+  assert.equal(addressOneLine({ city: 'Tallahassee', state: 'FL' }), 'Write your full street address on one line, like "123 Main St, Tallahassee, FL", so we can compare it with Google.');
   const phone = web.find(s => s.name === 'Tap-to-call phone number');
   assert.deepEqual([phone.status, phone.label, phone.reason], ['partly', 'Found a link, but not the number', PHONE_AS_TEXT]);
   const full = model(grade({ results }), { found: { phone: '(615) 555-0142', address: '12 Main St, Nashville, TN 37203', hours: [] } });

@@ -144,13 +144,15 @@ export function sitesUsed(grade) {
   return { hasSources: rows.length > 0, rows, gaps, searchAnswers: answers.length, fromMemory };
 }
 
+const EVIDENCE_DAY = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric' });
+
 /**
- * A time as "Nov 24, 2026, 12:00 PM CST": the same words and time zone label as every other time on the report
- * (batch 6 item 6: the footer said CST while the evidence said CT).
+ * A date as "Nov 24, 2026" (the Chicago day). Final read item 35: times on the report show the date only, with no
+ * time zone letters (this replaces batch 6 item 6's "12:00 PM CST").
  */
 export function evidenceTime(iso) {
   if (typeof iso !== 'string' || !Number.isFinite(Date.parse(iso))) return '';
-  return formatRunTime(iso);
+  return EVIDENCE_DAY.format(new Date(iso));
 }
 
 /**

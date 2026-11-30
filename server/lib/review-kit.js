@@ -33,6 +33,8 @@ const SITE_LABELS = Object.freeze({ yelp: 'Yelp', facebook: 'Facebook', nextdoor
 export const otherSiteLine = host => `We found your ${SITE_LABELS[host] ?? 'review'} review link on your website and used it in the messages. The printable card needs a Google review link. Paste yours below to get one.`;
 /** Reader 14. */
 export const SAVE_HELP = "Tap Save the link and we'll put it in every message below. To remove it, clear the box and tap Save the link.";
+/** Final read item 26: under the box, once the "paste it and tap Save the link" words were said above it. */
+export const REMOVE_HELP = 'To remove it, clear the box and tap Save the link.';
 export const SAVED_LINE = 'Saved. Your link is now in the messages below.';
 /** After a removal (review 2 item 2). */
 export const REMOVED_LINE = 'Removed. The messages below no longer have a link.';
@@ -48,7 +50,8 @@ export const COPY_LINE = 'Tap Copy, or select the text and copy it.';
 
 /** Coaching tips (Moltbook Q11 and Q12 answers, reworded in the 2026-11-29 reader pass). Each is shown once. */
 export const TIP_WHAT_WENT_WRONG = "Let customers know it's fine to mention anything that went wrong and how you fixed it. What they write is up to them.";
-export const TIP_NAME_THE_JOB = "It's fine to remind a customer which job you did for them. What they write is up to them. Reviews that name the job help people and AI assistants understand what you do.";
+// Final read item 32: "What they write is up to them." once, in the tip before this one.
+export const TIP_NAME_THE_JOB = "It's fine to remind a customer which job you did for them. Reviews that name the job help people and AI assistants understand what you do.";
 export const TIP_ANSWER_CALMLY = 'Answer every bad review calmly, and say what you did about it.';
 /** The tips the printable card page carries (on screen only). */
 export const CARD_TIPS = Object.freeze([TIP_WHAT_WENT_WRONG, TIP_NAME_THE_JOB, TIP_ANSWER_CALMLY]);
@@ -125,7 +128,7 @@ export function reviewTemplates({ name, link = '' } = {}) {
   const biz = plainValue(name);
   const url = plainValue(link) || REVIEW_LINK_PLACEHOLDER;
   const sms = `Hi ${CUSTOMER_PLACEHOLDER}, thanks for choosing ${biz}. Would you leave us an honest review? ${url}`;
-  const smsLong = `Hi ${CUSTOMER_PLACEHOLDER}, this is ${biz}. Thank you for your business. We read every review, and an honest review helps other people nearby choose who to hire. If you have a minute, you can leave one here: ${url} Thank you!`;
+  const smsLong = `Hi ${CUSTOMER_PLACEHOLDER}, this is ${biz}. Thank you for your business. We read every review, and an honest review helps other people nearby choose who to hire. If you have a minute, you can leave one here: ${url}`;
   const emailSubject = `How did we do? A quick request from ${biz}`;
   const emailBody = [
     `Hi ${CUSTOMER_PLACEHOLDER},`,

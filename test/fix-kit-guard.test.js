@@ -32,9 +32,10 @@ test('guard: suggestedTitle', () => {
 });
 
 test('guard: suggestedSummary', () => {
-  assert.equal(suggestedSummary(FULL), 'Acme Roofing: roofers in Nashville, TN. Call (615) 555-0100 today. Serving Nashville and nearby areas.');
+  // Final read item 16: never "and nearby areas".
+  assert.equal(suggestedSummary(FULL), 'Acme Roofing: roofers in Nashville, TN. Call (615) 555-0100 today. Serving Nashville, TN.');
   assert.equal(suggestedSummary(SMALL), 'Bob: HVAC repair.');
-  assert.equal(suggestedSummary(POOLS), 'Sun Pools: pool cleaning in Tampa, FL. Serving Tampa and nearby areas.');
+  assert.equal(suggestedSummary(POOLS), 'Sun Pools: pool cleaning in Tampa, FL. Serving Tampa, FL.');
 });
 
 test('guard: llmsDraft', () => {

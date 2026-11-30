@@ -138,8 +138,8 @@ test('item 3: pages and emails use the given assistant label, never a hard-coded
   const page = watchPage(sampleWatch(), { question: 'Who are the best plumbers?', assistant: 'ChatGPT' });
   assert.equal(page.includes('Claude'), false);
   assert.ok(page.includes('<td>ChatGPT named your business</td>'));
-  assert.ok(page.includes('<td>ChatGPT did not name your business</td>'));
-  assert.ok(page.includes('ChatGPT did not name your business this time.'));
+  assert.ok(page.includes('<td>ChatGPT didn&#39;t name your business</td>'));
+  assert.ok(page.includes('ChatGPT didn&#39;t name your business this time.'));
   assert.ok(page.includes('We ask ChatGPT: Who are the best plumbers?'));
   assert.ok(page.includes(snapshotLine('ChatGPT')));
 
@@ -367,14 +367,16 @@ test('review 3 item 4: no stale "Claude everywhere" comment; a watch with no ema
   const noEmail = watchPage({ ...sampleWatch(), email: null });
   assert.equal(noEmail.includes('If you gave an email'), false);
   assert.equal(noEmail.includes('We email you'), false);
-  assert.ok(noEmail.includes(WATCH_PAGE_ONLY_CHANGE));
+  // Final read item 30: one plain line for a watch with no email (it replaces the page-only lines here).
+  assert.ok(noEmail.includes('You didn&#39;t add an email, so changes show on this page only.'));
+  assert.equal(noEmail.includes('The link is in every email'), false);
   const withEmail = watchPage(sampleWatch(), { maskedEmail: 'o\u2026@z\u2026.example' });
-  assert.ok(withEmail.includes('If you gave an email, the link is in every message too.'));
+  assert.ok(withEmail.includes('Bookmark this page. The link is in every email we send too.'));
 });
 
 test('review 3 item 5: the "save this page\'s address" line only on a watch with no email', async () => {
   const save = SAVE_ADDRESS_TEXT.replace(/'/gu, '&#39;');
-  assert.equal(SAVE_ADDRESS_TEXT, "Save this page's address. It is the only way back to your monthly check.");
+  assert.equal(SAVE_ADDRESS_TEXT, "Save this page's address. It's the only way back to your monthly watch.");
   assert.ok(watchPage({ ...sampleWatch(), email: null }).includes(save));
   assert.equal(watchPage(sampleWatch(), { maskedEmail: 'o\u2026@z\u2026.example' }).includes(save), false);
 

@@ -14,6 +14,7 @@
 import { randomBytes } from 'node:crypto';
 import { normalizeForMatch } from './seance.js';
 import { readPageFacts, STREET_PATTERN } from './page-facts.js';
+import { unsafeKinds } from './fix-kit.js';
 import { runWebsiteChecks, CHECKS } from './grade-checks.js';
 import { scoreGrade } from './grade-score.js';
 import {
@@ -423,15 +424,23 @@ function foodPhrase(words) {
 const aboutText = input => String(input.about ?? '').replace(/[\s.,!?:;]+$/u, '');
 const quotedAbout = input => `"${aboutText(input).replace(/["\u201C\u201D]/gu, "'")}"`;
 
+/**
+ * Final read item 9: the owner's words go into the question only when they hold no phone number, email, web address
+ * or emoji (the same test as the Google description, `unsafeKinds`). Otherwise the plain service question is asked,
+ * so the owner's contact details never reach the AI (or the report, the watch page or an email that shows the question).
+ */
+export const usableAbout = input => typeof input?.about === 'string' && input.about.trim() !== ''
+  && unsafeKinds(input.about).length === 0;
+
 export function freeQuestion(input) {
   // The owner's own words, when given, are used as typed (never made plural or recased), in quotes.
-  if (input.about) return `Who are the best businesses in ${input.city}, ${input.state} that do this: ${quotedAbout(input)}? Name your top 5.`;
+  if (usableAbout(input)) return `Who are the best businesses in ${input.city}, ${input.state} that do this: ${quotedAbout(input)}? Name your top 5.`;
   return `Who are the best ${servicePhrase(input.service).named} in ${input.city}, ${input.state}? Name your top 5.`;
 }
 
 /** The two questions asked after the report is opened (V111: both use the named phrase). */
 export function extraQuestions(input) {
-  if (input.about) {
+  if (usableAbout(input)) {
     return [
       `I'm looking for a business in ${input.city}, ${input.state} that does this: ${quotedAbout(input)}. Which ones would you recommend?`,
       `Which businesses in ${input.city}, ${input.state} that do this do people recommend most: ${quotedAbout(input)}?`,
@@ -450,7 +459,7 @@ export function stepNames(input) {
     'Finding your website',
     'Reading your home page',
     'Checking what AI is allowed to read',
-    input.about
+    usableAbout(input)
       ? `Asking AI who does what you described in ${input.city}`
       : `Asking AI to name the best ${servicePhrase(input.service).named} in ${input.city}`,
     'Drafting your free directory listing',
@@ -2124,7 +2133,8 @@ export function createGrader({
         // Left blank on purpose: the owner lists the services, and confirm waits until they do.
         services: [],
         // A business that goes to its customers lists its area and no street address, even when the page shows one.
-        serviceArea: input.noStorefront === true ? `${input.city} and nearby areas` : input.city,
+        // Final read item 16: never "and nearby areas"; the place the owner typed.
+        serviceArea: input.noStorefront === true ? `${input.city}, ${input.state}` : input.city,
         city: input.city,
         state: input.state,
         address: input.noStorefront === true ? '' : found.address,

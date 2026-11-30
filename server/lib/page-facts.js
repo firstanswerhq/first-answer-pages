@@ -43,9 +43,14 @@ export const HOURS_PATTERN = new RegExp(
   'i',
 );
 
-/** A street address such as "12 Main Street". */
+/**
+ * A street address such as "12 Main Street". The house number never starts right after a dash, dot, bracket or
+ * plus sign (inside a phone number), and the words between it and the street word start with a letter or are an
+ * ordinal ("4th"), so of two numbers before the street word the one nearest the street name is the house number:
+ * "Call (850) 555-0134 1420 Thomasville Road" gives "1420 Thomasville Road" (final read item 2).
+ */
 export const STREET_PATTERN =
-  /\b\d{1,6}\s+(?:[A-Za-z0-9.'-]+\s){0,4}(?:St|Street|Ave|Avenue|Rd|Road|Blvd|Boulevard|Dr|Drive|Ln|Lane|Way|Ct|Court|Pkwy|Parkway|Pike|Hwy|Highway|Cir|Circle|Pl|Place|Ter|Terrace)\b/i;
+  /(?<![-.()+/])\b\d{1,6}\s+(?:(?:[A-Za-z][A-Za-z0-9.'-]*|\d{1,4}(?:st|nd|rd|th)\.?)\s){0,4}(?:St|Street|Ave|Avenue|Rd|Road|Blvd|Boulevard|Dr|Drive|Ln|Lane|Way|Ct|Court|Pkwy|Parkway|Pike|Hwy|Highway|Cir|Circle|Pl|Place|Ter|Terrace)\b/i;
 
 /** Call-to-action words, whole words only. */
 export const CTA_PATTERN =

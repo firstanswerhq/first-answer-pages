@@ -9,7 +9,7 @@
  * Every inserted value is escaped with `escapeHtml` on a page, and made one plain line (control characters and line
  * breaks removed) in an email. Business names from AI answers are never linked. Nothing here says that a fix or a
  * listing makes AI name a business. The assistant is named with the same label the report uses (`providerLabel`);
- * the watch's own run is "the monthly check" and the report is "the AI Grader".
+ * the watch is "the monthly watch" and the report is "the AI Visibility Check" (final read items 11 and 12).
  */
 
 import { layout, escapeHtml } from './html.js';
@@ -30,10 +30,14 @@ const nameOf = name => plainLine(name) || DEFAULT_ASSISTANT;
 /** The label inside a sentence ("we ask the demo assistant the same question"): a leading "The" is lower-cased. */
 const midName = name => nameOf(name).replace(/^The /u, 'the ');
 
-/** The one promise, worded the same on the offer, the confirm pages and the confirm email. Only with email alerts. */
-export const WATCH_PROMISE = 'We will tell you if an AI assistant starts or stops recommending your business.';
-/** The line every alert and the watch page carry. */
-export const snapshotLine = name => `${nameOf(name)} can answer differently each time you ask, so treat this as one example, not your place in a list.`;
+/**
+ * The one promise, worded the same on the offer, the confirm pages and the confirm email. Only with email alerts.
+ * Final read item 14: the assistant's label, and "naming", not "recommending".
+ */
+export const watchPromise = name => `We'll tell you if ${midName(name)} starts or stops naming your business.`;
+export const WATCH_PROMISE = watchPromise(DEFAULT_ASSISTANT);
+/** The line every alert and the watch page carry (final read item 15: one caveat wording). */
+export const snapshotLine = name => `${nameOf(name)} can answer differently each time you ask, so treat this as a snapshot, not a ranking.`;
 export const SNAPSHOT_LINE = snapshotLine(DEFAULT_ASSISTANT);
 /** Shown instead of the form when WATCH_MAX_ACTIVE watches are running. */
 export const WATCH_FULL_TEXT = 'Monthly watch is full right now. Please try again in a few weeks.';
@@ -46,27 +50,44 @@ export const WATCH_PAGE_ONLY_TEXT = 'Alerts show on your watch page only.';
 export const WATCH_PAGE_ONLY_CHANGE = 'If the answer changes, it will show on your watch page.';
 export const pageOnlyOfferText = name => `Free. Once a month we ask ${midName(name)} the same question again. ${WATCH_PAGE_ONLY_CHANGE} Stop any time.`;
 /** A monthly check that could not run on 3 days in a row. */
-export const COULD_NOT_CHECK = "We couldn't check this month. We will try again next month.";
+export const COULD_NOT_CHECK = "We couldn't check this month. We'll try again next month.";
 /** The table's cells. */
 export const namedText = name => `${nameOf(name)} named your business`;
-export const notNamedText = name => `${nameOf(name)} did not name your business`;
+export const notNamedText = name => `${nameOf(name)} didn't name your business`;
 export const NAMED_TEXT = namedText(DEFAULT_ASSISTANT);
 export const NOT_NAMED_TEXT = notNamedText(DEFAULT_ASSISTANT);
 export const NO_OTHERS_TEXT = 'No other businesses named';
 /** Under the table. */
-export const BOOKMARK_TEXT = 'Bookmark this page. If you gave an email, the link is in every message too.';
+export const BOOKMARK_TEXT = 'Bookmark this page. The link is in every email we send too.';
+/** Final read item 30: a watch with no email, said once. */
+export const NO_EMAIL_TEXT = "You didn't add an email, so changes show on this page only.";
+/** Final read item 24: the watch page's way back to the report. */
+export const REPORT_LINK_TEXT = 'See what to fix on your report.';
+/** Final read item 24: in the change email, after what changed. */
+export const CHANGE_CAN_HAPPEN = 'That can happen with no change on your side. Your watch page shows every month so far.';
 /** The stop page. */
 export const STOP_TEXT = 'This ends the monthly watch and deletes any email address we hold. You can start a new one from your report whenever you like.';
 /** Every email's footer. */
-export const SENT_BY = 'Sent by the AI Grader from First Answer Pages.';
+export const SENT_BY = 'Sent by the AI Visibility Check from First Answer Pages.';
 /** The change alert's last line. */
 export const CHANGE_END = 'You get an email only when this changes. We check once a month.';
 /** Next steps on the short message pages. */
 export const RATE_LIMIT_TEXT = 'Too many requests came from your network. Please wait an hour and try again.';
-export const BAD_CONFIRM_TEXT = 'Open the newest email from the AI Grader and press Confirm again.';
+export const BAD_CONFIRM_TEXT = 'Open the newest email from the AI Visibility Check and tap Confirm again.';
 /** A repeat start on a report that has a watch: a plain message, never that watch's page (review 2 item 1). */
-export const ALREADY_WATCHING_TEXT = 'A monthly check is already set up for this report.';
-export const BACK_LINK = Object.freeze({ href: '/grade', text: 'Back to the AI Grader' });
+export const ALREADY_WATCHING_TEXT = 'A monthly watch is already on for this report.';
+export const BACK_LINK = Object.freeze({ href: '/grade', text: 'Back to the AI Visibility Check' });
+/** Final read item 11: the report's heading and button for the watch. */
+export const WATCH_HEADING = 'Monthly watch';
+export const WATCH_BUTTON = 'Start the monthly watch';
+
+/** Final read item 37: short dates for the watch table ("Dec 31, 2026"), so they never break mid-word on a phone. */
+export function watchShortDay(iso) {
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms)
+    ? new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Chicago' })
+    : '';
+}
 
 /**
  * The same date text the report uses ("November 24, 2026", the Chicago day). Kept here rather than imported from
@@ -96,7 +117,7 @@ export function assistantLabel(providerName) {
 }
 
 /** The line on the page of a watch with no email address (review 3 item 5). */
-export const SAVE_ADDRESS_TEXT = "Save this page's address. It is the only way back to your monthly check.";
+export const SAVE_ADDRESS_TEXT = "Save this page's address. It's the only way back to your monthly watch.";
 
 function watchShell(title, body) {
   return layout({ title, body, head: ROBOTS_META });
@@ -114,7 +135,7 @@ export function watchBlock(grade, opts = {}) {
   if (!w || typeof w !== 'object' || opts.print === true || !grade || typeof grade.id !== 'string') return '';
   if (w.full === true) {
     return `<section class="grade-watch">
-  <h2>Watch this every month</h2>
+  <h2 id="monthly-watch">${h(WATCH_HEADING)}</h2>
   <p class="hint">${h(WATCH_FULL_TEXT)}</p>
 </section>`;
   }
@@ -125,16 +146,17 @@ export function watchBlock(grade, opts = {}) {
     : `<p class="hint">${h(WATCH_PAGE_ONLY_TEXT)}</p>`;
   // With email alerts: the promise and the email offer. Without: no word about an email (review 2 item 2).
   const offer = w.emailOn === true
-    ? `<p>${h(WATCH_PROMISE)}</p>
+    ? `<p>${h(watchPromise(w.assistant))}</p>
     <p>${h(offerText(w.assistant))}</p>`
     : `<p>${h(pageOnlyOfferText(w.assistant))}</p>`;
+  // Final read item 22: the two sentences first, then the email box, then the button.
   return `<section class="grade-watch">
-  <h2>Watch this every month</h2>
+  <h2 id="monthly-watch">${h(WATCH_HEADING)}</h2>
   <form method="POST" action="/grade/${h(grade.id)}/watch">
     <input type="hidden" name="t" value="${h(w.stamp ?? '')}">
-    ${emailField}
     ${offer}
-    <button type="submit" class="button">Watch this every month</button>
+    ${emailField}
+    <button type="submit" class="button">${h(WATCH_BUTTON)}</button>
   </form>
 </section>`;
 }
@@ -146,7 +168,7 @@ function readingRow(r, assistant) {
   const others = r.source === 'none'
     ? '&nbsp;'
     : (!Array.isArray(r.competitors) || r.competitors.length === 0 ? h(NO_OTHERS_TEXT) : r.competitors.map(n => h(n)).join(', '));
-  return `<tr><td>${h(watchDay(r.at))}</td><td>${h(what)}</td><td>${others}</td></tr>`;
+  return `<tr><td>${h(watchShortDay(r.at))}</td><td>${h(what)}</td><td>${others}</td></tr>`;
 }
 
 /** The latest change, on top. */
@@ -158,17 +180,21 @@ function latestChange(watch, assistant) {
   return `<p class="notice" role="status">${h(`${watchDay(watch.lastChangeAt)}: ${text}`)}</p>`;
 }
 
-/** "We sent a message to a…@e….com. …" (the masked address, or "your address" when there is none). */
+/**
+ * "We sent an email to a…@e….com. …" (the masked address, or "your address" when there is none). Final read item 7: it
+ * says where alerts will go once confirmed, so the pending page never contradicts itself.
+ */
 export function pendingText(maskedEmail) {
-  return `We sent a message to ${maskedEmail || 'your address'}. Press Confirm in it to start the email alerts. Until you do, we will not email you.`;
+  const tail = maskedEmail ? ` Alerts will go to ${maskedEmail} once you confirm.` : '';
+  return `We sent an email to ${maskedEmail || 'your address'}. Tap Confirm in it to start the email alerts. Until you do, we won't email you.${tail}`;
 }
 
 export function pausedText(maskedEmail) {
-  return `We paused the monthly checks because 3 emails to ${maskedEmail || 'your address'} bounced. Start a new watch from a new report with a working address.`;
+  return `We paused the monthly watch because 3 emails to ${maskedEmail || 'your address'} bounced. Start a new watch from a new report with a working address.`;
 }
 
-/** Before the first monthly check (only the report's own answer is there). */
-export const firstCheckText = dueAt => `Your first check will appear here by ${watchDay(dueAt)}.`;
+/** The next reading (final read item 8: the table already has a row, so it is "next", never "first"). */
+export const firstCheckText = dueAt => `Your next check will show here by ${watchDay(dueAt)}.`;
 
 /**
  * The owner's own watch page: the last 12 readings (newest first), the latest change on top, which address gets
@@ -187,15 +213,15 @@ export function watchPage(watch, { maskedEmail = '', question = '', assistant = 
   // A watch with no email (page-only mode, or the email box left empty) never mentions an email (review 3 items 4, 5).
   // Only a masked address that is really there, so the page never prints "Alerts go to ." (code fix 14).
   const hasEmail = typeof maskedEmail === 'string' && maskedEmail !== '';
-  const emailLine = hasEmail
-    ? `<p>Alerts go to ${h(maskedEmail)}.</p>`
-    : `<p>${h(WATCH_PAGE_ONLY_TEXT)} ${h(WATCH_PAGE_ONLY_CHANGE)}</p>`;
+  // Final read item 7: a pending watch says where alerts will go in its own notice, not again here. Item 30: with no
+  // email, one line says so; with one, the bookmark line.
+  const emailLine = !hasEmail ? `<p>${h(NO_EMAIL_TEXT)}</p>`
+    : watch.status === 'pending' ? '' : `<p>Alerts go to ${h(maskedEmail)}.</p>`;
   const keepLine = hasEmail ? BOOKMARK_TEXT : SAVE_ADDRESS_TEXT;
-  const monthly = all.filter(r => r && r.source !== 'report');
-  const next = watch.status === 'active' && watch.nextDueAt
-    ? (monthly.length === 0
-      ? `<p>${h(firstCheckText(watch.nextDueAt))}</p>`
-      : `<p>Next monthly check: around ${h(watchDay(watch.nextDueAt))}.</p>`)
+  const next = watch.status === 'active' && watch.nextDueAt ? `<p>${h(firstCheckText(watch.nextDueAt))}</p>` : '';
+  // Final read item 24: one line back to the report.
+  const reportLink = typeof watch?.gradeId === 'string' && watch.gradeId !== ''
+    ? `\n  <p><a href="/grade/${h(encodeURIComponent(watch.gradeId))}">${h(REPORT_LINK_TEXT)}</a></p>`
     : '';
   const asked = question ? `<p>We ask ${h(midName(assistant))}: ${h(question)}</p>` : '';
   const body = `<section class="message watch-page">
@@ -212,7 +238,7 @@ export function watchPage(watch, { maskedEmail = '', question = '', assistant = 
     </tbody>
   </table>
   <p class="hint">${h(snapshotLine(assistant))}</p>
-  <p class="hint">${h(keepLine)}</p>
+  <p class="hint">${h(keepLine)}</p>${reportLink}
   <form method="POST" action="/watch/${h(watch.id)}/stop">
     <input type="hidden" name="t" value="${h(watch.stopToken)}">
     <button type="submit" class="button">Stop watching</button>
@@ -222,11 +248,11 @@ export function watchPage(watch, { maskedEmail = '', question = '', assistant = 
 }
 
 /** The confirm page: a button, so a mail scanner that opens the link confirms nothing. */
-export function confirmPage(watchId, token) {
+export function confirmPage(watchId, token, assistant = DEFAULT_ASSISTANT) {
   const body = `<section class="message">
   <h1>Confirm your monthly watch</h1>
-  <p>${h(WATCH_PROMISE)}</p>
-  <p>Press Confirm to start the email alerts.</p>
+  <p>${h(watchPromise(assistant))}</p>
+  <p>Tap Confirm to start the email alerts.</p>
   <form method="POST" action="/watch/${h(watchId)}/confirm">
     <input type="hidden" name="t" value="${h(token)}">
     <button type="submit" class="button">Confirm</button>
@@ -235,10 +261,10 @@ export function confirmPage(watchId, token) {
   return watchShell('Confirm your monthly watch', body);
 }
 
-export function confirmedPage(watchId) {
+export function confirmedPage(watchId, assistant = DEFAULT_ASSISTANT) {
   const body = `<section class="message">
   <h1>Your monthly watch is on</h1>
-  <p>${h(WATCH_PROMISE)}</p>
+  <p>${h(watchPromise(assistant))}</p>
   <p><a href="/watch/${h(watchId)}">Open your watch page</a></p>
 </section>`;
   return watchShell('Your monthly watch is on', body);
@@ -278,7 +304,7 @@ export function watchMessagePage(title, message, link = BACK_LINK) {
 
 export const watchNotFoundPage = () => watchMessagePage(
   'Watch not found',
-  'We could not find that watch. It may have been stopped.',
+  "We couldn't find that watch. It may have been stopped.",
 );
 
 // ---- email text -------------------------------------------------------------------------------------------------
@@ -307,10 +333,10 @@ export function watchEmails({ contactEmail = '', postalAddress = '', assistantNa
       return {
         subject: `Confirm the monthly watch for ${name}`,
         text: [
-          `Someone entered this address on the AI Grader report for ${name} and asked for a free monthly check.`,
-          WATCH_PROMISE,
-          `To start the emails, open this page and press Confirm: ${urls.confirm}`,
-          'If this was not you, do nothing. We delete the request in 7 days.',
+          `Someone entered this address on the AI Visibility Check report for ${name} and asked for a free monthly watch.`,
+          watchPromise(assistantName),
+          `To start the emails, open this page and tap Confirm: ${urls.confirm}`,
+          "If this wasn't you, do nothing. We'll delete the request in 7 days.",
           ...footer(urls),
         ].join('\n'),
       };
@@ -321,12 +347,13 @@ export function watchEmails({ contactEmail = '', postalAddress = '', assistantNa
       const names = (Array.isArray(reading?.competitors) ? reading.competitors : []).map(plainLine).filter(Boolean).slice(0, 5);
       const lines = [
         started
-          ? `Last time we asked, ${who} did not name your business. This time it did.`
-          : `Last time we asked, ${who} named your business. This time it did not.`,
+          ? `Last time we asked, ${who} didn't name your business. This time it did.`
+          : `Last time we asked, ${who} named your business. This time it didn't.`,
         `We asked: ${plainLine(question)}`,
       ];
       if (names.length > 0) lines.push(`Businesses ${who} named this time: ${names.join(', ')}`);
-      lines.push(snapshotLine(assistantName), CHANGE_END, ...footer(urls));
+      // Final read item 24.
+      lines.push(CHANGE_CAN_HAPPEN, snapshotLine(assistantName), CHANGE_END, ...footer(urls));
       return { subject: `A change in what ${who} says about ${name}`, text: lines.join('\n') };
     },
   };
