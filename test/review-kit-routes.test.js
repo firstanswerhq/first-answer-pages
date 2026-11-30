@@ -88,9 +88,10 @@ test('POST with a Google link stores the parsed address, says "Saved." and offer
 });
 
 test('POST with a refused link shows the plain error and stores nothing', async () => {
-  const env = await startEnv();
+  // Refused links count toward the 5-an-hour limit, so each one gets a fresh app (and a fresh limiter).
   for (const bad of ['https://acme.example/reviews', 'javascript:alert(1)', 'https://www.yelp.com/biz/acme', 'https://g.page\\r\\x',
     'https://@g.page/r/x', 'https://g.page/r/\uFF41bc', 'https://www.google.com/%75rl?q=https://evil.example']) {
+    const env = await startEnv();
     const res = await post(env, { reviewLink: bad });
     assertPrivate(res);
     assert.equal(res.status, 422, bad);

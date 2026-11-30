@@ -25,14 +25,14 @@ export const INTRO_LINE = "Here are ready-made messages to ask customers for an 
 /** Reader 6. */
 export const POLICY_LINE = "Ask every customer, not only the happy ones, and don't offer anything in return for a review. Google's rules don't allow picking who you ask or giving rewards.";
 /** Reader 2: no review link found on the website. */
-export const NO_LINK_LINE = "We couldn't find your Google review link on your website, so the messages below say ADD YOUR REVIEW LINK where it goes. Copy the review link Google gives you in your Business Profile, paste it in the box below and press Save the link. We'll fill it into every message.";
+export const NO_LINK_LINE = "We couldn't find your Google review link on your website, so the messages below say ADD YOUR REVIEW LINK where it goes. Copy the review link Google gives you in your Business Profile, paste it in the box below and tap Save the link. We'll fill it into every message.";
 /** Reader 2: a Google review link found on the website. */
 export const foundLinkLine = link => `We found this review link on your website and put it in the messages: ${link}. If it's wrong, paste the right one below.`;
 /** Reader 2: only a Yelp, Facebook or Nextdoor link found. */
 const SITE_LABELS = Object.freeze({ yelp: 'Yelp', facebook: 'Facebook', nextdoor: 'Nextdoor' });
 export const otherSiteLine = host => `We found your ${SITE_LABELS[host] ?? 'review'} review link on your website and used it in the messages. The printable card needs a Google review link. Paste yours below to get one.`;
 /** Reader 14. */
-export const SAVE_HELP = "Press Save the link and we'll put it in every message below. To remove it, clear the box and press Save the link.";
+export const SAVE_HELP = "Tap Save the link and we'll put it in every message below. To remove it, clear the box and tap Save the link.";
 export const SAVED_LINE = 'Saved. Your link is now in the messages below.';
 /** Reader 11. */
 export const LINK_ERROR = "That doesn't look like a Google review link, so we didn't save it. Copy the review link Google gives you in your Business Profile and paste it here.";
@@ -42,7 +42,7 @@ export const PASTE_FOR_CARD = 'Paste your Google review link above to get a prin
 export const placeholderLine = hasLink => (hasLink
   ? "Replace [CUSTOMER NAME] with the customer's first name before you send."
   : "Replace [CUSTOMER NAME] with the customer's first name and ADD YOUR REVIEW LINK with your link before you send.");
-export const COPY_LINE = 'Press Copy, or select the text and copy it.';
+export const COPY_LINE = 'Tap Copy, or select the text and copy it.';
 
 /** Coaching tips (Moltbook Q11 and Q12 answers, reworded in the 2026-11-29 reader pass). Each is shown once. */
 export const TIP_WHAT_WENT_WRONG = "Let customers know it's fine to mention anything that went wrong and how you fixed it. What they write is up to them.";

@@ -228,9 +228,13 @@ test('reader 13, 14 and 15: the first line, the help under the box, the placehol
   assert.ok(kit.includes(`<h2>${REVIEW_KIT_HEADING}</h2>\n  <p>${esc(INTRO_LINE)}</p>`));
   assert.equal(INTRO_LINE, "Here are ready-made messages to ask customers for an honest Google review, plus a card you can print. Copy a message, put in the customer's name, and send it from your own phone or email. We don't send anything for you.");
   assert.ok(kit.includes(esc(SAVE_HELP)));
-  assert.equal(SAVE_HELP, "Press Save the link and we'll put it in every message below. To remove it, clear the box and press Save the link.");
+  assert.equal(SAVE_HELP, "Tap Save the link and we'll put it in every message below. To remove it, clear the box and tap Save the link.");
   assert.ok(kit.includes(esc(COPY_LINE)));
-  assert.equal(COPY_LINE, 'Press Copy, or select the text and copy it.');
+  assert.equal(COPY_LINE, 'Tap Copy, or select the text and copy it.');
+  // Fixes 2026-11-30 tests item 2 (house test V244): the report says "tap", never "press".
+  for (const line of [NO_LINK_LINE, SAVE_HELP, COPY_LINE]) assert.equal(/\bpress\b/iu.test(line), false, line);
+  assert.ok(NO_LINK_LINE.endsWith('paste it in the box below and tap Save the link. We\'ll fill it into every message.'));
+  assert.equal(/\bpress\b/u.test(kit.replace(/<[^>]*>/gu, ' ')), false, 'no "press" in the section');
   assert.equal(placeholderLine(true), "Replace [CUSTOMER NAME] with the customer's first name before you send.");
   assert.equal(placeholderLine(false), "Replace [CUSTOMER NAME] with the customer's first name and ADD YOUR REVIEW LINK with your link before you send.");
   assert.ok(kit.includes(esc(placeholderLine(true))));
@@ -260,7 +264,8 @@ test('reader 2 and code 1: the line says where the link came from', () => {
   assert.equal(pasted.includes('We found'), false);
   assert.equal(pasted.includes(esc(NO_LINK_LINE)), false);
   for (const line of [NO_LINK_LINE, foundLinkLine(GOOGLE), otherSiteLine('facebook')]) {
-    assert.equal(/\b(?:menu|button|tap|click) /iu.test(line), false, 'no Google menu items or buttons named');
+    // "tap Save the link" names our own button on this page, not one of Google's.
+    assert.equal(/\b(?:menu|button|tap|click) /iu.test(line.replace(/\btap Save the link\b/gu, '')), false, 'no Google menu items or buttons named');
   }
 });
 
