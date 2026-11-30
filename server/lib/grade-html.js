@@ -1493,7 +1493,7 @@ export function reportPage(storedGrade, opts = {}) {
     ${reachLine}
     <h1>${h(i.name)}</h1>
     <p class="grade-where">${h(i.service)} in ${h(i.city)}, ${h(i.state)}</p>
-    ${askedLine(grade)}
+    ${questionLine(grade)}
     ${failedLine}${failedLine ? `\n    <p class="hint grade-failed-note">${h(failedNote(s.counted))}</p>` : ''}
     ${noWebsite}
     ${prev}
@@ -1604,7 +1604,7 @@ export const REPORT_TOOLS_SCRIPT = '/js/report-tools.js';
  * 'We asked Claude "Who are the best plumbers in Nashville, TN? Name your top 5." and checked your website for what AI
  * reads.' The question is the one really asked (the first stored answer's), else the one we would ask.
  */
-export function askedLine(grade) {
+export function questionLine(grade) {
   const i = grade?.input ?? {};
   const state = grade?.aiMain?.state;
   const asked = state !== 'not_connected' && state !== 'off';

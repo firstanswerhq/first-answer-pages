@@ -69,7 +69,7 @@ export const CHECKS = Object.freeze([
     label: 'Page summary',
     passText: 'Your page has a short summary of the right length.',
     failText: 'Your page summary is missing or not 50 to 170 characters.',
-    fix: 'Add a short page summary of 50 to 170 characters. It's the text Google shows under your title. Your fix kit has one you can copy.',
+    fix: 'Add a short page summary of 50 to 170 characters. It\'s the text Google shows under your title. Your fix kit has one you can copy.',
   },
   {
     id: 'image-descriptions', group: 'search_basics', points: 3,

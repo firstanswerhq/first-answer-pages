@@ -11,7 +11,7 @@ import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 import {
-  reportPage, printPage, reviewCardPage, aboutPage, askedLine, onThisPage, scoreCountsLine, failedNote,
+  reportPage, printPage, reviewCardPage, aboutPage, questionLine, onThisPage, scoreCountsLine, failedNote,
 } from '../server/lib/grade-html.js';
 import { watchPage, watchEmails, confirmPage, confirmedPage, stopPage, stoppedPage, watchNotFoundPage } from '../server/lib/watch-html.js';
 import { newWatch, addReading } from '../server/lib/watch.js';
@@ -177,14 +177,14 @@ test('item 12: "AI Visibility Check", never "AI Grader", on the report, the watc
 test('item 20: one sentence under the business name says what we asked and that we read the website', () => {
   const g = grade();
   const line = `We asked Claude "${freeQuestion(INPUT)}" and checked your website for what AI reads.`;
-  assert.ok(askedLine(g).includes(esc(line)));
+  assert.ok(questionLine(g).includes(esc(line)));
   const html = reportPage(g, { leadGate: false });
   assert.ok(html.indexOf(esc(line)) > html.indexOf(`<h1>${esc(INPUT.name)}</h1>`));
   assert.ok(html.indexOf(esc(line)) < html.indexOf('<section class="grade-voice">'), 'in the score box, at the top');
   const noSite = grade({ input: { ...INPUT, website: '' } });
-  assert.ok(askedLine(noSite).includes(esc(`We asked Claude "${freeQuestion(noSite.input)}".`)));
+  assert.ok(questionLine(noSite).includes(esc(`We asked Claude "${freeQuestion(noSite.input)}".`)));
   const off = grade({ extra: { ai: [], aiMain: { provider: 'anthropic', label: 'Claude', state: 'not_connected' } } });
-  assert.ok(askedLine(off).includes('We checked your website for what AI reads.'));
+  assert.ok(questionLine(off).includes('We checked your website for what AI reads.'));
 });
 
 test('item 21: the "On this page" links, each only when its section is there; the health list\'s "Show all" button', async () => {
