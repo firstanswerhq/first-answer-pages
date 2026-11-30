@@ -23,3 +23,35 @@ A7. plainName also strips U+180E, U+206A to U+206F and U+FFF9 to U+FFFB. Use pla
 B1. Refuse these, with the usual refused-link message: "https://maps.google.com/?daddr=b" (any maps.google.com link with daddr or saddr), "https://maps.google.com/" (bare host), "https://www.google.com/maps/@36.1,-86.7,15z" (a map position), "https://www.google.com/maps/embed?pb=1", and "https://g.page/" (no path). A g.page link needs a non-empty path. A maps link is accepted only when its path starts with /maps/place/ or it is a writereview link.
 
 B2. The one-time marker cookie: show "Removed." only when a link really was removed in that request, and "Saved." only when one was saved. Simplest: the server keeps nothing new; the cookie value carries an HMAC of the report id and the word, made with the app's existing secret (use whatever secret the app already has for tokens; if there is none, skip this item and say so in tasks.md).
+
+## Part C: rendered pages (checked at 390px and 1280px in a real browser)
+
+All 37 final-read items were checked on rendered pages. 35 are right. These are what is left.
+
+C1. Final read item 21, phone width. "Show all 47 checks" renders as a default gray browser button about 21px tall, and the list above it is NOT collapsed (about 24 rows are open; with no website they all read "Not checked / No website given."). Make it a styled button like the other buttons on the report, at least 44px tall, and make the list really collapsed on phones until it is tapped. With no website, collapse it to the group headings only.
+
+C2. Contractions (final read item 19) missed in two places: the /grade bad-stamp message "That did not go through. Please check your details and send the form again." becomes "That didn't go through. ..."; the locked report's "Why the phone number? It is the fastest way to help..." becomes "It's the fastest way...". Search all server files once more for " did not ", " It is ", " do not ", " cannot ", " is not ", " are not ", " was not ", " will not " in text an owner reads, and fix each.
+
+C3. No-website report intro has a stray period: `We asked Claude "Who are the best house cleaners in Tallahassee, FL? Name your top 5.".` When the quoted question ends in ".", "?" or "!", add no period after the closing quote.
+
+C4. Banned word. A health fix says "so people and AI tools can find the exact thing you do." Change to "so people and AI assistants can find the exact thing you do." Then search every string an owner can read (server/, public/, emails, the .txt and .csv downloads) for the word "tool" and remove each one. Add a test that renders the report, print view, watch pages, emails and fix pack text and asserts none contains "tool" as a word.
+
+C5. No-website report, "Ask for reviews": it says "We couldn't find your Google review link on your website..." to an owner with no website. With no website say: "Paste your Google review link here and we'll make your card and messages."
+
+C6. No-website report where the business was named in none of the answers: "Nothing here needs fixing today. AI answers change over days to weeks, so check again later." That is wrong when AI didn't name the business. Show the "nothing needs fixing" sentence only when the business WAS named in every answer and no check failed. Otherwise leave it out.
+
+C7. Counts in sentences follow the house rule: "You were named in 4 of 4." becomes "You were named in all 4."; with 2 it is "You were named in both."; "asked 2 times: 2 of 2." becomes "asked 2 times: both." Partial counts stay ("2 of 4"). Table cells keep their numbers.
+
+C8. The search summary repeats the place: "Marisol's Home Cleaning: house cleaners in Tallahassee, FL. Call (850) 555-0134 today. Serving Tallahassee, FL." When the summary already names the city, don't add "Serving {city}, {state}." Add it only when the owner typed a service area that is different from the city.
+
+C9. Print view:
+ - the combined "all pieces together" box prints with no heading and repeats everything: leave that box out of print;
+ - the health map picture prints about 115px wide and can't be read: in print make it the full width of the page, or leave the picture out and print only the list;
+ - an empty "Customer basics" subheading prints: never print a subheading with nothing under it;
+ - paper still says "Tap Copy, or select the text and copy it.": hide that line in print.
+
+C10. Desktop width: the health list runs about 2,500px beside a short map, leaving the left column empty below the map. Make the map column sticky (position: sticky; top: 16px) so it stays in view while the list scrolls, or put the list under the map at full width. Choose the simpler one.
+
+C11. No-website fix-pack.txt heads the FAQ "FAQ for your website"; the page says "FAQ for when you have a website". Use the page's heading in the text file too (one constant).
+
+When done add a section for review 5 to .kiro/specs/final-read/tasks.md.
