@@ -1,0 +1,24 @@
+# Review kit: wording fixes from the plain-English reader pass (2026-11-29)
+
+Apply to server/lib/review-kit.js, the review kit part of server/lib/grade-html.js and the card page. Update requirements.md where it quotes the old words, and the tests. American spelling, contractions, never "tool", no promise of results. Do NOT name Google menu items or buttons (they change); say "the review link Google gives you in your Business Profile".
+
+Policy check done 2026-11-29 against Google's "Prohibited & restricted content" page (https://support.google.com/contributionpolicy/answer/7400114): Google does not allow rewards for reviews, and does not allow discouraging negative reviews or asking only happy customers. Remove the "not checked against Google's policy" comment in review-kit.js and put this source and date there instead.
+
+1. Card: keep "Tell us how we did" and add under it: "Point your phone's camera at the square below and tap the link. It opens our Google review page, where you can leave an honest review."
+2. Missing Google link. Show this above the form: "We couldn't find your Google review link on your website, so the messages below say ADD YOUR REVIEW LINK where it goes. Copy the review link Google gives you in your Business Profile, paste it in the box below and press Save the link. We'll fill it into every message." When a link was found on the owner's website: "We found this review link on your website and put it in the messages: {link}. If it's wrong, paste the right one below." When only a Yelp, Facebook or Nextdoor link was found: "We found your {site} review link on your website and used it in the messages. The printable card needs a Google review link. Paste yours below to get one."
+3. Report line about the card: "Print a review card. It has a QR code, a square pattern a customer points a phone camera at to open your Google review page."
+4. Card page help: "Test it first: open your phone's camera, point it at the square, and tap the link that pops up. It should open your Google review page. Then print: on a computer press Ctrl+P (Windows) or Command+P (Mac); on a phone tap Share, then Print. Hand the card over with the invoice or leave it with the customer when the job is done."
+5. Link too long for a code: show "Your link is too long to turn into a QR code, so this card shows the link only. The review link Google gives you is short. Paste that one on the report to get a code."
+6. Policy line: "Ask every customer, not only the happy ones, and don't offer anything in return for a review. Google's rules don't allow picking who you ask or giving rewards."
+7. Tips: "Let customers know it's fine to mention anything that went wrong and how you fixed it. What they write is up to them." / "It's fine to remind a customer which job you did for them. What they write is up to them. Reviews that name the job help people and AI assistants understand what you do." / "Answer every bad review calmly, and say what you did about it." Remove the phone, address and hours sentence from this section. Show each tip once. Heading: "Tips for you (these don't print)".
+8. Email help: "Send this as an email. Paste the first line, without the word "Subject:", into the subject box. Paste the rest into the message."
+9. Text help: "Paste this into a new text to your customer. It's {n} characters before you add the customer's name. Keeping it under 160 lets it send as one text." Drop the count when the link is missing. Longer text: "Paste this into a new text when you want to say a little more."
+10. Thank-you reply help: "Use this to answer a review a customer already left. Paste it as your reply under that review in your Google Business Profile."
+11. Rejected link: "That doesn't look like a Google review link, so we didn't save it. Copy the review link Google gives you in your Business Profile and paste it here."
+12. On the card page with no card: "There's no card yet. Go back to the report and paste your Google review link under "Ask for reviews"."
+13. First line of the section: "Here are ready-made messages to ask customers for an honest Google review, plus a card you can print. Copy a message, put in the customer's name, and send it from your own phone or email. We don't send anything for you."
+14. Under the link box: "Press Save the link and we'll put it in every message below. To remove it, clear the box and press Save the link." After a save: "Saved. Your link is now in the messages below."
+15. Placeholder line for this section: "Replace [CUSTOMER NAME] with the customer's first name before you send." (add "and ADD YOUR REVIEW LINK with your link" when the link is missing). Also: "Press Copy, or select the text and copy it."
+16. Templates: "helps other people nearby decide" becomes "helps other people nearby choose who to hire".
+
+Add or update a test for each item. The banned-word test (5 star, five star, positive, discount, free, in exchange) must still pass.
