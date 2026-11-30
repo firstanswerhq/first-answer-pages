@@ -1,0 +1,15 @@
+# Review kit: second review findings (2026-11-30)
+
+The link handling and the QR code passed (62 codes read back exactly by three independent decoders; same string in the messages, on the card and in the code). These are what is left. Add a test for each. Do this together with fixes-2026-11-30-tests.md and fixes-2026-11-30-qr-fixture.md if they are not done yet.
+
+1. A POST without a reviewLink field must NOT delete the stored link. Remove the link only when the field is present, is a single string, and is empty after trimming. A missing field, an empty body, reviewLink[]=..., reviewLink[a]=... all get the 422 page and the stored link stays. Test each form.
+2. The "Saved." line. After a save that stored a link: "Saved. Your link is now in the messages below." After a removal: "Removed. The messages below no longer have a link." Never show either line just because the address has ?saved=1: show it only when the redirect came from a real save or removal (for example ?saved=1 only when a link is stored, ?removed=1 only when none is stored).
+3. A "Get directions" link must never be taken as the review link. Refuse /maps/dir/ first, before any other test. Match writereview only in the path, and lrd= only as a real parameter name in the query or the #fragment (not as a substring: xlrd= and ref=writereview do not count). Test the four links: /maps/dir//Acme?ref=writereview, /maps/dir//Acme#lrd=1, /maps/dir//Acme?old=1&lrd=x, /maps/dir//Acme?saddr=x&xlrd=1.
+4. Pasted links: check the raw text BEFORE trimming for non-ASCII (a leading BOM, NBSP or U+2028 is refused, not trimmed away). Require the raw text to start with exactly "https://" followed by a host character (so https:@g.page, https:/@g.page, https:///@g.page, https:g.page and https:/g.page are refused). Refuse /maps/url with any suffix (;x, a trailing dot, an encoded slash before url). search.google.com needs /local/ with the slash for pasted links too.
+5. The placeholder line under the thank-you reply never mentions ADD YOUR REVIEW LINK (that message has no link in it).
+6. A site-found link with a non-ASCII letter (Café) is used in its percent-encoded form (url.href) instead of being reported as not found. Pasted links keep the ASCII-only rule.
+7. The too-long card still shows the print steps (without the "test the square" sentence).
+8. Strip direction-changing and zero-width characters from the business name on the card, the same way the messages do.
+9. Rate limit: refused links have their own allowance of 10 an hour; saves and removals keep 5 an hour. An honest owner who mistypes twice can still save. Fix the comment at server/routes/grade.js near line 422 so it says what the code does.
+10. README line about the card (near line 243): say "a printable card with a QR code when the link is a Google review link short enough for a code".
+11. Wording rule reminder: "tap", never "press", on the report page (see fixes-2026-11-30-tests.md). On the card page write "use Ctrl+P (Windows) or Command+P (Mac)".
