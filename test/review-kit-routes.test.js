@@ -25,7 +25,16 @@ const esc = s => s.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu,
 
 const cleanups = [];
 after(async () => {
-  for (const fn of cleanups.reverse()) await fn();
+  // Every cleanup runs even when one throws, so no server is left open; the first error is rethrown at the end.
+  let firstError = null;
+  for (const fn of cleanups.reverse()) {
+    try {
+      await fn();
+    } catch (err) {
+      if (firstError === null) firstError = err;
+    }
+  }
+  if (firstError !== null) throw firstError;
 });
 
 const storedGrade = (extra = {}) => ({
@@ -49,7 +58,7 @@ async function startEnv({ leadGate = true, grade = storedGrade() } = {}) {
   cleanups.push(async () => {
     server.closeAllConnections?.();
     await new Promise(r => server.close(r));
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
   const ctx = app.locals.ctx;
   await ctx.store.collection('grades').append(grade);

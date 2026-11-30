@@ -124,7 +124,7 @@ async function startEnv({ assistantProvider, aiBudget } = {}) {
     server.closeAllConnections?.();
     await new Promise(resolve => server.close(resolve));
     await ctx.aiBudget?.flush?.();
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
   return { dir, ctx, base: `http://127.0.0.1:${server.address().port}` };
 }

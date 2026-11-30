@@ -106,7 +106,7 @@ async function makeEnv(opts = {}) {
       env.closed = true;
       server.closeAllConnections?.();
       await new Promise(resolve => server.close(resolve));
-      await fs.rm(dir, { recursive: true, force: true });
+      await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
       envs.delete(env);
     },
   };
@@ -529,7 +529,7 @@ async function makeProdEnv({ drafts = [], pending = [], production = true } = {}
       env.closed = true;
       server.closeAllConnections?.();
       await new Promise(resolve => server.close(resolve));
-      await fs.rm(dir, { recursive: true, force: true });
+      await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
       envs.delete(env);
     },
   };

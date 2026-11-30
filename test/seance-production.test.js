@@ -86,7 +86,7 @@ async function startEnv({ files = {}, config = {}, assistantProvider, rateLimite
     server.closeAllConnections?.();
     await new Promise(resolve => server.close(resolve));
     await app.locals.ctx.aiBudget?.flush?.();
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
   return { dir, ctx: app.locals.ctx, base: `http://127.0.0.1:${server.address().port}` };
 }

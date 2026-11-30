@@ -601,7 +601,7 @@ async function startEnv() {
   cleanups.push(async () => {
     server.closeAllConnections?.();
     await new Promise(r => server.close(r));
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
   const ctx = app.locals.ctx;
   await ctx.store.collection('grades').append(storedGrade());

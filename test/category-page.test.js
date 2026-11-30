@@ -85,7 +85,7 @@ before(async () => {
 after(async () => {
   server?.closeAllConnections?.();
   if (server) await new Promise(resolve => server.close(resolve));
-  if (dir) await fs.rm(dir, { recursive: true, force: true });
+  if (dir) await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
 
 test('category + city: one "Plumbers in Nashville" heading above the grid with every plumber', async () => {

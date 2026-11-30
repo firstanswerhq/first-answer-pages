@@ -103,7 +103,7 @@ const base = `http://127.0.0.1:${server.address().port}`;
 after(async () => {
   server.closeAllConnections?.();
   await new Promise(resolve => server.close(resolve));
-  await fs.rm(dir, { recursive: true, force: true });
+  await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
 
 // ---- helpers ------------------------------------------------------------------
