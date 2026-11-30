@@ -237,6 +237,10 @@ Every number on the report is something the Grader measured. It shows no dollar 
 | Route | What it returns |
 | --- | --- |
 | `GET /grade/:id/fix-pack.txt` | The fix pack as a plain-text file (`Content-Disposition: attachment`). Full report only, like `data.csv`; otherwise a 303 to the report. |
+| `POST /grade/:id/review-link` | Saves the owner's Google review link for the review kit (field `reviewLink`; an empty value removes it). Full report only; the same rate limit as `unlock`. Anything that isn't an https Google review link is refused with a plain message. |
+| `GET /grade/:id/review-card` | The printable review card: the business name, "Tell us how we did", a QR code of the Google review link (made on our server, no outside service) and the link in small text. Full report only, like the print page. |
+
+**Ask for reviews.** The full report also has a review kit: four ready messages (a text, a longer text, an email and a thank-you reply) with the business name and review link filled in, a printable card with a QR code when the link is a Google one, and the reminder to ask every customer and offer nothing in return. Nothing is sent for the owner, and the link is never fetched.
 
 **Monthly watch (off by default).** When it is on, the full report offers a free monthly check. Once a month we ask Claude the same question about the business. If the answer changes, we check once more and email the owner only if both answers agree.
 
@@ -347,6 +351,7 @@ Limits are per client address unless noted. A refused request gets a 429 and a `
 | `POST /seance/run` for one listing | 1 per 10 minutes per listing |
 | `POST /grade` (new grades) | 5 per hour and 6 per day per client (with the default `GRADE_MAIN_ASKS=3`, each check can use up to 5 Claude calls, plus 1 per second-opinion key for each of its 3 questions, so up to 17 with all four keys set; a reply that needs a resend costs 1 more. The Grader's calls come from `GRADE_AI_CALLS_PER_DAY`, 60 a day by default) |
 | `POST /grade/:id/unlock` | 5 per hour per client |
+| `POST /grade/:id/review-link` | 5 per hour per client (the `unlock` rule) |
 | `POST /grade/:id/recheck` | 10 per hour per client, and 1 per 2 minutes per grade |
 | `POST /grade/:id/claim` | the same limit as `POST /rise` (10 per 10 minutes) |
 | `POST /grade/:id/watch` (start a monthly watch) | 5 per hour per client |

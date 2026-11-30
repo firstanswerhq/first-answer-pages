@@ -3248,6 +3248,23 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .health-scanning .health-branch { opacity: 1; transition: none; }
 }
 
+/* Review kit (addon-review-kit): the link form, and the printable card. On paper only the card sheet prints, on one
+   sheet: the site's menu, the tips, the print line and the back link stay on screen. */
+.grade-review-link input[type="url"] { width: 100%; max-width: 36rem; }
+.review-card-sheet {
+  max-width: 28rem; margin: 1.5rem auto; padding: 1.5rem; text-align: center;
+  border: 2px solid currentColor; border-radius: 0.5rem; background: #fff; color: #000;
+}
+.review-card-name { font-size: 1.6rem; font-weight: 700; margin: 0 0 0.25rem; }
+.review-card-ask { font-size: 1.3rem; margin: 0 0 1rem; }
+.review-card-code svg { width: 16rem; height: 16rem; max-width: 100%; }
+.review-card-link { font-size: 0.75rem; word-break: break-all; margin: 0.75rem 0 0; }
+@media print {
+  .review-card .review-card-tips, .review-card .review-card-print-line, .review-card .review-card-back,
+  .review-card > h1 { display: none !important; }
+  .review-card-sheet { break-inside: avoid; page-break-inside: avoid; margin: 0 auto; border-color: #000; }
+}
+
 /* Step 1B (reviewer nit on 1A): the paper values of the health map's own tokens, so a printed report is light: white
    panel and node fills, dark words and lines. Last in the file, after the `.health` tokens, so print uses these. */
 @media print {

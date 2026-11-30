@@ -15,6 +15,10 @@
 import { layout, escapeHtml as h } from './html.js';
 import { watchBlock } from './watch-html.js';
 import { competitorReasons } from './named-competitors-html.js';
+import {
+  reviewLinkFor, reviewTemplates, smsLength, POLICY_LINE, FIND_LINK_LINE, PASTE_FOR_CARD, TIP_WHAT_WENT_WRONG, CARD_TIPS,
+} from './review-kit.js';
+import { qrSvg, QR_LABEL } from './qr.js';
 import { CHECKS, GROUPS, checkById } from './grade-checks.js';
 import {
   suggestedTitle, suggestedSummary, jsonLdBlock, llmsDraft, robotsLines,
@@ -1182,6 +1186,101 @@ function fixPack(grade, contactEmail) { // eslint-disable-line no-unused-vars
 </section>`;
 }
 
+// ---- the review kit (addon-review-kit) ---------------------------------------------------------------------------
+
+/** Where each review-kit box goes, in one sentence. */
+export const REVIEW_HELP = Object.freeze({
+  sms: n => `Send this as a text message. It is ${n} characters long.`,
+  smsLong: 'Send this as a text message when you want to say a little more.',
+  email: 'Send this as an email. The first line is the subject.',
+  thanks: 'Post this as your reply under a review a customer already left.',
+});
+export const REVIEW_KIT_HEADING = 'Ask for reviews';
+export const REVIEW_LINK_LABEL = 'Your Google review link';
+export const REVIEW_CARD_LINK_TEXT = 'Print a review card';
+export const REVIEW_CARD_ASK = 'Tell us how we did';
+export const REVIEW_CARD_PRINT_LINE = "Print this card: use your browser's Print command.";
+
+/**
+ * "Ask for reviews": four ready messages with the business name and the review link filled in, a small form to paste
+ * the Google review link, the policy line, the coaching tip, and the printable card (with a Google link only). The
+ * messages name no stars, offer nothing and ask every customer. Works without JavaScript; the Copy buttons stay
+ * `hidden` until the script shows them, as in the kit.
+ */
+function reviewKit(grade, { linkError = '', linkValue } = {}) {
+  const i = grade.input;
+  const { link, google, source } = reviewLinkFor(grade);
+  const t = reviewTemplates({ name: i.name, link });
+  const box = (id, title, help, text) => `<div class="kit-item">
+      <h3>${h(title)}</h3>
+      <p class="hint">${h(help)} <strong>${h(REPLACE_CAPITALS)}</strong></p>
+      <pre id="${id}">${h(text)}</pre>
+      <button type="button" class="copy-btn button" data-copy="${id}" hidden>Copy</button>
+    </div>`;
+  const shown = typeof linkValue === 'string' ? linkValue : (source === 'owner' ? link : '');
+  const form = `<form method="POST" action="/grade/${h(grade.id)}/review-link" class="grade-review-link">
+    <p><label for="review-link">${h(REVIEW_LINK_LABEL)}</label>
+    <input id="review-link" name="reviewLink" type="url" maxlength="1000" value="${h(shown)}"${linkError ? ' aria-invalid="true" aria-describedby="review-link-error"' : ''}></p>
+    ${linkError ? `<p class="form-error" id="review-link-error" role="alert">${h(linkError)}</p>` : ''}
+    <button type="submit" class="button">Save the link</button>
+  </form>`;
+  const card = google
+    ? `<p><a href="/grade/${h(grade.id)}/review-card">${h(REVIEW_CARD_LINK_TEXT)}</a> with a QR code that opens your Google review page.</p>`
+    : `<p class="hint">${h(PASTE_FOR_CARD)}</p>`;
+  return `<section class="grade-kit grade-review-kit" id="review-kit">
+  <h2>${h(REVIEW_KIT_HEADING)}</h2>
+  <p>${h(POLICY_LINE)}</p>
+  <p class="hint">${h(TIP_WHAT_WENT_WRONG)}</p>
+  ${form}
+  ${link ? '' : `<p class="hint">${h(FIND_LINK_LINE)}</p>`}
+  ${box('review-sms', 'Text message', REVIEW_HELP.sms(smsLength(t.sms)), t.sms)}
+  ${box('review-sms-long', 'Longer text message', REVIEW_HELP.smsLong, t.smsLong)}
+  ${box('review-email', 'Email', REVIEW_HELP.email, t.email)}
+  ${box('review-thanks', 'Thank-you reply', REVIEW_HELP.thanks, t.thanks)}
+  ${card}
+</section>`;
+}
+
+/**
+ * The printable review card (`GET /grade/:id/review-card`): the business name, "Tell us how we did", a QR code of the
+ * Google review link and the link in small text, plus the owner's tips (not printed). No script on the page; the
+ * browser's own Print command prints it. Without a Google link, or with a link too long for the code, it says so.
+ */
+export function reviewCardPage(grade) {
+  const name = grade?.input?.name ?? '';
+  const { link, google } = reviewLinkFor(grade);
+  let code = '';
+  if (google) {
+    try {
+      code = qrSvg(link, { label: QR_LABEL });
+    } catch {
+      code = ''; // longer than a version 10 code holds: the link alone is shown
+    }
+  }
+  const sheet = google
+    ? `<div class="review-card-sheet">
+    <p class="review-card-name">${h(name)}</p>
+    <p class="review-card-ask">${h(REVIEW_CARD_ASK)}</p>
+    ${code ? `<div class="review-card-code">${code}</div>` : ''}
+    <p class="review-card-link">${h(link)}</p>
+  </div>`
+    : `<p>${h(PASTE_FOR_CARD)}</p>`;
+  const body = `<section class="message review-card">
+  <h1>Review card for ${h(name)}</h1>
+  ${google ? `<p class="hint review-card-print-line">${h(REVIEW_CARD_PRINT_LINE)}</p>` : ''}
+  ${sheet}
+  <div class="review-card-tips">
+    <h2>Tips for you</h2>
+    <ul>
+      ${CARD_TIPS.map(tip => `<li>${h(tip)}</li>`).join('\n      ')}
+    </ul>
+  </div>
+  <p class="review-card-back"><a href="/grade/${h(grade?.id ?? '')}#review-kit">Back to the report</a></p>
+</section>`;
+  // `layout` directly, not `page`: the card loads no script at all.
+  return layout({ title: `Review card for ${name}`, body, head: ROBOTS_META });
+}
+
 function leadForm(grade, { values = {}, errors = {} } = {}) {
   const keys = ['name', 'email', 'phone'];
   const firstBad = keys.find(k => errors[k]);
@@ -1367,6 +1466,7 @@ export function reportPage(storedGrade, opts = {}) {
   ${answersSection(grade, { now })}
   ${fixKit(grade, contactEmail, { offer: !prepared && !agency })}
   ${fixPack(grade, contactEmail)}
+  ${reviewKit(grade, { linkError: opts.reviewLinkError, linkValue: opts.reviewLinkValue })}
   ${recheckBlock(grade, rechecking)}
   ${watchBlock(grade, opts)}
 </div>`

@@ -2249,6 +2249,26 @@ export function createGrader({
     return found;
   }
 
+  /**
+   * The review kit's pasted link (addon-review-kit requirement 3): stored on a finished Grade as `reviewLink` only when
+   * it is an https Google review link (`reviewsLinkHost`); an empty value removes it. Never fetched or followed, never
+   * logged. Nothing else on the Grade changes.
+   * @returns {Promise<{ ok: true, removed: boolean } | { ok: false, reason: 'invalid' | 'not_found' }>}
+   */
+  async function setReviewLink(id, value) {
+    const text = typeof value === 'string' ? value.trim() : '';
+    if (text !== '' && reviewsLinkHost(text) !== 'google') return { ok: false, reason: 'invalid' };
+    let found = false;
+    await grades().update(list => {
+      const g = list.find(x => x && x.id === id && x.status === 'done');
+      if (!g) return;
+      found = true;
+      if (text) g.reviewLink = text;
+      else delete g.reviewLink;
+    });
+    return found ? { ok: true, removed: text === '' } : { ok: false, reason: 'not_found' };
+  }
+
   // ---- the monthly watch (addon-monthly-watch task 5) -----------------------------------------------------------------
 
   /**
@@ -2299,6 +2319,7 @@ export function createGrader({
     start,
     repeatCheck,
     setPreparedBy,
+    setReviewLink,
     readFree,
     watchEligible,
     // The monthly watch's timer runs nothing while GRADE_MAX_RUNNING checks are running (addon-monthly-watch 15).

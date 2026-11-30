@@ -11,6 +11,8 @@
  *   POST /grade/:id/recheck        read the website again, keep the AI answers
  *   POST /grade/:id/google-live    Google's live answer, shown once to the browser that ran the check
  *   GET  /grade/:id/fix-pack.txt   the fix pack as plain text (full report only, like data.csv)
+ *   POST /grade/:id/review-link    save (or, empty, remove) the owner's Google review link (full report only)
+ *   GET  /grade/:id/review-card    the printable review card with its QR code (full report only, like print)
  *
  * Every /grade response sends no referrer and is never cached. Every /grade page is noindex except the two open
  * pages, /grade (the plain form) and /grade/about. With GRADER_ENABLED=off every /grade path falls through to the
@@ -27,11 +29,12 @@ import {
   signFormStamp, checkFormStamp, setCookieHeader, claimCookieHeader, readClaimedDraftId, hasValidCookie,
 } from '../lib/grade-stamp.js';
 import { normalizeGradeInput, freeQuestion, recheckIsRunning } from '../lib/grader.js';
-import { normalizeEmail, normalizePhone } from '../lib/listing-fields.js';
+import { normalizeEmail, normalizePhone, reviewsLinkHost } from '../lib/listing-fields.js';
 import {
   gradeFormPage, scanPage, reportPage, failedPage, aboutPage, googleLivePage, messagePage, notFoundPage, repeatCheckPage,
-  printPage, reportCsvFor, fixPackTextFor,
+  printPage, reportCsvFor, fixPackTextFor, reviewCardPage,
 } from '../lib/grade-html.js';
+import { LINK_ERROR } from '../lib/review-kit.js';
 import { watchOfferFor } from './watch.js';
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{22}$/;
@@ -407,6 +410,42 @@ export function createGradeRouter(ctx) {
       if (!fullAccess(req, grade)) return res.redirect(303, `/grade/${grade.id}`);
       res.set('Content-Disposition', `attachment; filename="ai-visibility-check-${grade.id}.csv"`);
       return res.status(200).type('text/csv; charset=utf-8').send(reportCsvFor(grade));
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // ---- the review kit (addon-review-kit) ------------------------------------------------------------------------
+  // The owner's Google review link: same access rule as the fix kit, the unlock rate limit (counted only for a form
+  // that would be accepted, as unlock does), an empty value removes it. The link is never fetched or followed.
+  router.post('/grade/:id/review-link', form, async (req, res, next) => {
+    try {
+      const grade = await load(req.params.id);
+      if (!grade) return notFound(res);
+      if (!fullAccess(req, grade)) return res.redirect(303, `/grade/${grade.id}`);
+      const raw = typeof req.body?.reviewLink === 'string' ? req.body.reviewLink.trim() : '';
+      if (raw !== '' && reviewsLinkHost(raw) !== 'google') {
+        return html(res, 422, reportPage(grade, reportOptions(req, grade, {
+          unlocked: true, reviewLinkError: LINK_ERROR, reviewLinkValue: cleanLine(raw).slice(0, 1000),
+        })));
+      }
+      const limited = ctx.rateLimiter.consume(`grade-review-link:${req.ip}`, RULES['grade-unlock']);
+      if (!limited.allowed) return tooMany(res, limited.retryAfterSeconds);
+      const stored = await ctx.grader.setReviewLink(grade.id, raw);
+      if (!stored.ok) return notFound(res);
+      return res.redirect(303, `/grade/${grade.id}#review-kit`);
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // The printable review card: the same access rule as the print page.
+  router.get('/grade/:id/review-card', async (req, res, next) => {
+    try {
+      const grade = await load(req.params.id);
+      if (!grade) return notFound(res);
+      if (!fullAccess(req, grade)) return res.redirect(303, `/grade/${grade.id}`);
+      return html(res, 200, reviewCardPage(grade));
     } catch (err) {
       return next(err);
     }
