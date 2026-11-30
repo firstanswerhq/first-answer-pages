@@ -383,10 +383,15 @@ export function createWatchService({
     // One older than PENDING_READING_DAYS is dropped and the month is asked again.
     const kept = claimed.pendingReading;
     const keptAt = Date.parse(kept?.at);
+    // True only when the kept first answer is really used this time (review 3 item 1).
+    let usedKept = false;
     if (kept && typeof kept.named === 'boolean' && Number.isFinite(keptAt) && keptAt > now - PENDING_READING_DAYS * DAY_MS) {
       reading = { named: kept.named, position: kept.position, total: kept.total, competitors: kept.competitors };
       source = SOURCES_KEPT.has(kept.source) ? kept.source : 'ask';
+      usedKept = true;
     }
+    // Whether this run asked the first question itself (counted in the run's `asked`, review 3 item 2).
+    let askedFirst = false;
     if (!reading) {
       try {
         reading = await reusedReading(claimed, now);
@@ -400,6 +405,7 @@ export function createWatchService({
       // The cap stopped it before anything was asked: due again tomorrow (the claim moved the date), not a failure.
       if (reading?.capped) return 'capped';
       if (!reading) return failed(claimed.id, now);
+      askedFirst = true;
     }
 
     // A reading that differs from the one before is asked once more; the change is kept only when both agree.
@@ -413,7 +419,8 @@ export function createWatchService({
         const answer = reading;
         await change(claimed.id, w => {
           w.pendingReading = {
-            at: kept && reading.named === kept.named ? kept.at : iso(now),
+            // The kept answer's own date only when it was the one used; a fresh answer is dated today.
+            at: usedKept ? kept.at : iso(now),
             named: answer.named,
             position: Number.isInteger(answer.position) ? answer.position : null,
             total: Number.isInteger(answer.total) ? answer.total : 0,
@@ -422,7 +429,8 @@ export function createWatchService({
           };
         });
         log(`watch-confirm-postponed id=${claimed.id}`);
-        return 'capped';
+        // The first ask was made this run, so the summary counts it.
+        return askedFirst ? 'capped-asked' : 'capped';
       }
       if (!second) return failed(claimed.id, now);
       changed = confirmedChange(before, reading, second);
@@ -497,6 +505,7 @@ export function createWatchService({
           continue;
         }
         if (step === 'capped') { out.stopped = 'cap'; break; }
+        if (step === 'capped-asked') { out.asked += 1; out.stopped = 'cap'; break; }
         if (step === 'reused') out.reused += 1;
         else if (step === 'ask') out.asked += 1;
         else if (step === 'retry' || step === 'none') out.failed += 1;

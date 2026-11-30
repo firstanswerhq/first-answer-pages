@@ -18,7 +18,7 @@ import { createMockNotifier } from '../server/lib/notifier.js';
 import { createWatchService, WATCH_RUNS_NOTE, PENDING_READING_DAYS } from '../server/lib/watch-service.js';
 import {
   watchBlock, watchPage, watchEmails, assistantLabel, offerText, pageOnlyOfferText, snapshotLine,
-  WATCH_PROMISE, WATCH_PAGE_ONLY_CHANGE, WATCH_PAGE_ONLY_TEXT, WATCH_OFFER_TEXT, SNAPSHOT_LINE, NAMED_TEXT,
+  WATCH_PROMISE, WATCH_PAGE_ONLY_CHANGE, WATCH_PAGE_ONLY_TEXT, WATCH_OFFER_TEXT, SNAPSHOT_LINE, NAMED_TEXT, SAVE_ADDRESS_TEXT,
 } from '../server/lib/watch-html.js';
 import { newWatch, addReading } from '../server/lib/watch.js';
 
@@ -291,3 +291,105 @@ async function startApp({ config = {}, provider = 'anthropic' } = {}) {
   await env.ctx.store.collection('grades').update(list => { list.find(g => g.id === env.gradeId).draftId = 'draft-1'; });
   return env;
 }
+
+// ==== third review (fixes-2026-11-29-review3.md) ======================================================================
+
+test('review 3 item 1: an expired kept answer, a fresh ask and a capped confirm: the new kept answer is dated today', async () => {
+  const env = await makeEnv({ config: { watchMaxPerDay: 1 }, reads: [notNamed(), notNamed()] });
+  const w = (await env.service.start({ gradeId: 'g1' })).watch;
+  await env.store.collection('watches').update(list => {
+    list.find(v => v.id === w.id).pendingReading = {
+      at: new Date(START + 20 * DAY).toISOString(), named: false, position: null, total: 4, competitors: ['Rival Pipes'], source: 'ask',
+    };
+  });
+  const day1 = START + 30 * DAY;
+  env.clock.t = day1;
+  const out = await env.service.runDue();
+  assert.equal(env.reader.calls, 1, 'the stale answer was dropped and a fresh one asked');
+  assert.equal((await env.service.get(w.id)).pendingReading.at, new Date(day1).toISOString(), 'dated today, not the old date');
+  // Review 3 item 2: the first ask was made this run, so the summary counts it.
+  assert.equal(out.asked, 1);
+  assert.equal(out.stopped, 'cap');
+
+  // The next day the kept answer is used: only the confirm ask runs, so no ask is wasted.
+  env.clock.t = day1 + DAY;
+  const next = await env.service.runDue();
+  assert.equal(env.reader.calls, 2);
+  assert.equal(next.changes, 1);
+  assert.equal((await env.service.get(w.id)).pendingReading, undefined);
+});
+
+test('review 3 item 2: a postponed confirm on a kept answer (no first ask this run) is not counted as asked', async () => {
+  const env = await makeEnv({ config: { watchMaxPerDay: 1 } });
+  const w = (await env.service.start({ gradeId: 'g1' })).watch;
+  const day = START + 30 * DAY;
+  await env.store.collection('watches').update(list => {
+    list.find(v => v.id === w.id).pendingReading = {
+      at: new Date(day - DAY).toISOString(), named: false, position: null, total: 4, competitors: [], source: 'ask',
+    };
+  });
+  env.clock.t = day;
+  // The aiBudget's notes are full, so the confirm ask (the only ask left for a kept answer) is postponed.
+  for (let i = 0; i < 50; i += 1) env.aiBudget.note(`other${i}`);
+  const out = await env.service.runDue();
+  assert.equal(out.stopped, 'cap');
+  assert.equal(out.asked, 0, 'no first ask was made this run');
+  assert.equal(env.reader.calls, 0);
+  // The kept answer keeps its own date (it was the one used).
+  assert.equal((await env.service.get(w.id)).pendingReading.at, new Date(day - DAY).toISOString());
+});
+
+test('review 3 item 3: the demo and unknown assistants use the report\'s own label, and sentences read right', async () => {
+  const { providerLabel } = await import('../server/lib/grader.js');
+  assert.equal(assistantLabel('mock'), providerLabel('mock'));
+  assert.equal(assistantLabel('mock'), 'The demo assistant');
+  assert.equal(assistantLabel('nope'), providerLabel('nope'));
+  assert.equal(assistantLabel('anthropic'), 'Claude');
+  const demo = 'The demo assistant';
+  assert.ok(offerText(demo).includes('we ask the demo assistant the same question'));
+  assert.ok(pageOnlyOfferText(demo).includes('we ask the demo assistant the same question'));
+  assert.ok(snapshotLine(demo).startsWith('The demo assistant can answer'));
+  const page = watchPage(sampleWatch(), { question: 'Q?', assistant: demo });
+  assert.ok(page.includes('We ask the demo assistant: Q?'));
+  assert.ok(page.includes('<td>The demo assistant named your business</td>'));
+  const mail = watchEmails({ assistantName: demo }).change({
+    watch: sampleWatch(), change: 'stopped', question: 'Q?', reading: { competitors: ['A'] }, urls: { page: 'p', stop: 's', confirm: 'c' },
+  });
+  assert.equal(mail.subject, 'A change in what the demo assistant says about Zephyr Plumbing');
+  assert.ok(mail.text.startsWith('Last time we asked, the demo assistant named your business.'));
+  assert.ok(mail.text.includes('Businesses the demo assistant named this time: A'));
+  assert.ok(mail.text.includes('\nThe demo assistant can answer differently'));
+});
+
+test('review 3 item 4: no stale "Claude everywhere" comment; a watch with no email never mentions an email', async () => {
+  const source = await fs.readFile(fileURLToPath(new URL('../server/lib/watch-html.js', import.meta.url)), 'utf8');
+  assert.equal(source.includes('named "Claude" everywhere'), false);
+  const noEmail = watchPage({ ...sampleWatch(), email: null });
+  assert.equal(noEmail.includes('If you gave an email'), false);
+  assert.equal(noEmail.includes('We email you'), false);
+  assert.ok(noEmail.includes(WATCH_PAGE_ONLY_CHANGE));
+  const withEmail = watchPage(sampleWatch(), { maskedEmail: 'o\u2026@z\u2026.example' });
+  assert.ok(withEmail.includes('If you gave an email, the link is in every message too.'));
+});
+
+test('review 3 item 5: the "save this page\'s address" line only on a watch with no email', async () => {
+  const save = SAVE_ADDRESS_TEXT.replace(/'/gu, '&#39;');
+  assert.equal(SAVE_ADDRESS_TEXT, "Save this page's address. It is the only way back to your monthly check.");
+  assert.ok(watchPage({ ...sampleWatch(), email: null }).includes(save));
+  assert.equal(watchPage(sampleWatch(), { maskedEmail: 'o\u2026@z\u2026.example' }).includes(save), false);
+
+  // Through the app: the page shown right after start.
+  for (const [email, shown] of [[null, true], [EMAIL, false]]) {
+    const env = await startApp();
+    const report = await (await fetch(`${env.base}/grade/${env.gradeId}`)).text();
+    const t = /action="\/grade\/[^"]+\/watch">\s*<input type="hidden" name="t" value="([^"]+)"/u.exec(report)[1];
+    env.clock.t += 5000;
+    const res = await fetch(`${env.base}/grade/${env.gradeId}/watch`, {
+      method: 'POST', redirect: 'manual', headers: { 'x-forwarded-for': freshIp() },
+      body: new URLSearchParams({ t, ...(email ? { email } : {}) }),
+    });
+    assert.equal(res.status, 303);
+    const page = await (await fetch(`${env.base}${res.headers.get('location')}`)).text();
+    assert.equal(page.includes(save), shown, String(email));
+  }
+});

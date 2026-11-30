@@ -305,7 +305,7 @@ test('helpers: plainLine, assistantLabel, watchDay', () => {
   assert.equal(plainLine(undefined), '');
   assert.equal(assistantLabel('anthropic'), 'Claude');
   assert.equal(assistantLabel('openai'), 'ChatGPT');
-  assert.equal(assistantLabel('mock'), 'AI');
+  assert.equal(assistantLabel('mock'), 'The demo assistant', 'the report\'s own label (review 3 item 3)');
   assert.equal(watchDay('2026-11-24T18:00:00.000Z'), 'November 24, 2026');
   assert.equal(watchDay('nope'), '');
 });

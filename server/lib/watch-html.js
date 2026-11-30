@@ -8,22 +8,27 @@
  *
  * Every inserted value is escaped with `escapeHtml` on a page, and made one plain line (control characters and line
  * breaks removed) in an email. Business names from AI answers are never linked. Nothing here says that a fix or a
- * listing makes AI name a business. The assistant is named "Claude" everywhere; the watch's own run is "the monthly
- * check" and the report is "the AI Grader".
+ * listing makes AI name a business. The assistant is named with the same label the report uses (`providerLabel`);
+ * the watch's own run is "the monthly check" and the report is "the AI Grader".
  */
 
 import { layout, escapeHtml } from './html.js';
 import { lastReading } from './watch.js';
+import { providerLabel } from './grader.js';
 
 const h = value => escapeHtml(value ?? '');
 const ROBOTS_META = '<meta name="robots" content="noindex, nofollow">';
 
 /**
- * The assistant's name when none is given. The app passes the main assistant's real label (`assistantLabel`), so a
- * site whose main assistant is not Claude never says "Claude" (review 2 item 3).
+ * The assistant's name when none is given. The app passes the main assistant's label (`assistantLabel`, the report's
+ * own `providerLabel`), so a site whose main assistant is not Claude never says "Claude" (review 2 item 3, review 3
+ * item 3).
  */
 const DEFAULT_ASSISTANT = 'Claude';
+/** The label at the start of a sentence ("The demo assistant named your business"). */
 const nameOf = name => plainLine(name) || DEFAULT_ASSISTANT;
+/** The label inside a sentence ("we ask the demo assistant the same question"): a leading "The" is lower-cased. */
+const midName = name => nameOf(name).replace(/^The /u, 'the ');
 
 /** The one promise, worded the same on the offer, the confirm pages and the confirm email. Only with email alerts. */
 export const WATCH_PROMISE = 'We will tell you if an AI assistant starts or stops recommending your business.';
@@ -33,12 +38,12 @@ export const SNAPSHOT_LINE = snapshotLine(DEFAULT_ASSISTANT);
 /** Shown instead of the form when WATCH_MAX_ACTIVE watches are running. */
 export const WATCH_FULL_TEXT = 'Monthly watch is full right now. Please try again in a few weeks.';
 /** The line above the button, with email alerts. */
-export const offerText = name => `Free. Once a month we ask ${nameOf(name)} the same question again. We email you only if the answer changes, and your email address is used for nothing else. Stop any time.`;
+export const offerText = name => `Free. Once a month we ask ${midName(name)} the same question again. We email you only if the answer changes, and your email address is used for nothing else. Stop any time.`;
 export const WATCH_OFFER_TEXT = offerText(DEFAULT_ASSISTANT);
 /** With a notifier that sends no email: no promise of an email (review 2 item 2). */
 export const WATCH_PAGE_ONLY_TEXT = 'Alerts show on your watch page only.';
 export const WATCH_PAGE_ONLY_CHANGE = 'If the answer changes, it will show on your watch page.';
-export const pageOnlyOfferText = name => `Free. Once a month we ask ${nameOf(name)} the same question again. ${WATCH_PAGE_ONLY_CHANGE} Stop any time.`;
+export const pageOnlyOfferText = name => `Free. Once a month we ask ${midName(name)} the same question again. ${WATCH_PAGE_ONLY_CHANGE} Stop any time.`;
 /** A monthly check that could not run on 3 days in a row. */
 export const COULD_NOT_CHECK = "We couldn't check this month. We will try again next month.";
 /** The table's cells. */
@@ -81,11 +86,16 @@ export function plainLine(value) {
     .trim();
 }
 
-/** The assistant's name for people ("Claude"), from the provider name. Unknown or demo: "AI". */
+/**
+ * The assistant's name for people, from the provider name: the report's own `providerLabel`, so the two never drift
+ * ("Claude", "ChatGPT", "The demo assistant", "The assistant" for an unknown one).
+ */
 export function assistantLabel(providerName) {
-  const labels = { anthropic: 'Claude', openai: 'ChatGPT' };
-  return labels[String(providerName ?? '').toLowerCase()] ?? 'AI';
+  return providerLabel(String(providerName ?? '').toLowerCase());
 }
+
+/** The line on the page of a watch with no email address (review 3 item 5). */
+export const SAVE_ADDRESS_TEXT = "Save this page's address. It is the only way back to your monthly check.";
 
 function watchShell(title, body) {
   return layout({ title, body, head: ROBOTS_META });
@@ -173,16 +183,19 @@ export function watchPage(watch, { maskedEmail = '', question = '', assistant = 
     : watch.status === 'paused'
       ? `<p class="notice" role="alert">${h(pausedText(maskedEmail))}</p>`
       : '';
-  const emailLine = maskedEmail
+  // A watch with no email (page-only mode, or the email box left empty) never mentions an email (review 3 items 4, 5).
+  const hasEmail = maskedEmail !== '' || (typeof watch?.email === 'string' && watch.email !== '');
+  const emailLine = hasEmail
     ? `<p>Alerts go to ${h(maskedEmail)}.</p>`
-    : `<p>${h(WATCH_PAGE_ONLY_TEXT)}</p>`;
+    : `<p>${h(WATCH_PAGE_ONLY_TEXT)} ${h(WATCH_PAGE_ONLY_CHANGE)}</p>`;
+  const keepLine = hasEmail ? BOOKMARK_TEXT : SAVE_ADDRESS_TEXT;
   const monthly = all.filter(r => r && r.source !== 'report');
   const next = watch.status === 'active' && watch.nextDueAt
     ? (monthly.length === 0
       ? `<p>${h(firstCheckText(watch.nextDueAt))}</p>`
       : `<p>Next monthly check: around ${h(watchDay(watch.nextDueAt))}.</p>`)
     : '';
-  const asked = question ? `<p>We ask ${h(nameOf(assistant))}: ${h(question)}</p>` : '';
+  const asked = question ? `<p>We ask ${h(midName(assistant))}: ${h(question)}</p>` : '';
   const body = `<section class="message watch-page">
   <h1>Monthly watch for ${h(name)}</h1>
   ${latestChange(watch, assistant)}
@@ -197,7 +210,7 @@ export function watchPage(watch, { maskedEmail = '', question = '', assistant = 
     </tbody>
   </table>
   <p class="hint">${h(snapshotLine(assistant))}</p>
-  <p class="hint">${h(BOOKMARK_TEXT)}</p>
+  <p class="hint">${h(keepLine)}</p>
   <form method="POST" action="/watch/${h(watch.id)}/stop">
     <input type="hidden" name="t" value="${h(watch.stopToken)}">
     <button type="submit" class="button">Stop watching</button>
@@ -274,7 +287,8 @@ export const watchNotFoundPage = () => watchMessagePage(
  * `assistantName` is the main assistant's label (`assistantLabel`), "Claude" when not given.
  */
 export function watchEmails({ contactEmail = '', postalAddress = '', assistantName = DEFAULT_ASSISTANT } = {}) {
-  const who = nameOf(assistantName);
+  // Every use below is inside a sentence; the snapshot line starts one and takes the label itself.
+  const who = midName(assistantName);
   const contact = plainLine(contactEmail);
   const postal = plainLine(postalAddress);
   const footer = urls => [
@@ -310,7 +324,7 @@ export function watchEmails({ contactEmail = '', postalAddress = '', assistantNa
         `We asked: ${plainLine(question)}`,
       ];
       if (names.length > 0) lines.push(`Businesses ${who} named this time: ${names.join(', ')}`);
-      lines.push(snapshotLine(who), CHANGE_END, ...footer(urls));
+      lines.push(snapshotLine(assistantName), CHANGE_END, ...footer(urls));
       return { subject: `A change in what ${who} says about ${name}`, text: lines.join('\n') };
     },
   };

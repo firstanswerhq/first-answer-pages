@@ -14,6 +14,7 @@
 
 import { layout, escapeHtml as h } from './html.js';
 import { watchBlock } from './watch-html.js';
+import { competitorReasons } from './named-competitors-html.js';
 import { CHECKS, GROUPS, checkById } from './grade-checks.js';
 import {
   suggestedTitle, suggestedSummary, jsonLdBlock, llmsDraft, robotsLines,
@@ -1386,7 +1387,11 @@ export function reportPage(storedGrade, opts = {}) {
   });
 
   // Requirement 13 (full report): who AI named across every answer, and the sites the answers used.
-  const agencySections = full ? `${voiceSection(grade)}\n${sitesSection(grade)}` : '';
+  // Named competitors (add-on): "Why AI may have picked them" right under the table, from the stored answers only. The
+  // agency report and the printout leave out the sentence about the owner's own checks.
+  const agencySections = full
+    ? `${voiceSection(grade)}\n${competitorReasons(grade, { agency: agency || print })}\n${sitesSection(grade)}`
+    : '';
 
   // On screen "Who AI named" and "Sites AI used" come right after the score box (batch 6 item 5). On paper the health
   // map comes first, so the score box and the map share page 1 (batch 6 fix B item 1).
