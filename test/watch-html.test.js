@@ -58,7 +58,7 @@ test('watchBlock: the form, the promise, the offer line, and the email field onl
   assert.ok(withEmail.includes('name="email"'));
   assert.ok(withEmail.includes('Watch this every month'));
   assert.ok(withEmail.includes(WATCH_PROMISE));
-  assert.ok(withEmail.includes(WATCH_OFFER_TEXT));
+  assert.ok(withEmail.includes(WATCH_OFFER_TEXT.replace(/'/gu, '&#39;')));
   assert.equal(withEmail.includes('<script'), false, 'works without JavaScript');
 
   const pageOnly = watchBlock(grade, { watch: { stamp: '123.abc', emailOn: false } });
@@ -67,7 +67,7 @@ test('watchBlock: the form, the promise, the offer line, and the email field onl
 });
 
 test('reader item 3: the offer line', () => {
-  assert.equal(WATCH_OFFER_TEXT, 'Free. Once a month we ask Claude the same question again. We email you only if the answer changes, and your email address is used for nothing else. Stop any time.');
+  assert.equal(WATCH_OFFER_TEXT, "Free. Once a month we ask Claude the same question again. If the answer changes, it shows on your watch page. Add an email and we'll send it there too. We use the address for nothing else. Stop any time.");
 });
 
 test('reader items 2 and 10: watchBlock at the cap says it is full, with a next step, and has no form', () => {
@@ -124,7 +124,7 @@ test('reader item 8: the table words, the empty cell, the first-check line and t
   assert.equal(NOT_NAMED_TEXT, 'Claude did not name your business');
   assert.equal(NO_OTHERS_TEXT, 'No other businesses named');
   assert.equal(BOOKMARK_TEXT, 'Bookmark this page. If you gave an email, the link is in every message too.');
-  const none = watchPage(sampleWatch({ competitors: [] }));
+  const none = watchPage(sampleWatch({ competitors: [] }), { maskedEmail: 'o\u2026@z\u2026.example' });
   assert.ok(none.includes(`<td>${NO_OTHERS_TEXT}</td>`));
   assert.ok(none.includes(BOOKMARK_TEXT));
   // Before the first monthly check: only the report's own answer is there.

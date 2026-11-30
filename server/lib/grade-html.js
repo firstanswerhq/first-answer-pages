@@ -1487,7 +1487,8 @@ export function reportPage(storedGrade, opts = {}) {
   });
 
   // Requirement 13 (full report): who AI named across every answer, and the sites the answers used.
-  // Named competitors (add-on): "Why AI may have picked them" right under the table, from the stored answers only. The
+  // Named competitors (add-on): "What AI said about the businesses it named" right under the table, from the stored
+  // answers only. The
   // agency report and the printout leave out the sentence about the owner's own checks.
   const agencySections = full
     ? `${voiceSection(grade)}\n${competitorReasons(grade, { agency: agency || print })}\n${sitesSection(grade)}`

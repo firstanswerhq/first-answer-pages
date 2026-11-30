@@ -97,8 +97,8 @@ test('item 2: with email alerts the offer has the promise and the email line; wi
   const g = { id: 'gradeid000000000000001' };
   const on = watchBlock(g, { watch: { stamp: 's', emailOn: true } });
   assert.ok(on.includes(WATCH_PROMISE));
-  assert.ok(on.includes(WATCH_OFFER_TEXT));
-  assert.ok(on.includes('We email you only if'));
+  assert.ok(on.includes(WATCH_OFFER_TEXT.replace(/'/gu, '&#39;')));
+  assert.ok(on.includes("Add an email and we&#39;ll send it there too."));
 
   const off = watchBlock(g, { watch: { stamp: 's', emailOn: false } });
   assert.equal(off.includes('We will tell you'), false);
@@ -144,7 +144,7 @@ test('item 3: pages and emails use the given assistant label, never a hard-coded
   assert.ok(page.includes(snapshotLine('ChatGPT')));
 
   const block = watchBlock({ id: 'g' }, { watch: { stamp: 's', emailOn: true, assistant: 'ChatGPT' } });
-  assert.ok(block.includes(offerText('ChatGPT')));
+  assert.ok(block.includes(offerText('ChatGPT').replace(/'/gu, '&#39;')));
   assert.equal(block.includes('Claude'), false);
 
   const mail = watchEmails({ assistantName: 'ChatGPT' }).change({

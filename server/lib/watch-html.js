@@ -38,7 +38,8 @@ export const SNAPSHOT_LINE = snapshotLine(DEFAULT_ASSISTANT);
 /** Shown instead of the form when WATCH_MAX_ACTIVE watches are running. */
 export const WATCH_FULL_TEXT = 'Monthly watch is full right now. Please try again in a few weeks.';
 /** The line above the button, with email alerts. */
-export const offerText = name => `Free. Once a month we ask ${midName(name)} the same question again. We email you only if the answer changes, and your email address is used for nothing else. Stop any time.`;
+// True whether or not the owner types an email (named-competitors code fix 13): the page first, the email only if given.
+export const offerText = name => `Free. Once a month we ask ${midName(name)} the same question again. If the answer changes, it shows on your watch page. Add an email and we'll send it there too. We use the address for nothing else. Stop any time.`;
 export const WATCH_OFFER_TEXT = offerText(DEFAULT_ASSISTANT);
 /** With a notifier that sends no email: no promise of an email (review 2 item 2). */
 export const WATCH_PAGE_ONLY_TEXT = 'Alerts show on your watch page only.';
@@ -184,7 +185,8 @@ export function watchPage(watch, { maskedEmail = '', question = '', assistant = 
       ? `<p class="notice" role="alert">${h(pausedText(maskedEmail))}</p>`
       : '';
   // A watch with no email (page-only mode, or the email box left empty) never mentions an email (review 3 items 4, 5).
-  const hasEmail = maskedEmail !== '' || (typeof watch?.email === 'string' && watch.email !== '');
+  // Only a masked address that is really there, so the page never prints "Alerts go to ." (code fix 14).
+  const hasEmail = typeof maskedEmail === 'string' && maskedEmail !== '';
   const emailLine = hasEmail
     ? `<p>Alerts go to ${h(maskedEmail)}.</p>`
     : `<p>${h(WATCH_PAGE_ONLY_TEXT)} ${h(WATCH_PAGE_ONLY_CHANGE)}</p>`;
