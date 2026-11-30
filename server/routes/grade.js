@@ -29,12 +29,13 @@ import {
   signFormStamp, checkFormStamp, setCookieHeader, claimCookieHeader, readClaimedDraftId, hasValidCookie,
 } from '../lib/grade-stamp.js';
 import { normalizeGradeInput, freeQuestion, recheckIsRunning } from '../lib/grader.js';
-import { normalizeEmail, normalizePhone, reviewsLinkHost } from '../lib/listing-fields.js';
+import { normalizeEmail, normalizePhone } from '../lib/listing-fields.js';
 import {
   gradeFormPage, scanPage, reportPage, failedPage, aboutPage, googleLivePage, messagePage, notFoundPage, repeatCheckPage,
   printPage, reportCsvFor, fixPackTextFor, reviewCardPage,
 } from '../lib/grade-html.js';
 import { LINK_ERROR } from '../lib/review-kit.js';
+import { reviewLinkHref } from '../lib/review-link.js';
 import { watchOfferFor } from './watch.js';
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{22}$/;
@@ -312,6 +313,8 @@ export function createGradeRouter(ctx) {
 
       const opts = reportOptions(req, grade);
       const full = !opts.leadGate || opts.unlocked;
+      // The review kit's "Saved." line right after a save (reader 14).
+      if (req.query.saved === '1') opts.reviewLinkSaved = true;
       // With the gate off (or an unlocked visitor whose questions never started), the first view starts the extra AI questions.
       // Not after the daily limit: the extra questions are never asked then (V162), so there is nothing to start (V169).
       if (full && !grade.extraAiStartedAt && grade.aiMain?.state !== 'limit') {
@@ -423,17 +426,21 @@ export function createGradeRouter(ctx) {
       const grade = await load(req.params.id);
       if (!grade) return notFound(res);
       if (!fullAccess(req, grade)) return res.redirect(303, `/grade/${grade.id}`);
-      const raw = typeof req.body?.reviewLink === 'string' ? req.body.reviewLink.trim() : '';
-      if (raw !== '' && reviewsLinkHost(raw) !== 'google') {
-        return html(res, 422, reportPage(grade, reportOptions(req, grade, {
-          unlocked: true, reviewLinkError: LINK_ERROR, reviewLinkValue: cleanLine(raw).slice(0, 1000),
-        })));
-      }
+      // Every save counts toward the limit, refused ones too (code fix 5).
       const limited = ctx.rateLimiter.consume(`grade-review-link:${req.ip}`, RULES['grade-unlock']);
       if (!limited.allowed) return tooMany(res, limited.retryAfterSeconds);
+      const value = req.body?.reviewLink;
+      const refuse = shownValue => html(res, 422, reportPage(grade, reportOptions(req, grade, {
+        unlocked: true, reviewLinkError: LINK_ERROR, reviewLinkValue: shownValue,
+      })));
+      // A repeated field (an array) or anything that is not text is refused, and never deletes the stored link (code
+      // fix 4).
+      if (value !== undefined && typeof value !== 'string') return refuse('');
+      const raw = typeof value === 'string' ? value.trim() : '';
+      if (raw !== '' && reviewLinkHref(raw) === '') return refuse(cleanLine(raw).slice(0, 1000));
       const stored = await ctx.grader.setReviewLink(grade.id, raw);
-      if (!stored.ok) return notFound(res);
-      return res.redirect(303, `/grade/${grade.id}#review-kit`);
+      if (!stored.ok) return stored.reason === 'invalid' ? refuse(cleanLine(raw).slice(0, 1000)) : notFound(res);
+      return res.redirect(303, `/grade/${grade.id}?saved=1#review-kit`);
     } catch (err) {
       return next(err);
     }

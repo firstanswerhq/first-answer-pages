@@ -1,40 +1,62 @@
 /**
- * review-kit.js: "Ask for reviews" (addon-review-kit). Ready words for the owner to ask customers for an honest review,
- * and the review link they point to. Pure: no I/O, nothing fetched, nothing followed, nothing sent.
+ * review-kit.js: "Ask for reviews" (addon-review-kit, with the wording and code fixes of 2026-11-29). Ready words for
+ * the owner to ask customers for an honest review, and the review link they point to. Pure: no I/O, nothing fetched,
+ * nothing followed, nothing sent.
  *
- * Google's review rules that the policy line relies on (task 1). They are taken from the review-kit spec
- * (requirement 5 and the coaching lines) and were not re-checked against Google's current policy page, because no web
- * pages were opened in this session. Check them against that page before this goes live:
- *   1. No rewards for reviews: a business may not offer money, discounts, gifts or anything else in return for a
- *      review ("incentivized" reviews).
- *   2. No asking only some customers: a business may not ask only the customers it expects to be happy, or steer
- *      unhappy customers away from reviewing ("review gating").
+ * Google's review rules the policy line relies on, as checked on 2026-11-29 against Google's "Prohibited & restricted
+ * content" page (https://support.google.com/contributionpolicy/answer/7400114):
+ *   1. No rewards for reviews: a business may not offer anything in return for a review.
+ *   2. No picking who you ask: a business may not discourage negative reviews or ask only happy customers.
  * The policy line below says both, and nothing more. No template offers anything or asks only some customers.
  */
 
 import { reviewsLinkHost } from './listing-fields.js';
 import { foundOf } from './grader.js';
+import { reviewLinkHref, isReviewShaped } from './review-link.js';
+import { textBytes, MAX_BYTES } from './qr.js';
 
 /** Shown in the messages when no review link is known. */
 export const REVIEW_LINK_PLACEHOLDER = 'ADD YOUR REVIEW LINK';
 /** The only other placeholder in the messages. */
 export const CUSTOMER_PLACEHOLDER = '[CUSTOMER NAME]';
 
-/** Requirement 5, in the house wording (contractions in plain sentences). */
-export const POLICY_LINE = "Ask every customer, not only the happy ones. Don't offer anything in return for a review. Google's review rules don't allow either.";
-/** Requirement 2: where to find the link when none is known. */
-export const FIND_LINK_LINE = 'Open your Google Business Profile and look for the way to share your review link.';
-/** Requirement 3: a pasted link that is not a Google review link. */
-export const LINK_ERROR = "That doesn't look like a Google review link. Paste the one Google gives you.";
-/** Requirement 6: no Google link, so no card. */
+/** The section's first line (reader 13). */
+export const INTRO_LINE = "Here are ready-made messages to ask customers for an honest Google review, plus a card you can print. Copy a message, put in the customer's name, and send it from your own phone or email. We don't send anything for you.";
+/** Reader 6. */
+export const POLICY_LINE = "Ask every customer, not only the happy ones, and don't offer anything in return for a review. Google's rules don't allow picking who you ask or giving rewards.";
+/** Reader 2: no review link found on the website. */
+export const NO_LINK_LINE = "We couldn't find your Google review link on your website, so the messages below say ADD YOUR REVIEW LINK where it goes. Copy the review link Google gives you in your Business Profile, paste it in the box below and press Save the link. We'll fill it into every message.";
+/** Reader 2: a Google review link found on the website. */
+export const foundLinkLine = link => `We found this review link on your website and put it in the messages: ${link}. If it's wrong, paste the right one below.`;
+/** Reader 2: only a Yelp, Facebook or Nextdoor link found. */
+const SITE_LABELS = Object.freeze({ yelp: 'Yelp', facebook: 'Facebook', nextdoor: 'Nextdoor' });
+export const otherSiteLine = host => `We found your ${SITE_LABELS[host] ?? 'review'} review link on your website and used it in the messages. The printable card needs a Google review link. Paste yours below to get one.`;
+/** Reader 14. */
+export const SAVE_HELP = "Press Save the link and we'll put it in every message below. To remove it, clear the box and press Save the link.";
+export const SAVED_LINE = 'Saved. Your link is now in the messages below.';
+/** Reader 11. */
+export const LINK_ERROR = "That doesn't look like a Google review link, so we didn't save it. Copy the review link Google gives you in your Business Profile and paste it here.";
+/** The report's line when no link can go on a card. */
 export const PASTE_FOR_CARD = 'Paste your Google review link above to get a printable card.';
+/** Reader 15. */
+export const placeholderLine = hasLink => (hasLink
+  ? "Replace [CUSTOMER NAME] with the customer's first name before you send."
+  : "Replace [CUSTOMER NAME] with the customer's first name and ADD YOUR REVIEW LINK with your link before you send.");
+export const COPY_LINE = 'Press Copy, or select the text and copy it.';
 
-/** Coaching tips (Moltbook Q11 and Q12 answers, 2026-11-27). The first goes with the messages and the card. */
-export const TIP_WHAT_WENT_WRONG = 'When you ask, invite the customer to mention anything that went wrong and how you fixed it. Those reviews tell people the most.';
-export const TIP_NAME_THE_JOB = 'Ask customers to name the job you did for them. Reviews that name the service help people and AI assistants know what you are good at.';
-export const TIP_ANSWER_CALMLY = 'Answer every bad review in a specific, calm way. Keep your phone, address and hours the same everywhere they appear.';
-/** The tips the printable card carries. */
+/** Coaching tips (Moltbook Q11 and Q12 answers, reworded in the 2026-11-29 reader pass). Each is shown once. */
+export const TIP_WHAT_WENT_WRONG = "Let customers know it's fine to mention anything that went wrong and how you fixed it. What they write is up to them.";
+export const TIP_NAME_THE_JOB = "It's fine to remind a customer which job you did for them. What they write is up to them. Reviews that name the job help people and AI assistants understand what you do.";
+export const TIP_ANSWER_CALMLY = 'Answer every bad review calmly, and say what you did about it.';
+/** The tips the printable card page carries (on screen only). */
 export const CARD_TIPS = Object.freeze([TIP_WHAT_WENT_WRONG, TIP_NAME_THE_JOB, TIP_ANSWER_CALMLY]);
+export const CARD_TIPS_HEADING = "Tips for you (these don't print)";
+
+/** The card (reader 1, 4, 5, 12). */
+export const CARD_HOW = "Point your phone's camera at the square below and tap the link. It opens our Google review page, where you can leave an honest review.";
+export const CARD_HELP = "Test it first: open your phone's camera, point it at the square, and tap the link that pops up. It should open your Google review page. Then print: on a computer press Ctrl+P (Windows) or Command+P (Mac); on a phone tap Share, then Print. Hand the card over with the invoice or leave it with the customer when the job is done.";
+export const TOO_LONG_LINE = 'Your link is too long to turn into a QR code, so this card shows the link only. The review link Google gives you is short. Paste that one on the report to get a code.';
+export const NO_CARD_YET = 'There\'s no card yet. Go back to the report and paste your Google review link under "Ask for reviews".';
 
 // One plain line: control characters, direction marks and line breaks removed (requirement 9).
 const plainValue = v => String(v ?? '')
@@ -44,15 +66,21 @@ const plainValue = v => String(v ?? '')
 
 /** Length in code points, as a phone counts a text message. */
 export const smsLength = text => Array.from(String(text ?? '')).length;
+/** The text message's length before the customer's name goes in (code fix 6). */
+export const smsLengthWithoutName = text => smsLength(String(text ?? '').split(CUSTOMER_PLACEHOLDER).join(''));
+/** True when the link fits a QR code (at most 213 bytes). */
+export const fitsQr = link => typeof link === 'string' && link !== '' && textBytes(link).length <= MAX_BYTES;
 
 /**
- * The review link to use (requirement 2), first of: the Google link the owner pasted, the Google link read from the
- * owner's own website, another review site's link from the website (messages only, never the card), none.
- * @returns {{ link: string, host: string, source: 'owner'|'site'|'none', google: boolean }}
+ * The review link to use (requirement 2, code fix 1), first of: the Google link the owner pasted; a review-shaped
+ * Google link read from the owner's own website; another review site's link from the website (messages only, never
+ * the card); none. A "Get directions" or other Maps link from the website counts as none. Every link is in its parsed
+ * form, so the messages, the card and the QR code hold the same string.
+ * @returns {{ link: string, host: string, source: 'owner'|'site'|'none', google: boolean, card: boolean }}
  */
 export function reviewLinkFor(grade) {
-  const pasted = typeof grade?.reviewLink === 'string' ? grade.reviewLink.trim() : '';
-  if (pasted && reviewsLinkHost(pasted) === 'google') return { link: pasted, host: 'google', source: 'owner', google: true };
+  const pasted = reviewLinkHref(typeof grade?.reviewLink === 'string' ? grade.reviewLink : '');
+  if (pasted) return { link: pasted, host: 'google', source: 'owner', google: true, card: true };
   let site = '';
   try {
     site = String(foundOf(grade)?.reviewsLink ?? '').trim();
@@ -60,9 +88,21 @@ export function reviewLinkFor(grade) {
     site = '';
   }
   const host = site ? reviewsLinkHost(site) : '';
-  if (host === 'google') return { link: site, host, source: 'site', google: true };
-  if (host) return { link: site, host, source: 'site', google: false };
-  return { link: '', host: '', source: 'none', google: false };
+  if (host === 'google') {
+    const href = reviewLinkHref(site);
+    if (href && isReviewShaped(href)) return { link: href, host, source: 'site', google: true, card: true };
+    return { link: '', host: '', source: 'none', google: false, card: false };
+  }
+  if (host) {
+    let href = '';
+    try {
+      href = new URL(site).href;
+    } catch {
+      href = '';
+    }
+    if (href) return { link: href, host, source: 'site', google: false, card: false };
+  }
+  return { link: '', host: '', source: 'none', google: false, card: false };
 }
 
 /**
@@ -76,7 +116,7 @@ export function reviewTemplates({ name, link = '' } = {}) {
   const biz = plainValue(name);
   const url = plainValue(link) || REVIEW_LINK_PLACEHOLDER;
   const sms = `Hi ${CUSTOMER_PLACEHOLDER}, thanks for choosing ${biz}. Would you leave us an honest review? ${url}`;
-  const smsLong = `Hi ${CUSTOMER_PLACEHOLDER}, this is ${biz}. Thank you for your business. We read every review, and an honest review helps other people nearby decide. If you have a minute, you can leave one here: ${url} Thank you!`;
+  const smsLong = `Hi ${CUSTOMER_PLACEHOLDER}, this is ${biz}. Thank you for your business. We read every review, and an honest review helps other people nearby choose who to hire. If you have a minute, you can leave one here: ${url} Thank you!`;
   const emailSubject = `How did we do? A quick request from ${biz}`;
   const emailBody = [
     `Hi ${CUSTOMER_PLACEHOLDER},`,
@@ -85,7 +125,7 @@ export function reviewTemplates({ name, link = '' } = {}) {
     'If you have a minute, please leave an honest review here:',
     url,
     '',
-    'Every review helps us do better and helps other people nearby decide.',
+    'Every review helps us do better and helps other people nearby choose who to hire.',
     '',
     'Thank you,',
     biz,

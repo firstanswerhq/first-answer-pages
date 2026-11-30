@@ -26,6 +26,7 @@ import {
 } from './listing-fields.js';
 import { usAddressStyle } from './address-style.js';
 import { parseHoursRange, parseTwentyFourHourRange } from './schema.js';
+import { reviewLinkHref } from './review-link.js';
 import {
   buildSignals, withoutGoogleValues,
   OLD_REPORT_REASON, STALE_GOOGLE_REASON, STALE_BING_REASON, LOOKUP_RESERVE_REASON, LOOKUP_LIMIT_REASON,
@@ -2250,14 +2251,17 @@ export function createGrader({
   }
 
   /**
-   * The review kit's pasted link (addon-review-kit requirement 3): stored on a finished Grade as `reviewLink` only when
-   * it is an https Google review link (`reviewsLinkHost`); an empty value removes it. Never fetched or followed, never
-   * logged. Nothing else on the Grade changes.
+   * The review kit's pasted link (addon-review-kit requirement 3): stored on a finished Grade as `reviewLink`, in its
+   * parsed form, only when `reviewLinkHref` accepts it; an empty value removes it, anything else (an array, a refused
+   * link) changes nothing. Never fetched or followed, never logged. Nothing else on the Grade changes.
    * @returns {Promise<{ ok: true, removed: boolean } | { ok: false, reason: 'invalid' | 'not_found' }>}
    */
   async function setReviewLink(id, value) {
-    const text = typeof value === 'string' ? value.trim() : '';
-    if (text !== '' && reviewsLinkHost(text) !== 'google') return { ok: false, reason: 'invalid' };
+    if (value !== undefined && value !== null && typeof value !== 'string') return { ok: false, reason: 'invalid' };
+    const raw = typeof value === 'string' ? value.trim() : '';
+    // The parsed address (`url.href`) is what is stored, shown and encoded, never the raw text (code fix 3).
+    const text = raw === '' ? '' : reviewLinkHref(raw);
+    if (raw !== '' && text === '') return { ok: false, reason: 'invalid' };
     let found = false;
     await grades().update(list => {
       const g = list.find(x => x && x.id === id && x.status === 'done');

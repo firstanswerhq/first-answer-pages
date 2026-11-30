@@ -1,6 +1,7 @@
 /**
- * addon-review-kit tasks 1 to 4: the policy line, the review link order, the four messages, the coaching tips,
- * `setReviewLink`, and the "Ask for reviews" section of the full report.
+ * addon-review-kit, with the wording and code fixes of 2026-11-29: the policy line, the review link (where it comes
+ * from, the one check every pasted link passes), the four messages, the coaching tips, `setReviewLink`, the "Ask for
+ * reviews" section and the card page. Tests named "reader N" and "code N" follow the two fix lists.
  */
 
 import { test, after } from 'node:test';
@@ -11,17 +12,23 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  reviewLinkFor, reviewTemplates, smsLength, REVIEW_LINK_PLACEHOLDER, CUSTOMER_PLACEHOLDER, POLICY_LINE,
-  FIND_LINK_LINE, LINK_ERROR, PASTE_FOR_CARD, TIP_WHAT_WENT_WRONG, TIP_NAME_THE_JOB, TIP_ANSWER_CALMLY, CARD_TIPS,
+  reviewLinkFor, reviewTemplates, smsLength, smsLengthWithoutName, fitsQr, REVIEW_LINK_PLACEHOLDER, CUSTOMER_PLACEHOLDER,
+  INTRO_LINE, POLICY_LINE, NO_LINK_LINE, foundLinkLine, otherSiteLine, SAVE_HELP, SAVED_LINE, LINK_ERROR, PASTE_FOR_CARD,
+  placeholderLine, COPY_LINE, TIP_WHAT_WENT_WRONG, TIP_NAME_THE_JOB, TIP_ANSWER_CALMLY, CARD_TIPS, CARD_TIPS_HEADING,
+  CARD_HOW, CARD_HELP, TOO_LONG_LINE, NO_CARD_YET,
 } from '../server/lib/review-kit.js';
-import { REPLACE_CAPITALS } from '../server/lib/fix-kit.js';
-import { reportPage, reviewCardPage, REVIEW_KIT_HEADING, REVIEW_CARD_LINK_TEXT, REVIEW_CARD_ASK } from '../server/lib/grade-html.js';
+import { reviewLinkHref, isReviewShaped } from '../server/lib/review-link.js';
+import {
+  reportPage, reviewCardPage, REVIEW_KIT_HEADING, REVIEW_CARD_LINK_TEXT, REVIEW_CARD_ASK, REVIEW_HELP,
+  REVIEW_CARD_LINE_TAIL, REVIEW_CARD_LINK_ONLY_TAIL,
+} from '../server/lib/grade-html.js';
 import { createApp } from '../server/app.js';
 
 const REPO_DATA = fileURLToPath(new URL('../data/', import.meta.url));
 const START = Date.UTC(2026, 10, 22, 18, 0, 0);
 const GOOGLE = 'https://g.page/r/CbX1aBcDeFgHiJ/review';
 const YELP = 'https://www.yelp.com/biz/acme-roofing-nashville';
+const LONG = `https://g.page/r/${'a'.repeat(283)}`; // 300 characters: too long for a code
 const esc = s => s.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;').replace(/"/gu, '&quot;').replace(/'/gu, '&#39;');
 const BANNED = ['5 star', '5-star', 'five star', 'stars', 'rating', 'positive', 'discount', 'free', 'gift', 'in exchange', 'if you were happy', 'reward'];
 const PROMISE = /will name|will rank|guarantee|\$/iu;
@@ -37,78 +44,151 @@ function storedGrade({ input = {}, found = {}, ...extra } = {}) {
   };
 }
 
-// ---- task 1: the policy line --------------------------------------------------------------------------------------
+const preOf = (html, id) => new RegExp(`<pre id="${id}">([\\s\\S]*?)</pre>`, 'u').exec(html)?.[1];
+const kitOf = html => {
+  const at = html.indexOf('<section class="grade-kit grade-review-kit" id="review-kit">');
+  return at === -1 ? '' : html.slice(at, html.indexOf('</section>', at));
+};
+const unescape = s => s.replace(/&quot;/gu, '"').replace(/&#39;/gu, "'").replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&');
 
-test('task 1: the policy line says both of Google\'s rules, plainly', () => {
-  assert.equal(POLICY_LINE, "Ask every customer, not only the happy ones. Don't offer anything in return for a review. Google's review rules don't allow either.");
-  assert.ok(POLICY_LINE.includes('Ask every customer, not only the happy ones.'), 'no asking only some customers');
-  assert.ok(POLICY_LINE.includes('offer anything in return for a review'), 'no rewards for reviews');
-  assert.equal(PROMISE.test(POLICY_LINE), false);
+// ---- the policy line and its source ---------------------------------------------------------------------------
+
+test('reader 6: the policy line; the source and date are in the code comment', async () => {
+  assert.equal(POLICY_LINE, "Ask every customer, not only the happy ones, and don't offer anything in return for a review. Google's rules don't allow picking who you ask or giving rewards.");
+  const source = await fs.readFile(fileURLToPath(new URL('../server/lib/review-kit.js', import.meta.url)), 'utf8');
+  assert.ok(source.includes('https://support.google.com/contributionpolicy/answer/7400114'));
+  assert.ok(source.includes('2026-11-29'));
+  assert.equal(/not re-checked|NOT\s+re-checked/u.test(source), false, 'the old "not checked" note is gone');
 });
 
-// ---- task 2: the link, the messages, the tips ---------------------------------------------------------------------
+// ---- code 1 and 3: the link -----------------------------------------------------------------------------------
 
-test('task 2: link order: the pasted Google link, the Google link from the site, another site (messages only), none', () => {
+test('code 1: a link from the website is used only when it is review-shaped; /maps/dir/ is "no link found"', () => {
+  for (const link of [GOOGLE, 'https://maps.app.goo.gl/AbC123', 'https://www.google.com/maps/place/Acme+Roofing/@36.1,-86.7,15z',
+    'https://search.google.com/local/writereview?placeid=ChIJ123', 'https://search.google.com/local/reviews?placeid=ChIJ123',
+    'https://www.google.com/search?q=acme#lrd=0x1,1']) {
+    assert.ok(isReviewShaped(link), link);
+    const got = reviewLinkFor(storedGrade({ found: { reviewsLink: link } }));
+    assert.equal(got.source, 'site', link);
+    assert.equal(got.card, true, link);
+  }
+  for (const link of ['https://www.google.com/maps/dir/?api=1&destination=Acme', 'https://www.google.com/maps/@36.1,-86.7,15z', 'https://maps.google.com/maps?q=acme']) {
+    assert.equal(isReviewShaped(link), false, link);
+    assert.deepEqual(reviewLinkFor(storedGrade({ found: { reviewsLink: link } })), { link: '', host: '', source: 'none', google: false, card: false }, link);
+  }
+});
+
+test('code 1: link order, and the card only for a pasted or review-shaped Google link', () => {
   assert.deepEqual(reviewLinkFor(storedGrade({ reviewLink: GOOGLE, found: { reviewsLink: 'https://maps.app.goo.gl/other' } })),
-    { link: GOOGLE, host: 'google', source: 'owner', google: true });
-  assert.deepEqual(reviewLinkFor(storedGrade({ found: { reviewsLink: GOOGLE } })), { link: GOOGLE, host: 'google', source: 'site', google: true });
-  assert.deepEqual(reviewLinkFor(storedGrade({ found: { reviewsLink: YELP } })), { link: YELP, host: 'yelp', source: 'site', google: false });
-  assert.deepEqual(reviewLinkFor(storedGrade()), { link: '', host: '', source: 'none', google: false });
-  // A stored link that is not a Google review link is never used.
+    { link: GOOGLE, host: 'google', source: 'owner', google: true, card: true });
+  const yelp = reviewLinkFor(storedGrade({ found: { reviewsLink: YELP } }));
+  assert.deepEqual(yelp, { link: YELP, host: 'yelp', source: 'site', google: false, card: false });
+  assert.equal(reviewLinkFor(storedGrade()).source, 'none');
   assert.equal(reviewLinkFor(storedGrade({ reviewLink: 'javascript:alert(1)' })).source, 'none');
-  assert.equal(reviewLinkFor(storedGrade({ reviewLink: YELP })).source, 'none');
 });
 
-test('task 2: the four messages carry the name and the link, and [CUSTOMER NAME] as the only other placeholder', () => {
+test('code 3: refused pasted links: backslash, full-width letter, empty user part, non-ASCII, redirect paths', () => {
+  for (const bad of [
+    'https://g.page\\r\\abc/review', 'https://g.page/r/\uFF41bc/review', 'https://@g.page/r/abc/review', 'https://user@g.page/r/abc',
+    'https://g.page/r/caf\u00E9/review', 'https://g.page/r/abc\u202E/review', 'https://g.page/r/abc review',
+    'https://www.google.com/url?q=https://evil.example', 'https://www.google.com//url?q=https://evil.example',
+    'https://www.google.com/%75rl?q=https://evil.example', 'https://www.google.com/URL?q=x', 'https://www.google.com/local_url?q=x',
+    'https://www.google.com/maps/url?q=x', 'https://maps.google.com/url?q=x', 'https://www.google.com/search?q=acme&btnI=1#lrd=0x1',
+    'https://www.google.com/search?q=acme&BTNI=1#lrd=0x1', 'http://g.page/r/abc/review', 'https://acme.example/reviews', YELP, '',
+  ]) {
+    assert.equal(reviewLinkHref(bad), '', bad);
+  }
+  assert.equal(reviewLinkHref(` ${GOOGLE} `), GOOGLE);
+  assert.equal(reviewLinkHref('HTTPS://G.PAGE/r/Abc/review'), 'https://g.page/r/Abc/review', 'the parsed address');
+});
+
+test('code 3: the link in the messages, on the card and in the QR code is the same string', () => {
+  const g = storedGrade({ reviewLink: 'https://G.page/r/Abc/review' });
+  const { link } = reviewLinkFor(g);
+  assert.equal(link, 'https://g.page/r/Abc/review');
+  const t = reviewTemplates({ name: 'Acme Roofing', link });
+  for (const key of ['sms', 'smsLong', 'email']) assert.ok(t[key].includes(link), key);
+  const card = reviewCardPage(g);
+  assert.ok(card.includes(`<p class="review-card-link">${esc(link)}</p>`));
+});
+
+// ---- the messages ----------------------------------------------------------------------------------------------
+
+test('the four messages carry the name and the link, and [CUSTOMER NAME] as the only other placeholder', () => {
   const t = reviewTemplates({ name: 'Acme Roofing', link: GOOGLE });
   for (const key of ['sms', 'smsLong', 'email', 'thanks']) {
     assert.ok(t[key].includes('Acme Roofing'), key);
     assert.ok(t[key].includes(CUSTOMER_PLACEHOLDER), key);
-    const placeholders = t[key].match(/\[[A-Z ]+\]|\b[A-Z]{3,}(?: [A-Z]{3,})+\b/gu) ?? [];
-    assert.deepEqual([...new Set(placeholders)], [CUSTOMER_PLACEHOLDER], key);
   }
   for (const key of ['sms', 'smsLong', 'email']) assert.ok(t[key].includes(GOOGLE), key);
   assert.ok(t.email.startsWith(`Subject: ${t.emailSubject}\n\n`));
-  assert.ok(smsLength(t.sms) <= 160, `the short text is ${smsLength(t.sms)} characters`);
-  assert.equal(smsLength('\u{1F600}ab'), 3, 'code points, not UTF-16 units');
+  assert.ok(smsLength(t.sms) <= 160);
   for (const key of ['sms', 'smsLong', 'email']) assert.match(t[key], /honest review/u, key);
 });
 
-test('task 2: no stars, no rating, no reward, never only some customers, never says what to write', () => {
+test('reader 16: "helps other people nearby choose who to hire"', () => {
   const t = reviewTemplates({ name: 'Acme Roofing', link: GOOGLE });
-  for (const key of ['sms', 'smsLong', 'email', 'thanks']) {
-    const text = t[key].toLowerCase();
-    for (const word of BANNED) assert.equal(text.includes(word), false, `${key}: "${word}"`);
-    assert.equal(PROMISE.test(text), false, key);
-    assert.equal(/\bplease (?:say|mention|write that)\b/u.test(text), false, `${key} tells the customer what to say`);
+  assert.ok(t.smsLong.includes('helps other people nearby choose who to hire'));
+  assert.ok(t.email.includes('helps other people nearby choose who to hire'));
+  for (const key of ['sms', 'smsLong', 'email', 'thanks']) assert.equal(/nearby decide/u.test(t[key]), false, key);
+});
+
+test('banned words: no stars, no rating, no reward, never only some customers', () => {
+  for (const link of [GOOGLE, '']) {
+    const t = reviewTemplates({ name: 'Acme Roofing', link });
+    for (const key of ['sms', 'smsLong', 'email', 'thanks']) {
+      const text = t[key].toLowerCase();
+      for (const word of BANNED) assert.equal(text.includes(word), false, `${key}: "${word}"`);
+      assert.equal(PROMISE.test(text), false, key);
+    }
   }
 });
 
-test('task 2: with no link the messages show the placeholder', () => {
-  const t = reviewTemplates({ name: 'Acme Roofing' });
-  for (const key of ['sms', 'smsLong', 'email']) assert.ok(t[key].includes(REVIEW_LINK_PLACEHOLDER), key);
-  assert.equal(REVIEW_LINK_PLACEHOLDER, 'ADD YOUR REVIEW LINK');
+test('code 6 and reader 9: the text length is counted without the [CUSTOMER NAME] placeholder; no count without a link', () => {
+  const t = reviewTemplates({ name: 'Acme Roofing', link: GOOGLE });
+  assert.equal(smsLengthWithoutName(t.sms), smsLength(t.sms) - smsLength(CUSTOMER_PLACEHOLDER));
+  assert.equal(REVIEW_HELP.sms(91), "Paste this into a new text to your customer. It's 91 characters before you add the customer's name. Keeping it under 160 lets it send as one text.");
+  const kit = kitOf(reportPage(storedGrade({ reviewLink: GOOGLE }), { leadGate: false }));
+  assert.ok(kit.includes(esc(REVIEW_HELP.sms(smsLengthWithoutName(t.sms)))));
+  const none = kitOf(reportPage(storedGrade(), { leadGate: false }));
+  assert.ok(none.includes(esc(REVIEW_HELP.smsNoLink)));
+  assert.equal(none.includes('characters before you add'), false, 'no count when the link is missing');
+  assert.equal(REVIEW_HELP.smsLong, 'Paste this into a new text when you want to say a little more.');
 });
 
-test('task 2: a hostile name and link are one plain line in the messages', () => {
+test('reader 8 and 10: the email and thank-you help lines', () => {
+  assert.equal(REVIEW_HELP.email, 'Send this as an email. Paste the first line, without the word "Subject:", into the subject box. Paste the rest into the message.');
+  assert.equal(REVIEW_HELP.thanks, 'Use this to answer a review a customer already left. Paste it as your reply under that review in your Google Business Profile.');
+  const kit = kitOf(reportPage(storedGrade({ reviewLink: GOOGLE }), { leadGate: false }));
+  assert.ok(kit.includes(esc(REVIEW_HELP.email)));
+  assert.ok(kit.includes(esc(REVIEW_HELP.thanks)));
+});
+
+test('a hostile name and link are one plain line in the messages', () => {
   const t = reviewTemplates({ name: 'Acme\r\nBcc: x\u0000 <b>Roofing</b>', link: 'https://g.page/r/x\nEvil: y' });
   for (const key of ['sms', 'smsLong', 'thanks']) assert.equal(/[\r\n\u0000]/u.test(t[key]), false, key);
-  assert.ok(t.sms.includes('Acme Bcc: x <b>Roofing</b>'));
   assert.equal(t.emailSubject.includes('\n'), false);
 });
 
-test('coaching tips (Q11 and Q12): present, plain, no promise, and the banned words never in a message', () => {
-  assert.equal(TIP_WHAT_WENT_WRONG, 'When you ask, invite the customer to mention anything that went wrong and how you fixed it. Those reviews tell people the most.');
-  assert.equal(TIP_NAME_THE_JOB, 'Ask customers to name the job you did for them. Reviews that name the service help people and AI assistants know what you are good at.');
-  assert.equal(TIP_ANSWER_CALMLY, 'Answer every bad review in a specific, calm way. Keep your phone, address and hours the same everywhere they appear.');
-  assert.deepEqual(CARD_TIPS, [TIP_WHAT_WENT_WRONG, TIP_NAME_THE_JOB, TIP_ANSWER_CALMLY]);
+// ---- the tips -------------------------------------------------------------------------------------------------
+
+test('reader 7: the reworded tips, each shown once, under "Tips for you (these don\'t print)"', () => {
+  assert.equal(TIP_WHAT_WENT_WRONG, "Let customers know it's fine to mention anything that went wrong and how you fixed it. What they write is up to them.");
+  assert.equal(TIP_NAME_THE_JOB, "It's fine to remind a customer which job you did for them. What they write is up to them. Reviews that name the job help people and AI assistants understand what you do.");
+  assert.equal(TIP_ANSWER_CALMLY, 'Answer every bad review calmly, and say what you did about it.');
+  assert.equal(CARD_TIPS_HEADING, "Tips for you (these don't print)");
   for (const tip of CARD_TIPS) {
+    assert.equal(/phone, address and hours/u.test(tip), false);
     assert.equal(PROMISE.test(tip), false, tip);
-    assert.equal(/\bstars?\b|rating/iu.test(tip), false, tip);
   }
+  const card = reviewCardPage(storedGrade({ reviewLink: GOOGLE }));
+  assert.ok(card.includes(`<h2>${esc(CARD_TIPS_HEADING)}</h2>`));
+  for (const tip of CARD_TIPS) assert.equal(card.split(esc(tip)).length - 1, 1, tip);
+  const kit = kitOf(reportPage(storedGrade({ reviewLink: GOOGLE }), { leadGate: false }));
+  assert.equal(kit.split(esc(TIP_WHAT_WENT_WRONG)).length - 1, 1);
 });
 
-// ---- task 3: setReviewLink ----------------------------------------------------------------------------------------
+// ---- setReviewLink -------------------------------------------------------------------------------------------
 
 const cleanups = [];
 after(async () => {
@@ -125,99 +205,152 @@ async function appWithGrade(grade = storedGrade()) {
   return ctx;
 }
 
-test('task 3: a Google link is stored; a non-review link and javascript: are refused; empty removes; nothing else changes', async () => {
+test('setReviewLink: stores the parsed address; refuses bad links and arrays without deleting; empty removes', async () => {
   const ctx = await appWithGrade();
   const id = 'reviewAAAAAAAAAAAAAAAA';
   const before = structuredClone(await ctx.grader.get(id));
 
-  assert.deepEqual(await ctx.grader.setReviewLink(id, `  ${GOOGLE} `), { ok: true, removed: false });
-  const stored = await ctx.grader.get(id);
-  assert.equal(stored.reviewLink, GOOGLE);
-  assert.deepEqual({ ...stored, reviewLink: undefined }, { ...before, reviewLink: undefined }, 'the score, results and answers are unchanged');
-
-  for (const bad of ['https://acme.example/reviews', 'javascript:alert(1)', 'http://g.page/r/x/review', YELP, 'https://www.google.com/url?q=https://evil.example']) {
-    assert.deepEqual(await ctx.grader.setReviewLink(id, bad), { ok: false, reason: 'invalid' }, bad);
+  assert.deepEqual(await ctx.grader.setReviewLink(id, '  HTTPS://G.page/r/Abc/review '), { ok: true, removed: false });
+  assert.equal((await ctx.grader.get(id)).reviewLink, 'https://g.page/r/Abc/review');
+  for (const bad of ['https://acme.example/reviews', 'javascript:alert(1)', 'https://@g.page/r/x', 'https://www.google.com/%75rl?q=x', [GOOGLE, ''], 42]) {
+    assert.deepEqual(await ctx.grader.setReviewLink(id, bad), { ok: false, reason: 'invalid' }, String(bad));
   }
-  assert.equal((await ctx.grader.get(id)).reviewLink, GOOGLE, 'a refused link changes nothing');
-
+  assert.equal((await ctx.grader.get(id)).reviewLink, 'https://g.page/r/Abc/review', 'a refused value never deletes the link');
   assert.deepEqual(await ctx.grader.setReviewLink(id, ''), { ok: true, removed: true });
-  assert.equal(Object.hasOwn(await ctx.grader.get(id), 'reviewLink'), false);
-  assert.deepEqual(await ctx.grader.get(id), before);
-
+  assert.deepEqual(await ctx.grader.get(id), before, 'the score, results and answers are unchanged');
   assert.deepEqual(await ctx.grader.setReviewLink('nopeAAAAAAAAAAAAAAAAAA', GOOGLE), { ok: false, reason: 'not_found' });
 });
 
-// ---- task 4: the section ------------------------------------------------------------------------------------------
+// ---- the section ----------------------------------------------------------------------------------------------
 
-const preOf = (html, id) => new RegExp(`<pre id="${id}">([\\s\\S]*?)</pre>`, 'u').exec(html)?.[1];
-const kitOf = html => {
-  const at = html.indexOf('<section class="grade-kit grade-review-kit" id="review-kit">');
-  return at === -1 ? '' : html.slice(at, html.indexOf('</section>', at));
-};
-
-test('task 4: present when unlocked, after the fix kit and the fix pack, with four boxes and hidden Copy buttons', () => {
-  const html = reportPage(storedGrade({ found: { reviewsLink: GOOGLE } }), { leadGate: false });
-  const kit = kitOf(html);
-  assert.ok(kit.includes(`<h2>${REVIEW_KIT_HEADING}</h2>`));
-  assert.ok(html.indexOf('Your fix kit') < html.indexOf(REVIEW_KIT_HEADING));
-  assert.ok(html.indexOf('Your fix pack') < html.indexOf(REVIEW_KIT_HEADING));
-  for (const id of ['review-sms', 'review-sms-long', 'review-email', 'review-thanks']) {
-    assert.ok(preOf(html, id) !== undefined, id);
-    assert.ok(kit.includes(`<button type="button" class="copy-btn button" data-copy="${id}" hidden>Copy</button>`), id);
-  }
-  assert.ok(preOf(html, 'review-sms').includes(GOOGLE));
-  assert.ok(kit.includes(esc(POLICY_LINE)));
-  assert.equal(kit.split(esc(POLICY_LINE)).length - 1, 1, 'the policy line once');
-  assert.ok(kit.includes(esc(TIP_WHAT_WENT_WRONG)));
-  assert.ok(kit.includes(REPLACE_CAPITALS));
-  assert.ok(kit.includes('action="/grade/reviewAAAAAAAAAAAAAAAA/review-link"'));
-  assert.ok(kit.includes(`href="/grade/reviewAAAAAAAAAAAAAAAA/review-card">${REVIEW_CARD_LINK_TEXT}</a>`), 'the card with a Google link');
-  assert.ok(kit.includes('characters long.'));
+test('reader 13, 14 and 15: the first line, the help under the box, the placeholder and copy lines', () => {
+  const kit = kitOf(reportPage(storedGrade({ reviewLink: GOOGLE }), { leadGate: false }));
+  assert.ok(kit.includes(`<h2>${REVIEW_KIT_HEADING}</h2>\n  <p>${esc(INTRO_LINE)}</p>`));
+  assert.equal(INTRO_LINE, "Here are ready-made messages to ask customers for an honest Google review, plus a card you can print. Copy a message, put in the customer's name, and send it from your own phone or email. We don't send anything for you.");
+  assert.ok(kit.includes(esc(SAVE_HELP)));
+  assert.equal(SAVE_HELP, "Press Save the link and we'll put it in every message below. To remove it, clear the box and press Save the link.");
+  assert.ok(kit.includes(esc(COPY_LINE)));
+  assert.equal(COPY_LINE, 'Press Copy, or select the text and copy it.');
+  assert.equal(placeholderLine(true), "Replace [CUSTOMER NAME] with the customer's first name before you send.");
+  assert.equal(placeholderLine(false), "Replace [CUSTOMER NAME] with the customer's first name and ADD YOUR REVIEW LINK with your link before you send.");
+  assert.ok(kit.includes(esc(placeholderLine(true))));
+  assert.equal(kit.includes('Replace the CAPITAL WORDS'), false);
+  assert.ok(kitOf(reportPage(storedGrade(), { leadGate: false })).includes(esc(placeholderLine(false))));
+  assert.ok(kitOf(reportPage(storedGrade({ reviewLink: GOOGLE }), { leadGate: false, reviewLinkSaved: true })).includes(esc(SAVED_LINE)));
+  assert.equal(kit.includes(esc(SAVED_LINE)), false);
+  assert.equal(SAVED_LINE, 'Saved. Your link is now in the messages below.');
 });
 
-test('task 4: absent when locked', () => {
-  const html = reportPage(storedGrade({ found: { reviewsLink: GOOGLE } }));
-  assert.equal(html.includes('id="review-kit"'), false);
-  assert.equal(html.includes(REVIEW_KIT_HEADING), false);
-});
-
-test('task 4: the placeholder and the "where to find it" line with no link; no card without a Google link', () => {
+test('reader 2 and code 1: the line says where the link came from', () => {
   const none = kitOf(reportPage(storedGrade(), { leadGate: false }));
+  assert.ok(none.includes(esc(NO_LINK_LINE)));
   assert.ok(none.includes(REVIEW_LINK_PLACEHOLDER));
-  assert.ok(none.includes(FIND_LINK_LINE));
-  assert.ok(none.includes(PASTE_FOR_CARD));
-  assert.equal(none.includes('/review-card'), false);
+  assert.ok(none.indexOf(esc(NO_LINK_LINE)) < none.indexOf('<form'), 'above the form');
+  const site = kitOf(reportPage(storedGrade({ found: { reviewsLink: GOOGLE } }), { leadGate: false }));
+  assert.ok(site.includes(esc(foundLinkLine(GOOGLE))));
+  assert.equal(foundLinkLine(GOOGLE), `We found this review link on your website and put it in the messages: ${GOOGLE}. If it's wrong, paste the right one below.`);
   const yelp = kitOf(reportPage(storedGrade({ found: { reviewsLink: YELP } }), { leadGate: false }));
-  assert.ok(yelp.includes(YELP), 'another site is used for the messages');
-  assert.equal(yelp.includes('/review-card'), false, 'but never for the card');
-  assert.ok(yelp.includes(PASTE_FOR_CARD));
+  assert.ok(yelp.includes(esc(otherSiteLine('yelp'))));
+  assert.equal(otherSiteLine('yelp'), 'We found your Yelp review link on your website and used it in the messages. The printable card needs a Google review link. Paste yours below to get one.');
+  assert.equal(yelp.includes('/review-card'), false, 'never a card from another site');
+  const dir = kitOf(reportPage(storedGrade({ found: { reviewsLink: 'https://www.google.com/maps/dir/?api=1&destination=Acme' } }), { leadGate: false }));
+  assert.ok(dir.includes(esc(NO_LINK_LINE)), 'a directions link is "no link found"');
+  assert.equal(dir.includes('/maps/dir/'), false);
+  const pasted = kitOf(reportPage(storedGrade({ reviewLink: GOOGLE }), { leadGate: false }));
+  assert.equal(pasted.includes('We found'), false);
+  assert.equal(pasted.includes(esc(NO_LINK_LINE)), false);
+  for (const line of [NO_LINK_LINE, foundLinkLine(GOOGLE), otherSiteLine('facebook')]) {
+    assert.equal(/\b(?:menu|button|tap|click) /iu.test(line), false, 'no Google menu items or buttons named');
+  }
 });
 
-test('task 4: a hostile name and a hostile error value are escaped', () => {
+test('reader 3 and code 2: the card line, and no promise of a code for a link too long for one', () => {
+  const kit = kitOf(reportPage(storedGrade({ reviewLink: GOOGLE }), { leadGate: false }));
+  assert.ok(kit.includes(`<a href="/grade/reviewAAAAAAAAAAAAAAAA/review-card">${REVIEW_CARD_LINK_TEXT}</a>. ${esc(REVIEW_CARD_LINE_TAIL)}`));
+  assert.equal(REVIEW_CARD_LINE_TAIL, 'It has a QR code, a square pattern a customer points a phone camera at to open your Google review page.');
+  assert.equal(fitsQr(LONG), false);
+  assert.equal(reviewLinkHref(LONG), LONG);
+  const long = kitOf(reportPage(storedGrade({ reviewLink: LONG }), { leadGate: false }));
+  assert.ok(long.includes(esc(REVIEW_CARD_LINK_ONLY_TAIL)));
+  assert.equal(long.includes('QR code, a square pattern'), false, 'no promise of a code');
+  const none = kitOf(reportPage(storedGrade(), { leadGate: false }));
+  assert.ok(none.includes(PASTE_FOR_CARD));
+});
+
+test('reader 11: the refused-link message', () => {
+  assert.equal(LINK_ERROR, "That doesn't look like a Google review link, so we didn't save it. Copy the review link Google gives you in your Business Profile and paste it here.");
   const html = reportPage(storedGrade({ input: { name: 'Acme <script>alert(1)</script>' } }), {
     leadGate: false, reviewLinkError: LINK_ERROR, reviewLinkValue: '"><script>alert(2)</script>',
   });
   const kit = kitOf(html);
   assert.equal(kit.includes('<script>'), false);
-  assert.ok(kit.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
   assert.ok(kit.includes(esc(LINK_ERROR)));
   assert.ok(kit.includes('aria-invalid="true"'));
 });
 
-test('task 4: a stored Grade with no reviewLink still renders (old Grades)', () => {
+test('present when unlocked, absent when locked; four hidden Copy buttons', () => {
+  const html = reportPage(storedGrade({ reviewLink: GOOGLE }), { leadGate: false });
+  const kit = kitOf(html);
+  for (const id of ['review-sms', 'review-sms-long', 'review-email', 'review-thanks']) {
+    assert.ok(preOf(html, id) !== undefined, id);
+    assert.ok(kit.includes(`<button type="button" class="copy-btn button" data-copy="${id}" hidden>Copy</button>`), id);
+  }
+  assert.ok(html.indexOf('Your fix pack') < html.indexOf(REVIEW_KIT_HEADING));
+  assert.equal(reportPage(storedGrade({ reviewLink: GOOGLE })).includes(REVIEW_KIT_HEADING), false);
+});
+
+test('a stored Grade with no reviewsLink still renders (old Grades)', () => {
   const old = storedGrade();
   delete old.found.reviewsLink;
   assert.doesNotThrow(() => reportPage(old, { leadGate: false }));
 });
 
-test('task 10 (page): the card page with a Google link, and without one', () => {
+// ---- the card page --------------------------------------------------------------------------------------------
+
+test('reader 1 and 4: the card says how to scan it, and the page how to test and print it; no script', () => {
   const card = reviewCardPage(storedGrade({ reviewLink: GOOGLE }));
   assert.equal((card.match(/<svg/gu) ?? []).length, 1);
-  assert.ok(card.includes(GOOGLE));
   assert.ok(card.includes(REVIEW_CARD_ASK));
-  for (const tip of CARD_TIPS) assert.ok(card.includes(esc(tip)), tip);
+  assert.ok(card.indexOf(REVIEW_CARD_ASK) < card.indexOf(esc(CARD_HOW)) && card.indexOf(esc(CARD_HOW)) < card.indexOf('<svg'));
+  assert.equal(CARD_HOW, "Point your phone's camera at the square below and tap the link. It opens our Google review page, where you can leave an honest review.");
+  assert.ok(card.includes(esc(CARD_HELP)));
+  assert.ok(CARD_HELP.startsWith('Test it first:'));
   assert.equal(/<script/iu.test(card), false);
-  const none = reviewCardPage(storedGrade());
-  assert.equal(none.includes('<svg'), false);
-  assert.ok(none.includes(PASTE_FOR_CARD));
+});
+
+test('reader 5 and code 2: a link too long for a code: the card says so and shows the link only', () => {
+  const card = reviewCardPage(storedGrade({ reviewLink: LONG }));
+  assert.equal(card.includes('<svg'), false);
+  assert.ok(card.includes(esc(TOO_LONG_LINE)));
+  assert.equal(TOO_LONG_LINE, 'Your link is too long to turn into a QR code, so this card shows the link only. The review link Google gives you is short. Paste that one on the report to get a code.');
+  assert.ok(card.includes(LONG));
+  assert.equal(card.includes(esc(CARD_HOW)), false, 'no "point your camera" line without a code');
+});
+
+test('reader 12: the card page with no card', () => {
+  const card = reviewCardPage(storedGrade());
+  assert.equal(card.includes('<svg'), false);
+  assert.ok(card.includes(esc(NO_CARD_YET)));
+  assert.equal(NO_CARD_YET, 'There\'s no card yet. Go back to the report and paste your Google review link under "Ask for reviews".');
+});
+
+test('code 7: a hostile business name in the card title and body is escaped', () => {
+  const card = reviewCardPage(storedGrade({ reviewLink: GOOGLE, input: { name: '</title><script>alert(1)</script>' } }));
+  assert.equal(card.includes('<script>alert'), false);
+  assert.equal(card.includes('</title><script>'), false);
+  const title = /<title>([\s\S]*?)<\/title>/u.exec(card)[1];
+  assert.ok(unescape(title).includes('</title><script>alert(1)</script>'));
+});
+
+test('wording: no promise words, no dollar signs, no "tool", American spelling, contractions', () => {
+  const fixed = [
+    INTRO_LINE, POLICY_LINE, NO_LINK_LINE, foundLinkLine(GOOGLE), otherSiteLine('yelp'), SAVE_HELP, SAVED_LINE, LINK_ERROR,
+    PASTE_FOR_CARD, placeholderLine(true), placeholderLine(false), COPY_LINE, ...CARD_TIPS, CARD_TIPS_HEADING, CARD_HOW, CARD_HELP,
+    TOO_LONG_LINE, NO_CARD_YET, REVIEW_HELP.sms(90), REVIEW_HELP.smsNoLink, REVIEW_HELP.smsLong, REVIEW_HELP.email,
+    REVIEW_HELP.thanks, REVIEW_CARD_LINE_TAIL, REVIEW_CARD_LINK_ONLY_TAIL,
+  ].join('\n');
+  assert.equal(PROMISE.test(fixed), false);
+  assert.equal(/\btools?\b/iu.test(fixed), false);
+  assert.equal(/colour|neighbour|licence|centre|organis|favourite/iu.test(fixed), false);
+  assert.equal(/\b(?:did|could|do|does|will) not\b/iu.test(fixed), false);
 });

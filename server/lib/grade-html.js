@@ -16,7 +16,9 @@ import { layout, escapeHtml as h } from './html.js';
 import { watchBlock } from './watch-html.js';
 import { competitorReasons } from './named-competitors-html.js';
 import {
-  reviewLinkFor, reviewTemplates, smsLength, POLICY_LINE, FIND_LINK_LINE, PASTE_FOR_CARD, TIP_WHAT_WENT_WRONG, CARD_TIPS,
+  reviewLinkFor, reviewTemplates, smsLengthWithoutName, fitsQr, INTRO_LINE, POLICY_LINE, NO_LINK_LINE, foundLinkLine,
+  otherSiteLine, SAVE_HELP, SAVED_LINE, PASTE_FOR_CARD, placeholderLine, COPY_LINE, TIP_WHAT_WENT_WRONG, CARD_TIPS,
+  CARD_TIPS_HEADING, CARD_HOW, CARD_HELP, TOO_LONG_LINE, NO_CARD_YET,
 } from './review-kit.js';
 import { qrSvg, QR_LABEL } from './qr.js';
 import { CHECKS, GROUPS, checkById } from './grade-checks.js';
@@ -1188,18 +1190,22 @@ function fixPack(grade, contactEmail) { // eslint-disable-line no-unused-vars
 
 // ---- the review kit (addon-review-kit) ---------------------------------------------------------------------------
 
-/** Where each review-kit box goes, in one sentence. */
+/** Where each review-kit box goes (reader pass 2026-11-29, items 8 to 10). */
 export const REVIEW_HELP = Object.freeze({
-  sms: n => `Send this as a text message. It is ${n} characters long.`,
-  smsLong: 'Send this as a text message when you want to say a little more.',
-  email: 'Send this as an email. The first line is the subject.',
-  thanks: 'Post this as your reply under a review a customer already left.',
+  sms: n => `Paste this into a new text to your customer. It's ${n} characters before you add the customer's name. Keeping it under 160 lets it send as one text.`,
+  smsNoLink: 'Paste this into a new text to your customer.',
+  smsLong: 'Paste this into a new text when you want to say a little more.',
+  email: 'Send this as an email. Paste the first line, without the word "Subject:", into the subject box. Paste the rest into the message.',
+  thanks: 'Use this to answer a review a customer already left. Paste it as your reply under that review in your Google Business Profile.',
 });
 export const REVIEW_KIT_HEADING = 'Ask for reviews';
 export const REVIEW_LINK_LABEL = 'Your Google review link';
 export const REVIEW_CARD_LINK_TEXT = 'Print a review card';
+/** Reader 3: what the card is, after the link. */
+export const REVIEW_CARD_LINE_TAIL = 'It has a QR code, a square pattern a customer points a phone camera at to open your Google review page.';
+/** Code fix 2: a link too long for a code gets a card with the link only, and no promise of a code. */
+export const REVIEW_CARD_LINK_ONLY_TAIL = 'Your link is too long for a QR code, so the card shows the link only.';
 export const REVIEW_CARD_ASK = 'Tell us how we did';
-export const REVIEW_CARD_PRINT_LINE = "Print this card: use your browser's Print command.";
 
 /**
  * "Ask for reviews": four ready messages with the business name and the review link filled in, a small form to paste
@@ -1207,37 +1213,48 @@ export const REVIEW_CARD_PRINT_LINE = "Print this card: use your browser's Print
  * messages name no stars, offer nothing and ask every customer. Works without JavaScript; the Copy buttons stay
  * `hidden` until the script shows them, as in the kit.
  */
-function reviewKit(grade, { linkError = '', linkValue } = {}) {
+function reviewKit(grade, { linkError = '', linkValue, saved = false } = {}) {
   const i = grade.input;
-  const { link, google, source } = reviewLinkFor(grade);
+  const { link, host, source, card } = reviewLinkFor(grade);
   const t = reviewTemplates({ name: i.name, link });
+  const placeholders = placeholderLine(link !== '');
   const box = (id, title, help, text) => `<div class="kit-item">
       <h3>${h(title)}</h3>
-      <p class="hint">${h(help)} <strong>${h(REPLACE_CAPITALS)}</strong></p>
+      <p class="hint">${h(help)} <strong>${h(placeholders)}</strong></p>
       <pre id="${id}">${h(text)}</pre>
       <button type="button" class="copy-btn button" data-copy="${id}" hidden>Copy</button>
     </div>`;
+  // Where the link came from, always (code fix 1, reader 2).
+  const from = source === 'none' ? NO_LINK_LINE
+    : source === 'site' ? (host === 'google' ? foundLinkLine(link) : otherSiteLine(host))
+      : '';
   const shown = typeof linkValue === 'string' ? linkValue : (source === 'owner' ? link : '');
   const form = `<form method="POST" action="/grade/${h(grade.id)}/review-link" class="grade-review-link">
     <p><label for="review-link">${h(REVIEW_LINK_LABEL)}</label>
     <input id="review-link" name="reviewLink" type="url" maxlength="1000" value="${h(shown)}"${linkError ? ' aria-invalid="true" aria-describedby="review-link-error"' : ''}></p>
     ${linkError ? `<p class="form-error" id="review-link-error" role="alert">${h(linkError)}</p>` : ''}
+    <p class="hint">${h(SAVE_HELP)}</p>
     <button type="submit" class="button">Save the link</button>
   </form>`;
-  const card = google
-    ? `<p><a href="/grade/${h(grade.id)}/review-card">${h(REVIEW_CARD_LINK_TEXT)}</a> with a QR code that opens your Google review page.</p>`
+  // The card only for a pasted or review-shaped Google link; no promise of a code for a link too long for one.
+  const cardLine = card
+    ? `<p><a href="/grade/${h(grade.id)}/review-card">${h(REVIEW_CARD_LINK_TEXT)}</a>. ${h(fitsQr(link) ? REVIEW_CARD_LINE_TAIL : REVIEW_CARD_LINK_ONLY_TAIL)}</p>`
     : `<p class="hint">${h(PASTE_FOR_CARD)}</p>`;
+  const smsHelp = link ? REVIEW_HELP.sms(smsLengthWithoutName(t.sms)) : REVIEW_HELP.smsNoLink;
   return `<section class="grade-kit grade-review-kit" id="review-kit">
   <h2>${h(REVIEW_KIT_HEADING)}</h2>
+  <p>${h(INTRO_LINE)}</p>
   <p>${h(POLICY_LINE)}</p>
   <p class="hint">${h(TIP_WHAT_WENT_WRONG)}</p>
+  ${saved ? `<p class="notice" role="status">${h(SAVED_LINE)}</p>` : ''}
+  ${from ? `<p class="hint">${h(from)}</p>` : ''}
   ${form}
-  ${link ? '' : `<p class="hint">${h(FIND_LINK_LINE)}</p>`}
-  ${box('review-sms', 'Text message', REVIEW_HELP.sms(smsLength(t.sms)), t.sms)}
+  <p class="hint">${h(COPY_LINE)}</p>
+  ${box('review-sms', 'Text message', smsHelp, t.sms)}
   ${box('review-sms-long', 'Longer text message', REVIEW_HELP.smsLong, t.smsLong)}
   ${box('review-email', 'Email', REVIEW_HELP.email, t.email)}
   ${box('review-thanks', 'Thank-you reply', REVIEW_HELP.thanks, t.thanks)}
-  ${card}
+  ${cardLine}
 </section>`;
 }
 
@@ -1248,29 +1265,27 @@ function reviewKit(grade, { linkError = '', linkValue } = {}) {
  */
 export function reviewCardPage(grade) {
   const name = grade?.input?.name ?? '';
-  const { link, google } = reviewLinkFor(grade);
-  let code = '';
-  if (google) {
-    try {
-      code = qrSvg(link, { label: QR_LABEL });
-    } catch {
-      code = ''; // longer than a version 10 code holds: the link alone is shown
-    }
-  }
-  const sheet = google
+  const { link, card } = reviewLinkFor(grade);
+  // A link too long for a code is known before drawing: the card says so and shows the link only (code fix 2).
+  const fits = card && fitsQr(link);
+  const code = fits ? qrSvg(link, { label: QR_LABEL }) : '';
+  const sheet = card
     ? `<div class="review-card-sheet">
     <p class="review-card-name">${h(name)}</p>
     <p class="review-card-ask">${h(REVIEW_CARD_ASK)}</p>
-    ${code ? `<div class="review-card-code">${code}</div>` : ''}
+    ${fits ? `<p class="review-card-how">${h(CARD_HOW)}</p>\n    <div class="review-card-code">${code}</div>` : ''}
     <p class="review-card-link">${h(link)}</p>
   </div>`
-    : `<p>${h(PASTE_FOR_CARD)}</p>`;
+    : `<p>${h(NO_CARD_YET)}</p>`;
+  const help = card
+    ? (fits ? `<p class="hint review-card-print-line">${h(CARD_HELP)}</p>` : `<p class="notice review-card-print-line">${h(TOO_LONG_LINE)}</p>`)
+    : '';
   const body = `<section class="message review-card">
   <h1>Review card for ${h(name)}</h1>
-  ${google ? `<p class="hint review-card-print-line">${h(REVIEW_CARD_PRINT_LINE)}</p>` : ''}
+  ${help}
   ${sheet}
   <div class="review-card-tips">
-    <h2>Tips for you</h2>
+    <h2>${h(CARD_TIPS_HEADING)}</h2>
     <ul>
       ${CARD_TIPS.map(tip => `<li>${h(tip)}</li>`).join('\n      ')}
     </ul>
@@ -1466,7 +1481,7 @@ export function reportPage(storedGrade, opts = {}) {
   ${answersSection(grade, { now })}
   ${fixKit(grade, contactEmail, { offer: !prepared && !agency })}
   ${fixPack(grade, contactEmail)}
-  ${reviewKit(grade, { linkError: opts.reviewLinkError, linkValue: opts.reviewLinkValue })}
+  ${reviewKit(grade, { linkError: opts.reviewLinkError, linkValue: opts.reviewLinkValue, saved: opts.reviewLinkSaved === true })}
   ${recheckBlock(grade, rechecking)}
   ${watchBlock(grade, opts)}
 </div>`
