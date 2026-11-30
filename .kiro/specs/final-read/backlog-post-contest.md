@@ -1,0 +1,12 @@
+# Post-contest backlog (not for the contest build)
+
+From the final verification on 2026-11-30. None of these block shipping.
+
+- The owner's name in the page title, the h1 and one h3 keeps hidden characters (soft hyphen, U+061C, U+180E, tag characters). Use plainName there too.
+- "asked once: 1 of 1." when GRADE_MAIN_ASKS=1. Should read "asked once: named." or similar.
+- There is no way to collapse the list again after "Show all N checks".
+- Contractions still missing in: health-signals.js near line 103 ("you are closed", "If that is wrong"), seance-html.js near line 130 ("did not name"), verify.js and rise-html.js.
+- The one-time Saved/Removed marker, and review-card emails beyond the confirm email, the CSV download and the review card were not re-read in the last pass.
+- Two of the 10 older failing tests fail because 47 hidden "Check again" forms are in the no-website report's HTML. Never visible, but worth removing.
+- Named competitors: quotes about other businesses as their own spec.
+- WhatsApp link on listings as an optional add-on.
