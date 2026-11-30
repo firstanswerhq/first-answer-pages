@@ -313,8 +313,11 @@ export function createGradeRouter(ctx) {
 
       const opts = reportOptions(req, grade);
       const full = !opts.leadGate || opts.unlocked;
-      // The review kit's "Saved." line right after a save (reader 14).
-      if (req.query.saved === '1') opts.reviewLinkSaved = true;
+      // The review kit's "Saved." line right after a save (reader 14), and "Removed." after a removal, each only when
+      // the stored link agrees: ?saved=1 with no stored link, or ?removed=1 with one, shows nothing (review 2 item 2).
+      const hasLink = typeof grade.reviewLink === 'string' && grade.reviewLink !== '';
+      if (req.query.saved === '1' && hasLink) opts.reviewLinkSaved = true;
+      if (req.query.removed === '1' && !hasLink) opts.reviewLinkRemoved = true;
       // With the gate off (or an unlocked visitor whose questions never started), the first view starts the extra AI questions.
       // Not after the daily limit: the extra questions are never asked then (V162), so there is nothing to start (V169).
       if (full && !grade.extraAiStartedAt && grade.aiMain?.state !== 'limit') {
@@ -419,28 +422,36 @@ export function createGradeRouter(ctx) {
   });
 
   // ---- the review kit (addon-review-kit) ------------------------------------------------------------------------
-  // The owner's Google review link: same access rule as the fix kit, the unlock rate limit (counted only for a form
-  // that would be accepted, as unlock does), an empty value removes it. The link is never fetched or followed.
+  // The owner's Google review link: same access rule as the fix kit. Rate limits per client (review 2 item 9): a
+  // refused link counts against its own allowance of 10 an hour (`grade-review-link-refused`); a save or a removal
+  // counts against the unlock allowance of 5 an hour. So an owner who mistypes twice can still save. The link is
+  // removed only when the field is present, is one string, and is empty after trimming ASCII spaces; a missing field,
+  // an empty body, reviewLink[]=... or reviewLink[a]=... are refused and never delete the stored link (review 2 item 1).
+  // The link is never fetched or followed.
   router.post('/grade/:id/review-link', form, async (req, res, next) => {
     try {
       const grade = await load(req.params.id);
       if (!grade) return notFound(res);
       if (!fullAccess(req, grade)) return res.redirect(303, `/grade/${grade.id}`);
-      // Every save counts toward the limit, refused ones too (code fix 5).
+      const value = req.body?.reviewLink;
+      const refuse = shownValue => {
+        const limited = ctx.rateLimiter.consume(`grade-review-link-refused:${req.ip}`, RULES['grade-review-link-refused']);
+        if (!limited.allowed) return tooMany(res, limited.retryAfterSeconds);
+        return html(res, 422, reportPage(grade, reportOptions(req, grade, {
+          unlocked: true, reviewLinkError: LINK_ERROR, reviewLinkValue: shownValue,
+        })));
+      };
+      // Not one string (missing, repeated, or a bracketed name such as reviewLink[]): refused.
+      if (typeof value !== 'string') return refuse('');
+      const empty = /^[ \t\r\n]*$/u.test(value);
+      // The raw text, before trimming, is checked (review 2 item 4).
+      if (!empty && reviewLinkHref(value) === '') return refuse(cleanLine(value).slice(0, 1000));
       const limited = ctx.rateLimiter.consume(`grade-review-link:${req.ip}`, RULES['grade-unlock']);
       if (!limited.allowed) return tooMany(res, limited.retryAfterSeconds);
-      const value = req.body?.reviewLink;
-      const refuse = shownValue => html(res, 422, reportPage(grade, reportOptions(req, grade, {
-        unlocked: true, reviewLinkError: LINK_ERROR, reviewLinkValue: shownValue,
-      })));
-      // A repeated field (an array) or anything that is not text is refused, and never deletes the stored link (code
-      // fix 4).
-      if (value !== undefined && typeof value !== 'string') return refuse('');
-      const raw = typeof value === 'string' ? value.trim() : '';
-      if (raw !== '' && reviewLinkHref(raw) === '') return refuse(cleanLine(raw).slice(0, 1000));
-      const stored = await ctx.grader.setReviewLink(grade.id, raw);
-      if (!stored.ok) return stored.reason === 'invalid' ? refuse(cleanLine(raw).slice(0, 1000)) : notFound(res);
-      return res.redirect(303, `/grade/${grade.id}?saved=1#review-kit`);
+      const stored = await ctx.grader.setReviewLink(grade.id, empty ? '' : value);
+      if (!stored.ok) return stored.reason === 'invalid' ? refuse(cleanLine(value).slice(0, 1000)) : notFound(res);
+      // The "Saved." or "Removed." line shows only when the report really has (or has no) link (review 2 item 2).
+      return res.redirect(303, `/grade/${grade.id}?${stored.removed ? 'removed' : 'saved'}=1#review-kit`);
     } catch (err) {
       return next(err);
     }

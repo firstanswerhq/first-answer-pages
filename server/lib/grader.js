@@ -2258,10 +2258,13 @@ export function createGrader({
    */
   async function setReviewLink(id, value) {
     if (value !== undefined && value !== null && typeof value !== 'string') return { ok: false, reason: 'invalid' };
-    const raw = typeof value === 'string' ? value.trim() : '';
-    // The parsed address (`url.href`) is what is stored, shown and encoded, never the raw text (code fix 3).
-    const text = raw === '' ? '' : reviewLinkHref(raw);
-    if (raw !== '' && text === '') return { ok: false, reason: 'invalid' };
+    const raw = typeof value === 'string' ? value : '';
+    // Empty means only ASCII spaces, tabs and line breaks; a no-break space or a BOM is not empty (review 2 item 4).
+    const empty = /^[ \t\r\n]*$/u.test(raw);
+    // The parsed address (`url.href`) is what is stored, shown and encoded, never the raw text (code fix 3). The raw
+    // text, before any trimming, is what `reviewLinkHref` checks.
+    const text = empty ? '' : reviewLinkHref(raw);
+    if (!empty && text === '') return { ok: false, reason: 'invalid' };
     let found = false;
     await grades().update(list => {
       const g = list.find(x => x && x.id === id && x.status === 'done');

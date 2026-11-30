@@ -17,8 +17,8 @@ import { watchBlock } from './watch-html.js';
 import { competitorReasons } from './named-competitors-html.js';
 import {
   reviewLinkFor, reviewTemplates, smsLengthWithoutName, fitsQr, INTRO_LINE, POLICY_LINE, NO_LINK_LINE, foundLinkLine,
-  otherSiteLine, SAVE_HELP, SAVED_LINE, PASTE_FOR_CARD, placeholderLine, COPY_LINE, TIP_WHAT_WENT_WRONG, CARD_TIPS,
-  CARD_TIPS_HEADING, CARD_HOW, CARD_HELP, TOO_LONG_LINE, NO_CARD_YET,
+  otherSiteLine, SAVE_HELP, SAVED_LINE, REMOVED_LINE, PASTE_FOR_CARD, placeholderLine, COPY_LINE, TIP_WHAT_WENT_WRONG,
+  CARD_TIPS, CARD_TIPS_HEADING, CARD_HOW, CARD_HELP, CARD_PRINT_HELP, TOO_LONG_LINE, NO_CARD_YET, plainName,
 } from './review-kit.js';
 import { qrSvg, QR_LABEL } from './qr.js';
 import { CHECKS, GROUPS, checkById } from './grade-checks.js';
@@ -1213,14 +1213,18 @@ export const REVIEW_CARD_ASK = 'Tell us how we did';
  * messages name no stars, offer nothing and ask every customer. Works without JavaScript; the Copy buttons stay
  * `hidden` until the script shows them, as in the kit.
  */
-function reviewKit(grade, { linkError = '', linkValue, saved = false } = {}) {
+function reviewKit(grade, { linkError = '', linkValue, saved = false, removed = false } = {}) {
   const i = grade.input;
   const { link, host, source, card } = reviewLinkFor(grade);
   const t = reviewTemplates({ name: i.name, link });
   const placeholders = placeholderLine(link !== '');
-  const box = (id, title, help, text) => `<div class="kit-item">
+  // "Saved." only when the owner's link is really stored; "Removed." only when none is (review 2 item 2).
+  const stored = typeof grade.reviewLink === 'string' && grade.reviewLink !== '';
+  const status = saved && source === 'owner' ? SAVED_LINE : removed && !stored ? REMOVED_LINE : '';
+  // The thank-you reply has no link in it, so its line never mentions ADD YOUR REVIEW LINK (review 2 item 5).
+  const box = (id, title, help, text, hint = placeholders) => `<div class="kit-item">
       <h3>${h(title)}</h3>
-      <p class="hint">${h(help)} <strong>${h(placeholders)}</strong></p>
+      <p class="hint">${h(help)} <strong>${h(hint)}</strong></p>
       <pre id="${id}">${h(text)}</pre>
       <button type="button" class="copy-btn button" data-copy="${id}" hidden>Copy</button>
     </div>`;
@@ -1246,14 +1250,14 @@ function reviewKit(grade, { linkError = '', linkValue, saved = false } = {}) {
   <p>${h(INTRO_LINE)}</p>
   <p>${h(POLICY_LINE)}</p>
   <p class="hint">${h(TIP_WHAT_WENT_WRONG)}</p>
-  ${saved ? `<p class="notice" role="status">${h(SAVED_LINE)}</p>` : ''}
+  ${status ? `<p class="notice" role="status">${h(status)}</p>` : ''}
   ${from ? `<p class="hint">${h(from)}</p>` : ''}
   ${form}
   <p class="hint">${h(COPY_LINE)}</p>
   ${box('review-sms', 'Text message', smsHelp, t.sms)}
   ${box('review-sms-long', 'Longer text message', REVIEW_HELP.smsLong, t.smsLong)}
   ${box('review-email', 'Email', REVIEW_HELP.email, t.email)}
-  ${box('review-thanks', 'Thank-you reply', REVIEW_HELP.thanks, t.thanks)}
+  ${box('review-thanks', 'Thank-you reply', REVIEW_HELP.thanks, t.thanks, placeholderLine(true))}
   ${cardLine}
 </section>`;
 }
@@ -1264,7 +1268,8 @@ function reviewKit(grade, { linkError = '', linkValue, saved = false } = {}) {
  * browser's own Print command prints it. Without a Google link, or with a link too long for the code, it says so.
  */
 export function reviewCardPage(grade) {
-  const name = grade?.input?.name ?? '';
+  // Direction-changing and zero-width characters out, the same as in the messages (review 2 item 8).
+  const name = plainName(grade?.input?.name ?? '');
   const { link, card } = reviewLinkFor(grade);
   // A link too long for a code is known before drawing: the card says so and shows the link only (code fix 2).
   const fits = card && fitsQr(link);
@@ -1278,7 +1283,9 @@ export function reviewCardPage(grade) {
   </div>`
     : `<p>${h(NO_CARD_YET)}</p>`;
   const help = card
-    ? (fits ? `<p class="hint review-card-print-line">${h(CARD_HELP)}</p>` : `<p class="notice review-card-print-line">${h(TOO_LONG_LINE)}</p>`)
+    // A card with the link only still says how to print it (review 2 item 7).
+    ? (fits ? `<p class="hint review-card-print-line">${h(CARD_HELP)}</p>`
+      : `<p class="notice review-card-print-line">${h(TOO_LONG_LINE)}</p>\n  <p class="hint">${h(CARD_PRINT_HELP)}</p>`)
     : '';
   const body = `<section class="message review-card">
   <h1>Review card for ${h(name)}</h1>
@@ -1481,7 +1488,7 @@ export function reportPage(storedGrade, opts = {}) {
   ${answersSection(grade, { now })}
   ${fixKit(grade, contactEmail, { offer: !prepared && !agency })}
   ${fixPack(grade, contactEmail)}
-  ${reviewKit(grade, { linkError: opts.reviewLinkError, linkValue: opts.reviewLinkValue, saved: opts.reviewLinkSaved === true })}
+  ${reviewKit(grade, { linkError: opts.reviewLinkError, linkValue: opts.reviewLinkValue, saved: opts.reviewLinkSaved === true, removed: opts.reviewLinkRemoved === true })}
   ${recheckBlock(grade, rechecking)}
   ${watchBlock(grade, opts)}
 </div>`
@@ -1502,9 +1509,9 @@ export function reportPage(storedGrade, opts = {}) {
   });
 
   // Requirement 13 (full report): who AI named across every answer, and the sites the answers used.
-  // Named competitors (add-on): "What AI said about the businesses it named" right under the table, from the stored
-  // answers only. The
-  // agency report and the printout leave out the sentence about the owner's own checks.
+  // Named competitors (add-on): "The other businesses AI named" right under the table, counts and places from the
+  // stored answers only, no quotes. The agency report and the printout leave out the sentence about the owner's own
+  // checks.
   const agencySections = full
     ? `${voiceSection(grade)}\n${competitorReasons(grade, { agency: agency || print })}\n${sitesSection(grade)}`
     : '';

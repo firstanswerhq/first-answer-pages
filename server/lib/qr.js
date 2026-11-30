@@ -308,6 +308,28 @@ export function applyMask(modules, isFunction, mask) {
 
 const FINDER_LIKE = [true, false, true, true, true, false, true, false, false, false, false];
 const FINDER_LIKE_REV = [...FINDER_LIKE].reverse();
+/** The light quiet zone around the code, in modules. */
+const QUIET = 4;
+
+/**
+ * How many 1:1:3:1:1 finder-like patterns with 4 light modules on one side a row or column holds, counting the
+ * 4-module quiet zone on both ends as light (review-kit code item 9): a pattern at the edge of the code counts too.
+ */
+export function finderLikeCount(line) {
+  const padded = [...new Array(QUIET).fill(false), ...line, ...new Array(QUIET).fill(false)];
+  let count = 0;
+  for (let i = 0; i + 11 <= padded.length; i += 1) {
+    let a = true;
+    let b = true;
+    for (let k = 0; k < 11; k += 1) {
+      if (padded[i + k] !== FINDER_LIKE[k]) a = false;
+      if (padded[i + k] !== FINDER_LIKE_REV[k]) b = false;
+    }
+    if (a) count += 1;
+    if (b) count += 1;
+  }
+  return count;
+}
 
 /** The four penalty rules: runs of 5 or more, 2x2 blocks, finder-like patterns, and the dark share. */
 export function penalty(modules) {
@@ -326,17 +348,8 @@ export function penalty(modules) {
         run = 1;
       }
     }
-    // Rule 3: 40 for each 1:1:3:1:1 finder-like pattern with 4 light modules on one side.
-    for (let i = 0; i + 11 <= size; i += 1) {
-      let a = true;
-      let b = true;
-      for (let k = 0; k < 11; k += 1) {
-        if (line[i + k] !== FINDER_LIKE[k]) a = false;
-        if (line[i + k] !== FINDER_LIKE_REV[k]) b = false;
-      }
-      if (a) score += 40;
-      if (b) score += 40;
-    }
+    // Rule 3: 40 for each 1:1:3:1:1 finder-like pattern with 4 light modules on one side (quiet zone counted light).
+    score += 40 * finderLikeCount(line);
   }
   // Rule 2: 3 for each 2x2 block of one color.
   for (let y = 0; y + 1 < size; y += 1) {

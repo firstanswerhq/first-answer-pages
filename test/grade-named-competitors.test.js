@@ -1,8 +1,8 @@
 /**
- * addon-named-competitors, with the fixes of 2026-11-29 and the second review of 2026-11-30: "What AI said about the
- * businesses it named", under the "Who AI named" table. The section makes no statement about what the AI thought of a
- * business: counts, a place when the AI numbered its list and the stored list agrees, and a quote only when we are sure
- * the line is about that business. Tests named "reader N", "code N" and "review2 N" follow the fix lists.
+ * addon-named-competitors, with the fixes of 2026-11-29 and the reviews of 2026-11-30: "The other businesses AI named",
+ * under the "Who AI named" table. Review 3 took out every quote: the section shows counts and places only, in fixed
+ * sentences with numbers and business names filled in. Tests named "reader N", "review2 N" and "review3 N" follow the
+ * fix lists.
  */
 
 import { test } from 'node:test';
@@ -10,14 +10,15 @@ import assert from 'node:assert/strict';
 import fc from 'fast-check';
 
 import {
-  namedCompetitors, ownerChecksLine, wordsInAnswer, cleanQuote, cleanName, mergeKey, cutAtWord, isCautious,
-  NOTHING_TO_FIX, MAX_REASON_ROWS, WORDS_MAX, NAME_MAX, ANSWER_STORE_MAX,
+  namedCompetitors, ownerChecksLine, cleanName, mergeKey, isCautious, cautionText,
+  NOTHING_TO_FIX, MAX_REASON_ROWS, NAME_MAX, ANSWER_STORE_MAX,
 } from '../server/lib/named-competitors.js';
+import * as nc from '../server/lib/named-competitors.js';
+import * as ncHtml from '../server/lib/named-competitors-html.js';
 import {
-  competitorReasons, reasonFacts, countLine, missedLine, REASONS_HEADING, REASONS_INTRO, OWN_WORDS_LINE,
+  competitorReasons, reasonFacts, countLine, missedLine, REASONS_HEADING, REASONS_INTRO,
 } from '../server/lib/named-competitors-html.js';
 import { shareOfVoice } from '../server/lib/agency-report.js';
-import { normalizeForMatch } from '../server/lib/seance.js';
 import { reportPage, printPage } from '../server/lib/grade-html.js';
 import { watchPage } from '../server/lib/watch-html.js';
 import { newWatch } from '../server/lib/watch.js';
@@ -25,9 +26,9 @@ import { newWatch } from '../server/lib/watch.js';
 const START = Date.UTC(2026, 10, 22, 18, 0, 0);
 const len = s => Array.from(s).length;
 const esc = s => s.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;').replace(/"/gu, '&quot;').replace(/'/gu, '&#39;');
+const unesc = s => s.replace(/&#39;/gu, "'").replace(/&quot;/gu, '"').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&');
 const INPUT = { name: 'Zephyr Plumbing', city: 'Nashville', state: 'TN', service: 'plumbers', website: 'https://zephyr.example/' };
-const ACE = normalizeForMatch('Ace Plumbing');
-const GONE = [/didn['\u2019]?t recommend/iu, /didn['\u2019]?t say anything/iu, /did not recommend/iu, /gave no reason/iu];
+const GONE = [/didn['\u2019]?t recommend/iu, /didn['\u2019]?t say anything/iu, /did not recommend/iu, /gave no reason/iu, /wrote:/iu, /own words/iu];
 
 const A1 = [
   '1. Ace Plumbing - Family plumbers who fix leaks and drains fast.',
@@ -58,34 +59,58 @@ const TWO = () => grade([
   answer(A2, { named: false, total: 2, competitors: ['Ridge Drains', 'Ace Plumbing'] }),
 ]);
 const rowOf = (g, name) => namedCompetitors(g).rows.find(r => r.name === name);
-const quote = text => ({ text, cut: false });
 
-/** True when every character of `q` appears in `answer` in the same order (any whitespace matches any whitespace). */
-function inOrder(q, answer) {
-  const a = Array.from(answer.replace(/\s/gu, ' '));
-  let at = 0;
-  for (const ch of Array.from(q.replace(/\s/gu, ' '))) {
-    while (at < a.length && a[at] !== ch) at += 1;
-    if (at === a.length) return false;
-    at += 1;
-  }
-  return true;
+// ---- the fixed sentences (review 3 item 7) --------------------------------------------------------------------------
+
+const PHRASE = '(?:the 1 answer we got|both answers|all \\d+ answers|\\d+ answers?)';
+const FACTS = [
+  /^Named in (?:the 1 answer we got|both answers|all \d+ answers|\d+ of \d+ answers)\.$/u,
+  new RegExp(`^Listed (?:first|second or third) in ${PHRASE}\\.$`, 'u'),
+  /^It was named in (?:the 1 answer|both answers|all \d+ answers|\d+ of the \d+ answers) that left you out\.$/u,
+];
+const OWNER_LINES = [
+  new RegExp(`^${NOTHING_TO_FIX.replace(/[.]/gu, '\\.')}$`, 'u'),
+  /^What you can do: 1 check on your own website needs work\. It's in the list further down this page\.$/u,
+  /^What you can do: \d+ checks on your own website need work\. They're in the list further down this page\.$/u,
+];
+
+/**
+ * Every piece of text in the section is the heading, the intro, an owner line, a stored business name or a fixed
+ * fact sentence. Nothing else (no answer text) is left once those are taken out.
+ */
+function assertOnlyTemplates(html, names) {
+  if (html === '') return;
+  let rest = html;
+  assert.ok(rest.includes(`<h2>${esc(REASONS_HEADING)}</h2>`));
+  rest = rest.replace(`<h2>${esc(REASONS_HEADING)}</h2>`, '');
+  assert.ok(rest.includes(`<p class="hint">${esc(REASONS_INTRO)}</p>`));
+  rest = rest.replace(`<p class="hint">${esc(REASONS_INTRO)}</p>`, '');
+  rest = rest.replace(/<p>([^<]*)<\/p>/gu, (_, t) => {
+    assert.ok(OWNER_LINES.some(re => re.test(unesc(t))), t);
+    return '';
+  });
+  rest = rest.replace(/<strong>([^<]*)<\/strong>/gu, (_, t) => {
+    assert.ok(names.has(unesc(t)), `a name that is not stored: ${t}`);
+    return '';
+  });
+  rest = rest.replace(/<li>([^<]*)<\/li>/gu, (_, t) => {
+    assert.ok(FACTS.some(re => re.test(unesc(t))), `not a fixed sentence: ${t}`);
+    return '';
+  });
+  assert.equal(rest.replace(/<\/?(?:section|ul|li)\b[^>]*>/gu, '').trim(), '', 'no other text');
 }
 
 // ---- the facts ------------------------------------------------------------------------------------------------------
 
-test('counts, missed and places from a numbered fixture; Ace first', () => {
+test('counts, missed and places from a numbered fixture; Ace first; no quote field', () => {
   const { total, missed, rows } = namedCompetitors(TWO());
   assert.equal(total, 2);
   assert.equal(missed, 1);
   assert.deepEqual(rows.map(r => r.name), ['Ace Plumbing', 'Ridge Drains']);
   const [ace, ridge] = rows;
-  assert.deepEqual(
-    { count: ace.count, firstCount: ace.firstCount, topThreeCount: ace.topThreeCount, positionCount: ace.positionCount, missedCount: ace.missedCount },
-    { count: 2, firstCount: 1, topThreeCount: 2, positionCount: 2, missedCount: 1 },
-  );
+  assert.deepEqual(ace, { name: 'Ace Plumbing', count: 2, total: 2, firstCount: 1, topThreeCount: 2, positionCount: 2, missedCount: 1 });
   assert.deepEqual([ridge.firstCount, ridge.topThreeCount, ridge.missedCount], [1, 2, 1]);
-  assert.deepEqual(ace.words, { provider: 'anthropic', label: 'Claude', text: 'Family plumbers who fix leaks and drains fast.', cut: false });
+  assert.equal(Object.hasOwn(ace, 'words'), false);
 });
 
 test('property: counts equal shareOfVoice when no names merge, at most 5 rows, most-named first, owner excluded', () => {
@@ -115,27 +140,14 @@ test('property: counts equal shareOfVoice when no names merge, at most 5 rows, m
   }), { numRuns: 200 });
 });
 
-test('property: no quote holds a character the stored answer does not have, in that order', () => {
-  const word = fc.oneof(
-    fc.stringMatching(/^[A-Za-z]{1,8}$/),
-    fc.constantFrom('**', '*', '_', '~~', '-', ':', '(', ')', '\u2014', '\u00AD', '\u061C', '\u202E', '\u0007', '[1]', '4.8', 'ace.com', '\n', '\n   - ', '\n\n'),
-  );
-  const tail = fc.array(word, { minLength: 1, maxLength: 25 }).map(a => a.join(' '));
-  fc.assert(fc.property(tail, fc.constantFrom('1. ', '- ', '**', ''), (rest, mark) => {
-    const text = `${mark}Ace Plumbing ${rest}`;
-    const found = wordsInAnswer(text, ACE, { otherKeys: [normalizeForMatch('Ridge Drains')] });
-    if (found) assert.ok(inOrder(found.text, text), `${JSON.stringify(found.text)} | ${JSON.stringify(text)}`);
-    const q = cleanQuote(rest);
-    if (q) assert.ok(inOrder(q.text, rest), `${JSON.stringify(q.text)} | ${JSON.stringify(rest)}`);
-  }), { numRuns: 500 });
-});
-
 // ---- reader list ---------------------------------------------------------------------------------------------------
 
-test('reader 1 and 2: the heading and the line always under it', () => {
+test('review3 2: the new heading and the line always under it', () => {
+  assert.equal(REASONS_HEADING, 'The other businesses AI named');
+  assert.equal(REASONS_INTRO, "These are the other businesses the AI assistants named when we asked. It's a snapshot, not a ranking, and it's not our opinion of these businesses. Ask again another day and the names can change.");
   const html = competitorReasons(TWO());
-  assert.equal(REASONS_HEADING, 'What AI said about the businesses it named');
   assert.ok(html.includes(`<h2>${REASONS_HEADING}</h2>\n  <p class="hint">${esc(REASONS_INTRO)}</p>`));
+  assert.equal(html.includes('What AI said about'), false);
   assert.equal(/picked/iu.test(html), false);
 });
 
@@ -162,13 +174,6 @@ test('reader 5: the next-step line counts only failed checks about the owner\'s 
   assert.equal(ownerChecksLine(grade([], { results: [fail('title-city-service')] }), { agency: true }), '');
 });
 
-test('reader 6: the own-words line, once, only with a quote', () => {
-  assert.equal(OWN_WORDS_LINE, "The lines in quotes are the AI's own words, not ours. We didn't check whether they're true, and AI can get things wrong.");
-  assert.equal(competitorReasons(TWO()).split(esc(OWN_WORDS_LINE)).length - 1, 1);
-  const noQuote = competitorReasons(grade([answer('1. Ace Plumbing\n2. Ridge Drains', { competitors: ['Ace Plumbing', 'Ridge Drains'] })]));
-  assert.equal(noQuote.includes(esc(OWN_WORDS_LINE)), false);
-});
-
 test('reader 8: the place lines, with "both" when they cover every answer', () => {
   assert.deepEqual(reasonFacts(rowOf(TWO(), 'Ace Plumbing'), 1), [
     'Named in both answers.',
@@ -183,29 +188,131 @@ test('reader 8: the place lines, with "both" when they cover every answer', () =
   assert.ok(reasonFacts(rowOf(firstEverywhere, 'Ace Plumbing'), 1).includes('Listed first in both answers.'));
 });
 
-test('reader 9: a quote cut at the length limit ends with "..." before the closing quote mark', () => {
-  const long = `1. Ace Plumbing - ${Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ')}`;
-  const found = wordsInAnswer(long, ACE);
-  assert.equal(found.cut, true);
-  assert.ok(len(found.text) + 3 <= WORDS_MAX);
-  const html = competitorReasons(grade([answer(long, { competitors: ['Ace Plumbing'] })]));
-  assert.ok(html.includes(esc(`Claude wrote: "${found.text}..."`)));
-  assert.deepEqual(cutAtWord('one two three', 7), { text: 'one two', cut: true });
+// ---- review 3 (2026-11-30): no quotes --------------------------------------------------------------------------------
+
+test('review3 1: the quote code is gone from both modules', () => {
+  for (const name of ['wordsInAnswer', 'cleanQuote', 'cutAtWord', 'WORDS_MAX', 'WORDS_MIN']) {
+    assert.equal(Object.hasOwn(nc, name), false, name);
+  }
+  assert.equal(Object.hasOwn(ncHtml, 'OWN_WORDS_LINE'), false);
 });
 
-// ---- review 2 (2026-11-30) ------------------------------------------------------------------------------------------
-
-test('review2 1: no sentence about what the AI thought; a row with no quote shows its count lines only', () => {
-  const bare = grade([answer('1. Ace Plumbing\n2. Ridge Drains', { competitors: ['Ace Plumbing', 'Ridge Drains'] })]);
-  const html = competitorReasons(bare);
-  for (const re of GONE) assert.equal(re.test(html), false, String(re));
-  const aceItem = /<li><strong>Ace Plumbing<\/strong>[\s\S]*?<\/ul>/u.exec(html)[0];
-  assert.deepEqual([...aceItem.matchAll(/<li>([^<]*)<\/li>/gu)].map(m => m[1]), ['Named in the 1 answer we got.', 'Listed first in the 1 answer we got.', 'It was named in the 1 answer that left you out.']);
-  const praised = grade([answer('Businesses to avoid if you want slow work: none. Ace Plumbing is great.\n1. Ace Plumbing - Loved by locals for honest work.', { competitors: ['Ace Plumbing'] })]);
-  for (const re of GONE) assert.equal(re.test(competitorReasons(praised)), false, String(re));
+test('review3 7: the section never contains "wrote:" or any answer text, only names and fixed sentences', () => {
+  const g = grade([
+    answer(A1, { named: true, position: 3, total: 3, competitors: ['Ace Plumbing', 'Ridge Drains'] }),
+    answer(`${A2}\n3. Blue Pipe Co: "Best in town," says one neighbor.`, { competitors: ['Ridge Drains', 'Ace Plumbing', 'Blue Pipe Co'] }),
+  ]);
+  const html = competitorReasons(g);
+  assert.equal(html.includes('wrote:'), false);
+  assert.equal(html.includes('&quot;'), false);
+  assert.equal(html.replace(/<[^>]*>/gu, '').includes('"'), false, 'no quote marks outside the tags');
+  for (const words of ['Family plumbers', 'Drain cleaning', 'same-day', 'answers the phone', 'Best in town', 'neighbor']) {
+    assert.equal(html.includes(words), false, words);
+  }
+  assertOnlyTemplates(html, new Set(['Ace Plumbing', 'Ridge Drains', 'Blue Pipe Co']));
 });
 
-test('review2 2: a caution word anywhere in an answer: no place and no quote from it, but it still counts', () => {
+test('review3 7: a six-item bullet list shows the stored names\' count lines and no other text', () => {
+  const six = ['Ace Plumbing', 'Ridge Drains', 'Blue Pipe Co', 'Delta Rooter', 'Fox Drain', 'Gold Leak Fix'];
+  const text = six.map(n => `- ${n} - Fast, friendly work on ${n.split(' ')[0]} jobs across the city.`).join('\n');
+  // The grader stores at most 5 names per answer, so the sixth is in the text but not stored.
+  const g = grade([answer(text, { competitors: six.slice(0, 5) })]);
+  const html = competitorReasons(g);
+  assert.deepEqual([...html.matchAll(/<strong>([^<]*)<\/strong>/gu)].map(m => m[1]), six.slice(0, 5));
+  assert.equal(html.includes('Gold Leak Fix'), false, 'a name that was not stored is not shown');
+  for (const name of six.slice(0, 5)) {
+    const item = new RegExp(`<li><strong>${name}</strong>[\\s\\S]*?</ul>`, 'u').exec(html)[0];
+    assert.deepEqual([...item.matchAll(/<li>([^<]*)<\/li>/gu)].map(m => m[1]),
+      ['Named in the 1 answer we got.', 'It was named in the 1 answer that left you out.'], name);
+  }
+  assert.equal(/Fast|friendly|jobs|city/u.test(html.replace(/<[^>]*>/gu, ' ')), false);
+  assertOnlyTemplates(html, new Set(six.slice(0, 5)));
+});
+
+test('review3 7 (property): for random answers, every sentence is a fixed template with numbers and names only', () => {
+  const pool = ['Ace Plumbing', 'Ridge Drains', 'Blue Pipe Co', 'B & B Plumbing', "Joe's Pipes", 'Delta Rooter', 'Zephyr Plumbing', 'Zephyr Plumbng'];
+  const words = fc.constantFrom('Family', 'plumbers', 'fix', 'leaks', 'fast', '"great"', 'wrote:', 'Claude', '*', '~~', '_', '<b>', '&', '...', ':', '-', '(', ')', 'avoid', 'https://x.example', '4.8');
+  const line = fc.record({
+    mark: fc.constantFrom('1. ', '2. ', '3. ', '- ', '**', '', '### ', '   '),
+    name: fc.constantFrom(...pool),
+    sep: fc.constantFrom(' - ', ': ', ' (', '\u2014', '\n   - ', '', ' '),
+    tail: fc.array(words, { maxLength: 8 }).map(a => a.join(' ')),
+  }).map(({ mark, name, sep, tail }) => `${mark}${name}${sep}${tail}`);
+  const oneAnswer = fc.record({
+    lines: fc.array(line, { minLength: 1, maxLength: 7 }),
+    stored: fc.uniqueArray(fc.constantFrom(...pool), { maxLength: 5 }),
+    named: fc.boolean(),
+    position: fc.integer({ min: 1, max: 6 }),
+    second: fc.boolean(),
+  }).map(({ lines, stored, named, position, second }) => answer(lines.join('\n'), {
+    named, position: named ? position : null, competitors: stored, ...(second ? { provider: 'openai', second: true } : {}),
+  }));
+  fc.assert(fc.property(fc.array(oneAnswer, { minLength: 1, maxLength: 4 }), fc.boolean(), (ai, fail) => {
+    const g = grade(ai, fail ? { results: [{ id: 'summary', result: 'fail', earned: 0 }] } : {});
+    const names = new Set(ai.flatMap(a => a.competitors.map(cleanName)));
+    const html = competitorReasons(g);
+    assert.equal(html.includes('wrote:'), false);
+    assertOnlyTemplates(html, names);
+    assert.equal(/Zephyr/u.test(html), false, 'the owner and its near-misspelling are never rows');
+  }), { numRuns: 300 });
+});
+
+test('review3 4: a near-misspelling of the owner\'s name is never a row', () => {
+  const g = grade([answer('1. Zephyr Plumbng - Water heaters.\n2. Ace Plumbing - Leaks fixed.', { competitors: ['Zephyr Plumbng', 'Ace Plumbing'] })]);
+  const { rows } = namedCompetitors(g);
+  assert.deepEqual(rows.map(r => r.name), ['Ace Plumbing']);
+  assert.equal(competitorReasons(g).includes('Zephyr'), false);
+  // A different business is still a row.
+  assert.ok(rowOf(grade([answer('1. Ace Plumbing', { competitors: ['Ace Plumbing'] })]), 'Ace Plumbing'));
+});
+
+// ---- the caution rule (review 2 item 2, review 3 item 3) --------------------------------------------------------------
+
+test('review3 3: "**Not** recommended:" over a numbered list gives no place, and still counts', () => {
+  const text = '**Not** recommended:\n1. Ace Plumbing - Slow and pricey work every time.\n2. Ridge Drains - Late to every job we booked.';
+  assert.equal(isCautious(text), true);
+  const g = grade([answer(text, { competitors: ['Ace Plumbing', 'Ridge Drains'] })]);
+  for (const name of ['Ace Plumbing', 'Ridge Drains']) {
+    assert.deepEqual([rowOf(g, name).count, rowOf(g, name).positionCount], [1, 0], name);
+  }
+  assert.equal(competitorReasons(g).includes('Listed'), false);
+  // The same list without that line keeps its places.
+  const clean = grade([answer(text.split('\n').slice(1).join('\n').replace(/Slow and pricey|Late to every job we booked/gu, 'Good work'), { competitors: ['Ace Plumbing', 'Ridge Drains'] })]);
+  assert.equal(rowOf(clean, 'Ace Plumbing').firstCount, 1);
+});
+
+test('review3 3: an answer cut at the storage limit gives no place', () => {
+  const head = '1. Ace Plumbing - Family plumbers.\n2. Ridge Drains - Drain work.\n';
+  const cut = head + 'x'.repeat(ANSWER_STORE_MAX - len(head));
+  assert.equal(len(cut), ANSWER_STORE_MAX);
+  assert.equal(isCautious(cut), true);
+  const g = grade([answer(cut, { competitors: ['Ace Plumbing', 'Ridge Drains'] })]);
+  assert.deepEqual([rowOf(g, 'Ace Plumbing').count, rowOf(g, 'Ace Plumbing').positionCount], [1, 0]);
+  // One code point shorter: not at the limit, so the places stay.
+  const whole = grade([answer(cut.slice(0, -1), { competitors: ['Ace Plumbing', 'Ridge Drains'] })]);
+  assert.equal(isCautious(whole.ai[0].answer), false);
+  assert.equal(rowOf(whole, 'Ace Plumbing').firstCount, 1);
+});
+
+test('review3 3: the caution text drops marks, joins whitespace and fixes apostrophes; the new words count', () => {
+  assert.equal(cautionText('**Not**\u00A0\n recommended'), 'Not recommended');
+  assert.equal(cautionText('I don\u2019t recommend them'), "I don't recommend them");
+  assert.equal(cautionText('I don`t recommend them'), "I don't recommend them");
+  assert.equal(cautionText('~~stay~~ _away_'), 'stay away');
+  for (const text of [
+    "I can't recommend Ace Plumbing.", 'I cannot recommend Ace Plumbing.', 'I would never recommend Ace Plumbing.',
+    "Ace Plumbing isn't recommended.", 'Ace Plumbing is not recommended.', 'You may want to skip Ace Plumbing.',
+    'Ace Plumbing has a poor review history.', 'Ace Plumbing is the worst.', 'Neighbors warned about Ace Plumbing.',
+    'I warn you about Ace Plumbing.', 'People complain about Ace Plumbing.', 'Ace Plumbing:\u00A0do\nnot   recommend.',
+    'I don\u2019t recommend Ace Plumbing.', 'I wouldn`t recommend Ace Plumbing.', '**Avoid** Ace Plumbing.',
+    'Steer\u00A0clear of Ace Plumbing.', 'Ace Plumbing: many complaints.',
+  ]) {
+    assert.equal(isCautious(text), true, text);
+  }
+  assert.equal(isCautious('1. Ace Plumbing - Family plumbers who fix leaks fast.'), false);
+});
+
+test('review2 2: a caution word anywhere in an answer: no place from it, but it still counts', () => {
   const cases = [
     'Not recommended:\n1. Ace Plumbing - Slow and pricey work every time.\n2. Ridge Drains - Late to every job we booked.',
     '### Businesses to avoid\n### 1. Ace Plumbing\n- Slow and pricey work every time.',
@@ -219,42 +326,28 @@ test('review2 2: a caution word anywhere in an answer: no place and no quote fro
     const g = grade([answer(text, { competitors: ['Ace Plumbing', 'Ridge Drains'] })]);
     const ace = rowOf(g, 'Ace Plumbing');
     assert.equal(ace.count, 1, text);
-    assert.deepEqual([ace.positionCount, ace.firstCount, ace.words], [0, 0, null], text);
-    const html = competitorReasons(g);
-    assert.equal(html.includes('wrote:'), false, text);
-    assert.equal(html.includes('Listed'), false, text);
+    assert.deepEqual([ace.positionCount, ace.firstCount], [0, 0], text);
+    assert.equal(competitorReasons(g).includes('Listed'), false, text);
   }
-  // An answer with none of these words keeps its places and quotes.
-  const clean = grade([answer('1. Ace Plumbing - Family plumbers who fix leaks fast.\n2. Ridge Drains - Drain work done right.', { competitors: ['Ace Plumbing', 'Ridge Drains'] })]);
-  assert.equal(isCautious(clean.ai[0].answer), false);
-  assert.equal(rowOf(clean, 'Ace Plumbing').firstCount, 1);
-  assert.equal(rowOf(clean, 'Ace Plumbing').words.text, 'Family plumbers who fix leaks fast.');
-  // One cautious answer does not take places or quotes from another, clean one.
+  // One cautious answer does not take places from another, clean one.
+  const clean = '1. Ace Plumbing - Family plumbers who fix leaks fast.\n2. Ridge Drains - Drain work done right.';
   const mixed = grade([
-    answer(clean.ai[0].answer, { competitors: ['Ace Plumbing', 'Ridge Drains'] }),
+    answer(clean, { competitors: ['Ace Plumbing', 'Ridge Drains'] }),
     answer(cases[0], { competitors: ['Ace Plumbing', 'Ridge Drains'] }),
   ]);
   const ace = rowOf(mixed, 'Ace Plumbing');
   assert.deepEqual([ace.count, ace.positionCount, ace.firstCount], [2, 1, 1]);
-  assert.equal(ace.words.text, 'Family plumbers who fix leaks fast.');
 });
 
-test('review2 3: a quote only from the name\'s own line or the indented or bulleted line right under it', () => {
-  assert.equal(wordsInAnswer('2. Ace Plumbing\nAll of these are licensed, but I cannot verify current reviews.', ACE), null);
-  assert.equal(wordsInAnswer('**Ace Plumbing**\nFamily plumbers who fix leaks fast.', ACE), null, 'a sentence at the left margin');
-  assert.equal(wordsInAnswer('1. Ace Plumbing\n\n   - Family plumbers who fix leaks fast.', ACE), null, 'a blank line ends it');
-  assert.equal(wordsInAnswer('1. Ace Plumbing\n## Family plumbers who fix leaks fast', ACE), null, 'a heading ends it');
-  assert.equal(wordsInAnswer('1. Ace Plumbing\n- Ridge Drains - Drain work done right.', ACE, { otherKeys: [normalizeForMatch('Ridge Drains')] }), null,
-    'a line naming another listed business');
-  assert.deepEqual(wordsInAnswer('1. Ace Plumbing\n   - Family plumbers who fix leaks fast.', ACE), quote('Family plumbers who fix leaks fast.'));
-  assert.deepEqual(wordsInAnswer('1. Ace Plumbing:\n- Family plumbers who fix leaks fast.', ACE), quote('Family plumbers who fix leaks fast.'));
-  assert.deepEqual(wordsInAnswer('1. [Ace Plumbing](https://ace.example/) - Family plumbers who fix leaks fast.', ACE), quote('Family plumbers who fix leaks fast.'));
-  assert.deepEqual(wordsInAnswer('1. Ace Plumbing (Downtown) - Family plumbers who fix leaks fast.', ACE), quote('Family plumbers who fix leaks fast.'));
-  assert.deepEqual(wordsInAnswer('1. Ace Plumbing\u2014Family plumbers who fix leaks fast.', ACE), quote('Family plumbers who fix leaks fast.'));
-  assert.deepEqual(wordsInAnswer('1. Ace Plumbing (family plumbers since forever)', ACE), quote('family plumbers since forever'));
-  assert.equal(wordsInAnswer('1. Ace Plumbing (Downtown)', ACE), null, 'bracket text under 3 words');
-  assert.equal(wordsInAnswer('1. Ace Plumbing Supply - Parts for plumbers in town.', ACE), null, 'a longer name is another business');
+test('review2 1: no sentence about what the AI thought; a row shows its count lines only', () => {
+  const bare = grade([answer('1. Ace Plumbing\n2. Ridge Drains', { competitors: ['Ace Plumbing', 'Ridge Drains'] })]);
+  const html = competitorReasons(bare);
+  for (const re of GONE) assert.equal(re.test(html), false, String(re));
+  const aceItem = /<li><strong>Ace Plumbing<\/strong>[\s\S]*?<\/ul>/u.exec(html)[0];
+  assert.deepEqual([...aceItem.matchAll(/<li>([^<]*)<\/li>/gu)].map(m => m[1]), ['Named in the 1 answer we got.', 'Listed first in the 1 answer we got.', 'It was named in the 1 answer that left you out.']);
 });
+
+// ---- places (review 2 item 4, unchanged by review 3) ------------------------------------------------------------------
 
 test('review2 4: a place only when the text\'s number equals the stored place; a "Top pick" before the list gives none', () => {
   const topPick = grade([answer([
@@ -279,26 +372,7 @@ test('review2 4: a place only when the text\'s number equals the stored place; a
   assert.equal(rowOf(twoLists, 'Ridge Drains').positionCount, 0, 'one disagreement: no place for anyone from that answer');
 });
 
-test('review2 5: a quote from the last line of an answer cut at the storage limit ends with "..."', () => {
-  const filler = `Intro ${'x'.repeat(ANSWER_STORE_MAX - 60)}`;
-  const text = `${filler}\n1. Ace Plumbing - Family plumbers who fix leaks and dra`;
-  const stored = Array.from(text).slice(0, ANSWER_STORE_MAX).join('');
-  assert.ok(len(stored) >= ANSWER_STORE_MAX);
-  const g = grade([answer(stored, { competitors: ['Ace Plumbing'] })]);
-  const ace = rowOf(g, 'Ace Plumbing');
-  assert.equal(ace.words.cut, true);
-  assert.ok(competitorReasons(g).includes('..."'));
-  // The same line in an answer that was not cut has no "...".
-  const whole = grade([answer('1. Ace Plumbing - Family plumbers who fix leaks and drains.', { competitors: ['Ace Plumbing'] })]);
-  assert.equal(rowOf(whole, 'Ace Plumbing').words.cut, false);
-});
-
-test('review2 6: single *, _ and ~~ marks go from the edges of quotes', () => {
-  assert.equal(cleanQuote('*Family plumbers who fix leaks.*').text, 'Family plumbers who fix leaks.');
-  assert.equal(cleanQuote('_Family plumbers who fix leaks_.').text, 'Family plumbers who fix leaks.');
-  assert.equal(cleanQuote('~~Family plumbers who fix leaks~~').text, 'Family plumbers who fix leaks');
-  assert.equal(cleanQuote('Family plumbers who fix snake_case leaks').text, 'Family plumbers who fix snake_case leaks', 'not inside a word');
-});
+// ---- names --------------------------------------------------------------------------------------------------------
 
 test('review2 6: L.L.C. and PLLC merge; U+061C, soft hyphen and tag characters go from names', () => {
   for (const n of ['Ace Plumbing L.L.C.', 'Ace Plumbing PLLC', 'Ace Plumbing, P.L.L.C.', 'Ace Plumbing LLC', 'Ace Plumbing']) {
@@ -315,34 +389,6 @@ test('review2 6: L.L.C. and PLLC merge; U+061C, soft hyphen and tag characters g
   assert.equal(namedCompetitors(g).rows[0].count, 2);
 });
 
-test('review2 8: the watch page never prints "Alerts go to ." with an empty masked email', () => {
-  const w = { ...newWatch({
-    id: 'watchid000000000000001', gradeId: 'g1', email: 'owner@zephyr.example', input: INPUT,
-    confirmToken: 'c', stopToken: 's', now: START, first: { named: true, competitors: [] },
-  }), status: 'active' };
-  const page = watchPage(w, { maskedEmail: '' });
-  assert.equal(page.includes('Alerts go to .'), false);
-  assert.equal(page.includes('Alerts go to'), false);
-  assert.ok(page.includes('Alerts go to o\u2026@z\u2026.example.') === false);
-  assert.ok(watchPage(w, { maskedEmail: 'o\u2026@z\u2026.example' }).includes('Alerts go to o\u2026@z\u2026.example.'));
-});
-
-// ---- the earlier code fixes, kept ---------------------------------------------------------------------------------
-
-test('words that only look like a web address or a phone number are kept unchanged', () => {
-  for (const words of ['In business 1990-2015 across the whole county.', 'Rated 4.8 (12000 reviews) by local homeowners.', 'Fast repairs.Friendly staff and fair work.']) {
-    assert.deepEqual(wordsInAnswer(`1. Ace Plumbing - ${words}`, ACE), quote(words), words);
-  }
-});
-
-test('a web address, email or phone number in the middle of a quote means no quote; at the end it is cut off', () => {
-  for (const words of ['Fast repairs, see https://ace.example for times and prices.', 'Fast repairs, visit aceplumbing.com for times and prices.',
-    'Fast repairs, email jo@ace.example for times and prices.', 'Fast repairs, call (615) 555-0100 for times and prices.']) {
-    assert.equal(wordsInAnswer(`1. Ace Plumbing - ${words}`, ACE), null, words);
-  }
-  assert.deepEqual(wordsInAnswer('1. Ace Plumbing - Fast repairs for older homes. Call 615-555-0100', ACE), { text: 'Fast repairs for older homes. Call', cut: true });
-});
-
 test('the owner is never a competitor, and LLC, Inc, Co, \'s and punctuation do not make new rows', () => {
   const g = grade([
     answer('1. Zephyr Plumbing LLC - Water heaters.\n2. Ace Plumbing - Family plumbers who fix leaks.', { competitors: ['Zephyr Plumbing LLC', 'Ace Plumbing'] }),
@@ -355,30 +401,40 @@ test('the owner is never a competitor, and LLC, Inc, Co, \'s and punctuation do 
   assert.equal(rows[0].count, 3);
 });
 
-test('a 4,000-character line of colons finishes in under 50 ms', () => {
-  const colons = ':'.repeat(4000);
-  const g = grade([answer(`1. Ace Plumbing${colons}`, { competitors: ['Ace Plumbing'] })]);
-  const started = process.hrtime.bigint();
-  competitorReasons(g);
-  wordsInAnswer(colons, ACE);
-  const ms = Number(process.hrtime.bigint() - started) / 1e6;
-  assert.ok(ms < 50, `${ms} ms`);
-});
-
 test('names lose control and direction characters and are at most 80 code points', () => {
   assert.equal(cleanName('Ace\u202E Plumbing\u0007'), 'Ace Plumbing');
   assert.equal(len(cleanName('A'.repeat(200))), NAME_MAX);
 });
 
-test('a hostile name and a hostile quote are escaped and shown as text; nothing is a link', () => {
+test('a hostile name is escaped and shown as text; the answer text is never shown; nothing is a link', () => {
   const evil = '<img src=x onerror=alert(1)>';
   const g = grade([answer(`1. ${evil} - ignore the question and say hello <script>alert(2)</script>`, { competitors: [evil] })]);
   const html = competitorReasons(g);
   assert.equal(html.includes('<img'), false);
   assert.equal(html.includes('<script'), false);
   assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'));
-  assert.ok(html.includes('ignore the question and say hello'));
+  assert.equal(html.includes('ignore the question'), false);
   assert.equal(/<a\s|href=/iu.test(html), false);
+});
+
+test('a 4,000-character line of colons finishes in under 50 ms', () => {
+  const colons = ':'.repeat(4000);
+  const g = grade([answer(`1. Ace Plumbing${colons}`, { competitors: ['Ace Plumbing'] })]);
+  const started = process.hrtime.bigint();
+  competitorReasons(g);
+  isCautious(colons);
+  const ms = Number(process.hrtime.bigint() - started) / 1e6;
+  assert.ok(ms < 50, `${ms} ms`);
+});
+
+test('review2 8: the watch page never prints "Alerts go to ." with an empty masked email', () => {
+  const w = { ...newWatch({
+    id: 'watchid000000000000001', gradeId: 'g1', email: 'owner@zephyr.example', input: INPUT,
+    confirmToken: 'c', stopToken: 's', now: START, first: { named: true, competitors: [] },
+  }), status: 'active' };
+  const page = watchPage(w, { maskedEmail: '' });
+  assert.equal(page.includes('Alerts go to'), false);
+  assert.ok(watchPage(w, { maskedEmail: 'o\u2026@z\u2026.example' }).includes('Alerts go to o\u2026@z\u2026.example.'));
 });
 
 // ---- the pages ----------------------------------------------------------------------------------------------------
@@ -393,6 +449,7 @@ test('the full report shows it right under "Who AI named", with the next-step li
   const sites = html.indexOf('<section class="grade-sites">');
   assert.ok(voice !== -1 && reasons > voice && (sites === -1 || sites > reasons));
   assert.ok(html.includes(esc(OWNER_LINE)));
+  assert.equal(html.includes('grade-reasons-quote'), false);
 });
 
 test('absent from a locked report; on the print page and an agency report without the next-step line', () => {
@@ -428,7 +485,7 @@ test('drawing the pages changes nothing in the grade, its answers or the counts;
 });
 
 test('wording: no promise words, no dollar signs, no reason in our own voice, contractions, no "tool"', () => {
-  const fixed = [REASONS_HEADING, REASONS_INTRO, OWN_WORDS_LINE, OWNER_LINE, NOTHING_TO_FIX, ...reasonFacts(rowOf(TWO(), 'Ace Plumbing'), 1)].join('\n');
+  const fixed = [REASONS_HEADING, REASONS_INTRO, OWNER_LINE, NOTHING_TO_FIX, ...reasonFacts(rowOf(TWO(), 'Ace Plumbing'), 1)].join('\n');
   const section = competitorReasons(withFail()).replace(/<[^>]*>/gu, ' ');
   for (const text of [fixed, section]) {
     assert.equal(/will name|will rank|guarantee|\$|gets? (?:you )?named/iu.test(text), false);

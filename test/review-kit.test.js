@@ -15,9 +15,9 @@ import {
   reviewLinkFor, reviewTemplates, smsLength, smsLengthWithoutName, fitsQr, REVIEW_LINK_PLACEHOLDER, CUSTOMER_PLACEHOLDER,
   INTRO_LINE, POLICY_LINE, NO_LINK_LINE, foundLinkLine, otherSiteLine, SAVE_HELP, SAVED_LINE, LINK_ERROR, PASTE_FOR_CARD,
   placeholderLine, COPY_LINE, TIP_WHAT_WENT_WRONG, TIP_NAME_THE_JOB, TIP_ANSWER_CALMLY, CARD_TIPS, CARD_TIPS_HEADING,
-  CARD_HOW, CARD_HELP, TOO_LONG_LINE, NO_CARD_YET,
+  CARD_HOW, CARD_HELP, TOO_LONG_LINE, NO_CARD_YET, CARD_PRINT_HELP, REMOVED_LINE,
 } from '../server/lib/review-kit.js';
-import { reviewLinkHref, isReviewShaped } from '../server/lib/review-link.js';
+import { reviewLinkHref, isReviewShaped, siteReviewLinkHref } from '../server/lib/review-link.js';
 import {
   reportPage, reviewCardPage, REVIEW_KIT_HEADING, REVIEW_CARD_LINK_TEXT, REVIEW_CARD_ASK, REVIEW_HELP,
   REVIEW_CARD_LINE_TAIL, REVIEW_CARD_LINK_ONLY_TAIL,
@@ -358,4 +358,97 @@ test('wording: no promise words, no dollar signs, no "tool", American spelling, 
   assert.equal(/\btools?\b/iu.test(fixed), false);
   assert.equal(/colour|neighbour|licence|centre|organis|favourite/iu.test(fixed), false);
   assert.equal(/\b(?:did|could|do|does|will) not\b/iu.test(fixed), false);
+});
+
+// ---- review 2 (2026-11-30) -------------------------------------------------------------------------------------
+
+test('review2 3: a "Get directions" link is never the review link, whatever else it holds', () => {
+  for (const link of [
+    'https://www.google.com/maps/dir//Acme?ref=writereview', 'https://www.google.com/maps/dir//Acme#lrd=1',
+    'https://www.google.com/maps/dir//Acme?old=1&lrd=x', 'https://www.google.com/maps/dir//Acme?saddr=x&xlrd=1',
+  ]) {
+    assert.equal(isReviewShaped(link), false, link);
+    assert.equal(reviewLinkHref(link), '', `pasted: ${link}`);
+    assert.equal(reviewLinkFor(storedGrade({ found: { reviewsLink: link } })).source, 'none', link);
+  }
+  // writereview only in the path; lrd only as a real parameter name.
+  assert.equal(isReviewShaped('https://www.google.com/maps/@36.1,-86.7,15z?ref=writereview'), false);
+  assert.equal(isReviewShaped('https://www.google.com/search?q=acme&xlrd=1'), false);
+  assert.equal(isReviewShaped('https://www.google.com/search?q=acme#xlrd=1'), false);
+  assert.equal(isReviewShaped('https://www.google.com/search?q=acme&lrd=0x1'), true);
+  assert.equal(isReviewShaped('https://www.google.com/search?q=acme#lrd=0x8864:0x1234,1,,,'), true);
+  assert.equal(isReviewShaped('https://search.google.com/local/writereview?placeid=ChIJ123'), true);
+});
+
+test('review2 4: the raw text is checked before trimming, and must start with exactly https:// and a host', () => {
+  for (const bad of [
+    `\uFEFF${GOOGLE}`, `\u00A0${GOOGLE}`, `${GOOGLE}\u2028`, `${GOOGLE}\u00A0`,
+    'https:@g.page/r/abc/review', 'https:/@g.page/r/abc/review', 'https:///@g.page/r/abc/review', 'https:g.page/r/abc/review',
+    'https:/g.page/r/abc/review', 'https:///g.page/r/abc/review',
+    'https://www.google.com/maps/url;x?q=https://evil.example', 'https://www.google.com/url.?q=https://evil.example',
+    'https://www.google.com/maps%2Furl?q=https://evil.example', 'https://www.google.com/maps/url.?q=x', 'https://www.google.com/urlx?q=x',
+    'https://search.google.com/localreviews?placeid=1', 'https://search.google.com/local', 'https://search.google.com/writereview',
+  ]) {
+    assert.equal(reviewLinkHref(bad), '', JSON.stringify(bad));
+  }
+  assert.equal(reviewLinkHref(`  ${GOOGLE}\t\n`), GOOGLE, 'ASCII spaces around it are trimmed');
+  assert.equal(reviewLinkHref('https://search.google.com/local/writereview?placeid=ChIJ123'), 'https://search.google.com/local/writereview?placeid=ChIJ123');
+});
+
+test('review2 5: the thank-you reply\'s line never mentions ADD YOUR REVIEW LINK', () => {
+  const html = reportPage(storedGrade(), { leadGate: false });
+  const kit = kitOf(html);
+  const thanks = /<h3>Thank-you reply<\/h3>\s*<p class="hint">([\s\S]*?)<\/p>/u.exec(kit)[1];
+  assert.equal(thanks.includes(REVIEW_LINK_PLACEHOLDER), false);
+  assert.ok(thanks.includes(esc(placeholderLine(true))));
+  assert.equal(preOf(html, 'review-thanks').includes(REVIEW_LINK_PLACEHOLDER), false);
+  // The other three still say it when there is no link.
+  const sms = /<h3>Text message<\/h3>\s*<p class="hint">([\s\S]*?)<\/p>/u.exec(kit)[1];
+  assert.ok(sms.includes(esc(placeholderLine(false))));
+});
+
+test('review2 6: a site link with a non-ASCII letter is used, percent-encoded; a pasted one is still refused', () => {
+  const cafe = 'https://www.google.com/maps/place/Caf\u00E9+Acme/@36.1,-86.7,15z';
+  const encoded = 'https://www.google.com/maps/place/Caf%C3%A9+Acme/@36.1,-86.7,15z';
+  assert.equal(siteReviewLinkHref(cafe), encoded);
+  assert.deepEqual(reviewLinkFor(storedGrade({ found: { reviewsLink: cafe } })), { link: encoded, host: 'google', source: 'site', google: true, card: true });
+  assert.equal(reviewLinkHref(cafe), '', 'pasted links keep the ASCII-only rule');
+  assert.equal(siteReviewLinkHref('https://www.google.com/maps/place/Acme\u202E/x'), '', 'no direction marks');
+  assert.equal(siteReviewLinkHref('https://www.google.com/maps/dir//Caf\u00E9'), '');
+  const kit = kitOf(reportPage(storedGrade({ found: { reviewsLink: cafe } }), { leadGate: false }));
+  assert.ok(kit.includes(esc(foundLinkLine(encoded))));
+});
+
+test('review2 7 and 11: the too-long card still shows the print steps; the card page says "use Ctrl+P"', () => {
+  assert.equal(CARD_PRINT_HELP, 'To print: on a computer use Ctrl+P (Windows) or Command+P (Mac); on a phone tap Share, then Print. Hand the card over with the invoice or leave it with the customer when the job is done.');
+  assert.equal(CARD_HELP, "Test it first: open your phone's camera, point it at the square, and tap the link that pops up. It should open your Google review page. Then print: on a computer use Ctrl+P (Windows) or Command+P (Mac); on a phone tap Share, then Print. Hand the card over with the invoice or leave it with the customer when the job is done.");
+  const long = reviewCardPage(storedGrade({ reviewLink: LONG }));
+  assert.ok(long.includes(esc(TOO_LONG_LINE)));
+  assert.ok(long.includes(esc(CARD_PRINT_HELP)));
+  assert.equal(long.includes('Test it first'), false, 'no "test the square" sentence without a square');
+  const short = reviewCardPage(storedGrade({ reviewLink: GOOGLE }));
+  assert.ok(short.includes(esc(CARD_HELP)));
+  for (const page of [long, short]) assert.equal(/\bpress\b/iu.test(page.replace(/<[^>]*>/gu, ' ')), false);
+});
+
+test('review2 8: direction-changing and zero-width characters go from the name on the card, as in the messages', () => {
+  const name = 'Acme\u202E Roof\u200Bing\u2066';
+  const card = reviewCardPage(storedGrade({ reviewLink: GOOGLE, input: { name } }));
+  assert.equal(/[\u200B-\u200F\u202A-\u202E\u2060-\u2069]/u.test(card), false);
+  const shown = /<p class="review-card-name">([^<]*)<\/p>/u.exec(card)[1];
+  assert.equal(shown, reviewTemplates({ name, link: GOOGLE }).thanks.split(' - ').at(-1));
+  assert.ok(card.includes(`<h1>Review card for ${shown}</h1>`));
+});
+
+test('review2 2: the section shows "Saved." only with the owner\'s link stored, and "Removed." only with none', () => {
+  assert.equal(kitOf(reportPage(storedGrade(), { leadGate: false, reviewLinkSaved: true })).includes(esc(SAVED_LINE)), false);
+  assert.ok(kitOf(reportPage(storedGrade(), { leadGate: false, reviewLinkRemoved: true })).includes(esc(REMOVED_LINE)));
+  assert.equal(kitOf(reportPage(storedGrade({ reviewLink: GOOGLE }), { leadGate: false, reviewLinkRemoved: true })).includes(esc(REMOVED_LINE)), false);
+  assert.ok(kitOf(reportPage(storedGrade({ reviewLink: GOOGLE }), { leadGate: false, reviewLinkSaved: true })).includes(esc(SAVED_LINE)));
+});
+
+test('review2 wording: the new lines follow the house rules', () => {
+  const text = [REMOVED_LINE, CARD_PRINT_HELP, CARD_HELP].join('\n');
+  assert.equal(PROMISE.test(text), false);
+  assert.equal(/\btools?\b|\bpress\b/iu.test(text), false);
 });

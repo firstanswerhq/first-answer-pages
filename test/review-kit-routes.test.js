@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 import { createApp } from '../server/app.js';
 import { setCookieHeader } from '../server/lib/grade-stamp.js';
-import { LINK_ERROR, NO_CARD_YET, SAVED_LINE } from '../server/lib/review-kit.js';
+import { LINK_ERROR, NO_CARD_YET, SAVED_LINE, REMOVED_LINE } from '../server/lib/review-kit.js';
 import { REVIEW_KIT_HEADING, REVIEW_CARD_LINK_TEXT, REVIEW_CARD_ASK } from '../server/lib/grade-html.js';
 
 const REPO_DATA = fileURLToPath(new URL('../data/', import.meta.url));
@@ -135,13 +135,74 @@ test('code 7: with the lead gate off a POST with no cookie stores the link (the 
   assert.equal((await env.ctx.grader.get(ID)).reviewLink, GOOGLE);
 });
 
-test('code 5: the unlock rate limit counts refused links too: 5 an hour per client', async () => {
+test('review2 9: saves and removals: 5 an hour per client; the sixth gets 429', async () => {
   const env = await startEnv();
-  for (let i = 0; i < 3; i += 1) assert.equal((await post(env, { reviewLink: 'https://acme.example/x' })).status, 422);
-  for (let i = 0; i < 2; i += 1) assert.equal((await post(env, { reviewLink: GOOGLE })).status, 303, `save ${i + 1}`);
+  for (let i = 0; i < 5; i += 1) {
+    assert.equal((await post(env, { reviewLink: i % 2 === 0 ? GOOGLE : '' })).status, 303, `save or removal ${i + 1}`);
+  }
   const sixth = await post(env, { reviewLink: GOOGLE });
   assert.equal(sixth.status, 429);
   assert.ok(sixth.headers.get('retry-after'));
+});
+
+test('review2 9: refused links have their own 10 an hour; an owner who mistypes twice can still save', async () => {
+  const env = await startEnv();
+  for (let i = 0; i < 2; i += 1) assert.equal((await post(env, { reviewLink: 'https://acme.example/x' })).status, 422, `typo ${i + 1}`);
+  for (let i = 0; i < 5; i += 1) assert.equal((await post(env, { reviewLink: GOOGLE })).status, 303, `save ${i + 1}`);
+  // Eight more refused links make 10; the eleventh refused link gets 429.
+  for (let i = 0; i < 8; i += 1) assert.equal((await post(env, { reviewLink: 'https://acme.example/x' })).status, 422, `refused ${i + 3}`);
+  const eleventh = await post(env, { reviewLink: 'https://acme.example/x' });
+  assert.equal(eleventh.status, 429);
+  assert.ok(eleventh.headers.get('retry-after'));
+  assert.equal((await env.ctx.grader.get(ID)).reviewLink, GOOGLE, 'the saved link stays');
+});
+
+test('review2 9: the route comment says what the code does', async () => {
+  const source = await fs.readFile(fileURLToPath(new URL('../server/routes/grade.js', import.meta.url)), 'utf8');
+  const at = source.indexOf("router.post('/grade/:id/review-link'");
+  const comment = source.slice(Math.max(0, at - 900), at);
+  assert.ok(comment.includes('10 an hour') && comment.includes('5 an hour'));
+  assert.equal(comment.includes('counted only for a form'), false, 'the old, wrong comment is gone');
+});
+
+test('review2 1: a missing field, an empty body, reviewLink[]= and reviewLink[a]= get 422 and keep the stored link', async () => {
+  const env = await startEnv({ grade: storedGrade({ reviewLink: GOOGLE }) });
+  const bodies = [
+    new URLSearchParams({ other: 'x' }),
+    new URLSearchParams(),
+    new URLSearchParams({ 'reviewLink[]': '' }),
+    new URLSearchParams({ 'reviewLink[]': 'https://g.page/r/other/review' }),
+    new URLSearchParams({ 'reviewLink[a]': '' }),
+    new URLSearchParams({ reviewLink: '\u00A0' }),
+  ];
+  for (const body of bodies) {
+    const res = await post(env, body);
+    assert.equal(res.status, 422, String(body));
+    assert.ok((await res.text()).includes(esc(LINK_ERROR)), String(body));
+    assert.equal((await env.ctx.grader.get(ID)).reviewLink, GOOGLE, String(body));
+  }
+  // A single field that is empty after trimming spaces removes it.
+  const removed = await post(env, { reviewLink: '   ' });
+  assert.equal(removed.status, 303);
+  assert.equal(Object.hasOwn(await env.ctx.grader.get(ID), 'reviewLink'), false);
+});
+
+test('review2 2: "Saved." after a save, "Removed." after a removal, and neither from the address alone', async () => {
+  const env = await startEnv();
+  const open = async query => (await (await fetch(`${env.base}/grade/${ID}${query}`, { headers: { cookie } })).text());
+  // No link stored: ?saved=1 shows nothing.
+  assert.equal((await open('?saved=1')).includes(esc(SAVED_LINE)), false);
+  const save = await post(env, { reviewLink: GOOGLE });
+  assert.equal(save.headers.get('location'), `/grade/${ID}?saved=1#review-kit`);
+  assert.ok((await open('?saved=1')).includes(esc(SAVED_LINE)));
+  // A link stored: ?removed=1 shows nothing.
+  assert.equal((await open('?removed=1')).includes(esc(REMOVED_LINE)), false);
+  const remove = await post(env, { reviewLink: '' });
+  assert.equal(remove.headers.get('location'), `/grade/${ID}?removed=1#review-kit`);
+  const after = await open('?removed=1');
+  assert.ok(after.includes(esc(REMOVED_LINE)));
+  assert.equal(after.includes(esc(SAVED_LINE)), false);
+  assert.equal(REMOVED_LINE, 'Removed. The messages below no longer have a link.');
 });
 
 test('code 7: a body over the 8 KB limit gets a 413 and stores nothing', async () => {

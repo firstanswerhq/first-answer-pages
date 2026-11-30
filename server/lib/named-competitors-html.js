@@ -1,8 +1,8 @@
 /**
  * named-competitors-html.js: the list under the "Who AI named" table (addon-named-competitors, wording pass
- * 2026-11-29). Every name and every quote is untrusted text: escaped, never a link, never followed. The only words of
- * ours are the counts and places; what the AI wrote is quoted unchanged and marked as its own words. We never say why
- * the AI named a business.
+ * 2026-11-29, review 3 of 2026-11-30). Every name is untrusted text: escaped, never a link, never followed. The section
+ * shows no quotes at all (review 3): only the counts and places, in fixed sentences of ours with numbers filled in.
+ * We never say why the AI named a business, or what it thought of one.
  */
 
 import { escapeHtml } from './html.js';
@@ -10,13 +10,9 @@ import { namedCompetitors, ownerChecksLine } from './named-competitors.js';
 
 const h = value => escapeHtml(value ?? '');
 
-export const REASONS_HEADING = 'What AI said about the businesses it named';
-/** Always shown, under the heading (reader 1). */
-export const REASONS_INTRO = "This is what the AI assistants said when we asked. It's a snapshot, not a ranking, and it's not our opinion of these businesses. Ask again another day and the names can change.";
-/** Once, under the list, when any quote is shown (reader 6). */
-export const OWN_WORDS_LINE = "The lines in quotes are the AI's own words, not ours. We didn't check whether they're true, and AI can get things wrong.";
-// Review 2 (2026-11-30) item 1: the section makes no statement about what the AI thought of a business, so the
-// "didn't say anything about it" and "didn't recommend it" lines are gone. A row with no quote shows its counts only.
+export const REASONS_HEADING = 'The other businesses AI named';
+/** Always shown, under the heading (reader 1, review 3 item 2). */
+export const REASONS_INTRO = "These are the other businesses the AI assistants named when we asked. It's a snapshot, not a ranking, and it's not our opinion of these businesses. Ask again another day and the names can change.";
 
 /** "both answers", "all 3 answers", "the 1 answer we got", or "2 answers". */
 function answersPhrase(n, total) {
@@ -62,14 +58,8 @@ export function reasonFacts(row, missed) {
 export function competitorReasons(grade, { agency = false } = {}) {
   const { missed, rows } = namedCompetitors(grade);
   if (rows.length === 0) return '';
-  const anyQuote = rows.some(r => r.words);
   const items = rows.map(r => {
     const facts = reasonFacts(r, missed).map(f => `<li>${h(f)}</li>`);
-    if (r.words) {
-      // A quote cut at the length limit, or from the cut end of a stored answer, ends with "..." before the closing
-      // quote mark.
-      facts.push(`<li class="grade-reasons-quote">${h(`${r.words.label} wrote: "${r.words.text}${r.words.cut ? '...' : ''}"`)}</li>`);
-    }
     return `<li><strong>${h(r.name)}</strong>
         <ul>
           ${facts.join('\n          ')}
@@ -82,6 +72,6 @@ export function competitorReasons(grade, { agency = false } = {}) {
   <p class="hint">${h(REASONS_INTRO)}</p>
   <ul class="grade-reasons-list">
       ${items}
-  </ul>${anyQuote ? `\n  <p class="hint">${h(OWN_WORDS_LINE)}</p>` : ''}${owner ? `\n  <p>${h(owner)}</p>` : ''}
+  </ul>${owner ? `\n  <p>${h(owner)}</p>` : ''}
 </section>`;
 }

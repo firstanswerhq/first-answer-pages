@@ -31,6 +31,9 @@ export const RULES = Object.freeze({
   // New checks per network (IPv4 /24 or IPv6 /64) per day; GRADE_NETWORK_PER_DAY can change the limit.
   'grade-network': Object.freeze({ limit: 20, windowMs: 24 * 60 * 60 * 1000 }),
   'grade-unlock': Object.freeze({ limit: 5, windowMs: 60 * 60 * 1000 }),
+  // Review kit: refused review links have their own allowance, so an owner who mistypes can still save (5 an hour,
+  // as 'grade-unlock').
+  'grade-review-link-refused': Object.freeze({ limit: 10, windowMs: 60 * 60 * 1000 }),
   'grade-recheck': Object.freeze({ limit: 10, windowMs: 60 * 60 * 1000 }),
   'grade-recheck-grade': Object.freeze({ limit: 1, windowMs: 2 * 60 * 1000 }),
   // Google's live answer: a paid search call each time, so a few per visitor and per report.

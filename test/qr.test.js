@@ -12,8 +12,12 @@ import fc from 'fast-check';
 import {
   CAPACITY_M, MAX_BYTES, FORMAT_MASK, BLOCKS_M, QR_LABEL, sizeOf, dataCodewords, chooseVersion, bitStream,
   makeBlocks, interleave, alignmentPositions, formatBits, versionBits, functionMatrix, dataPositions, totalCodewords,
-  penalty, encode, qrSvg, textBytes,
+  penalty, encode, qrSvg, textBytes, placeData, applyMask, finderLikeCount,
 } from '../server/lib/qr.js';
+import { readFileSync } from 'node:fs';
+
+/** The reference matrix made with an independent library (python qrcode 8.2), test/fixtures/qr-reference-gpage.json. */
+const REFERENCE = JSON.parse(readFileSync(new URL('./fixtures/qr-reference-gpage.json', import.meta.url), 'utf8'));
 
 // ---- a test-only GF(256) and checker ------------------------------------------------------------------------------
 
@@ -348,4 +352,69 @@ test('task 9: the SVG: quiet zone, crisp edges, a text alternative, and only svg
   const dark = modules.flat().filter(Boolean).length;
   assert.equal((svg.match(/M\d+ \d+h1v1h-1z/gu) ?? []).length, dark);
   assert.equal(qrSvg(link, { label: '<b>"x"</b>' }).includes('<b>'), false, 'the label is escaped');
+});
+
+// ---- fixes 2026-11-30 (qr-fixture items 1 and 2): a fixed vector from an independent library ------------------------
+
+/** Writes both copies of the 15-bit format word, in the same places the test decoder reads them from. */
+function writeFormat(m, word) {
+  const size = m.length;
+  const b = i => ((word >>> i) & 1) === 1;
+  for (let i = 0; i <= 5; i += 1) m[i][8] = b(i);
+  m[7][8] = b(6);
+  m[8][8] = b(7);
+  m[8][7] = b(8);
+  for (let i = 9; i < 15; i += 1) m[8][14 - i] = b(i);
+  for (let i = 0; i < 8; i += 1) m[8][size - 1 - i] = b(i);
+  for (let i = 8; i < 15; i += 1) m[size - 15 + i][8] = b(i);
+  m[size - 8][8] = true;
+}
+
+const asRows = modules => modules.map(row => row.map(v => (v ? '1' : '0')).join(''));
+
+test('qr-fixture 1: the reference file is what the fix list says', () => {
+  assert.equal(REFERENCE.text, 'https://g.page/r/abc/review');
+  assert.equal(REFERENCE.level, 'M');
+  assert.equal(REFERENCE.version, 3);
+  assert.equal(REFERENCE.mask, 2);
+  assert.equal(REFERENCE.rows.length, 29);
+  for (const row of REFERENCE.rows) assert.match(row, /^[01]{29}$/u);
+  // The independent matrix reads back with the test decoder as the same text, version and mask.
+  const out = decode(REFERENCE.rows.map(r => [...r].map(c => c === '1')));
+  assert.deepEqual(out, { version: 3, mask: 2, text: REFERENCE.text });
+});
+
+test('qr-fixture 1: mask 2 applied by hand gives exactly the reference rows', () => {
+  const bytes = textBytes(REFERENCE.text);
+  assert.equal(chooseVersion(bytes.length), 3);
+  const codewords = interleave(makeBlocks(bitStream(bytes, 3), 3));
+  const { modules, isFunction } = functionMatrix(3);
+  placeData(modules, isFunction, codewords);
+  applyMask(modules, isFunction, 2);
+  writeFormat(modules, formatBits(2));
+  assert.deepEqual(asRows(modules), REFERENCE.rows);
+});
+
+test('qr-fixture 1: encode gives version 3, and with mask 2 the reference rows exactly', () => {
+  const got = encode(REFERENCE.text);
+  assert.equal(got.version, 3);
+  assert.equal(got.size, 29);
+  if (got.mask === 2) assert.deepEqual(asRows(got.modules), REFERENCE.rows);
+  // Whatever mask is chosen, the code reads back as the same text.
+  assert.equal(decode(got.modules).text, REFERENCE.text);
+});
+
+test('qr-fixture 2: penalty rule 3 treats the 4-module quiet zone as light', () => {
+  const T = true;
+  const F = false;
+  // 1011101 at the left edge: the quiet zone gives the 4 light modules before it, and 4 light modules follow it.
+  assert.equal(finderLikeCount([T, F, T, T, T, F, T, F, F, F, F, T]), 2);
+  // At the right edge, 4 light modules before it and the quiet zone after it.
+  assert.equal(finderLikeCount([T, F, F, F, F, T, F, T, T, T, F, T]), 2);
+  // The pattern alone: both sides are quiet zone.
+  assert.equal(finderLikeCount([T, F, T, T, T, F, T]), 2);
+  // Not a pattern: only 3 light modules on each side inside the line, and dark beyond them.
+  assert.equal(finderLikeCount([T, F, F, F, T, F, T, T, T, F, T, F, F, F, T]), 0);
+  // A pattern fully inside the line counts as before.
+  assert.equal(finderLikeCount([T, T, F, F, F, F, T, F, T, T, T, F, T, T, T]), 1);
 });

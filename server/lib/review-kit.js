@@ -12,7 +12,7 @@
 
 import { reviewsLinkHost } from './listing-fields.js';
 import { foundOf } from './grader.js';
-import { reviewLinkHref, isReviewShaped } from './review-link.js';
+import { reviewLinkHref, siteReviewLinkHref, isReviewShaped } from './review-link.js';
 import { textBytes, MAX_BYTES } from './qr.js';
 
 /** Shown in the messages when no review link is known. */
@@ -34,6 +34,8 @@ export const otherSiteLine = host => `We found your ${SITE_LABELS[host] ?? 'revi
 /** Reader 14. */
 export const SAVE_HELP = "Tap Save the link and we'll put it in every message below. To remove it, clear the box and tap Save the link.";
 export const SAVED_LINE = 'Saved. Your link is now in the messages below.';
+/** After a removal (review 2 item 2). */
+export const REMOVED_LINE = 'Removed. The messages below no longer have a link.';
 /** Reader 11. */
 export const LINK_ERROR = "That doesn't look like a Google review link, so we didn't save it. Copy the review link Google gives you in your Business Profile and paste it here.";
 /** The report's line when no link can go on a card. */
@@ -54,7 +56,11 @@ export const CARD_TIPS_HEADING = "Tips for you (these don't print)";
 
 /** The card (reader 1, 4, 5, 12). */
 export const CARD_HOW = "Point your phone's camera at the square below and tap the link. It opens our Google review page, where you can leave an honest review.";
-export const CARD_HELP = "Test it first: open your phone's camera, point it at the square, and tap the link that pops up. It should open your Google review page. Then print: on a computer press Ctrl+P (Windows) or Command+P (Mac); on a phone tap Share, then Print. Hand the card over with the invoice or leave it with the customer when the job is done.";
+// Review 2 item 11: "use Ctrl+P", never "press". Item 7: the print steps also show on a card with no code.
+const PRINT_STEPS = 'on a computer use Ctrl+P (Windows) or Command+P (Mac); on a phone tap Share, then Print. Hand the card over with the invoice or leave it with the customer when the job is done.';
+export const CARD_HELP = `Test it first: open your phone's camera, point it at the square, and tap the link that pops up. It should open your Google review page. Then print: ${PRINT_STEPS}`;
+/** The print steps on a card with the link only (no "test the square" sentence). */
+export const CARD_PRINT_HELP = `To print: ${PRINT_STEPS}`;
 export const TOO_LONG_LINE = 'Your link is too long to turn into a QR code, so this card shows the link only. The review link Google gives you is short. Paste that one on the report to get a code.';
 export const NO_CARD_YET = 'There\'s no card yet. Go back to the report and paste your Google review link under "Ask for reviews".';
 
@@ -63,6 +69,8 @@ const plainValue = v => String(v ?? '')
   .replace(/[\p{Cc}\u2028\u2029\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/gu, ' ')
   .replace(/\s+/gu, ' ')
   .trim();
+/** The business name as one plain line, the same on the card as in the messages (review 2 item 8). */
+export const plainName = name => plainValue(name);
 
 /** Length in code points, as a phone counts a text message. */
 export const smsLength = text => Array.from(String(text ?? '')).length;
@@ -89,7 +97,8 @@ export function reviewLinkFor(grade) {
   }
   const host = site ? reviewsLinkHost(site) : '';
   if (host === 'google') {
-    const href = reviewLinkHref(site);
+    // In its percent-encoded form, so a "Café" in the path is used, not reported as not found (review 2 item 6).
+    const href = siteReviewLinkHref(site);
     if (href && isReviewShaped(href)) return { link: href, host, source: 'site', google: true, card: true };
     return { link: '', host: '', source: 'none', google: false, card: false };
   }

@@ -2636,12 +2636,11 @@ p.grade-prepared-by { font-weight: 700; font-size: 1.1rem; }
 /* Batch 6 item 1: a line only for paper. */
 .grade-print-only { display: none; }
 .grade-voice-summary { margin: 0.3rem 0 0.5rem; font-weight: 600; }
-/* Named competitors: what AI said about the businesses it named. The report's own colors only. */
+/* Named competitors: the other businesses AI named. The report's own colors only. */
 .grade-reasons-list { padding-left: 1.2rem; margin: 0.4rem 0 0.6rem; }
-.grade-reasons-list > li { margin: 0.5rem 0; }
+.grade-reasons-list > li { margin: 0.5rem 0; overflow-wrap: anywhere; }
 .grade-reasons-list ul { padding-left: 1.1rem; margin: 0.2rem 0 0; }
 .grade-reasons-list ul li { margin: 0.1rem 0; font-size: 0.95rem; }
-.grade-reasons-quote { font-style: italic; color: var(--color-text-muted); overflow-wrap: anywhere; }
 .grade-method { margin-top: 1rem; }
 /* Batch 6 nit 12, fix B item 3: the report's section headings use plain lining figures, so "5 answers" and "the 2
    lines" never read as letters. Their digits came from "Old Numbers" (Rozha One, digits only), which the rule for every
