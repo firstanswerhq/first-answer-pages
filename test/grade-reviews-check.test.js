@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { CHECKS, checkById, runWebsiteChecks } from '../server/lib/grade-checks.js';
+import { CHECKS, checkById, runWebsiteChecks, REVIEWS_LINK_ONLY_TEXT } from '../server/lib/grade-checks.js';
 import { readPageFacts } from '../server/lib/page-facts.js';
 
 const input = { city: 'Nashville', service: 'window cleaning', website: 'https://example.com/' };
@@ -54,10 +54,6 @@ test('F3: reviews-visible passes for each kind of review signal', () => {
     'a decimal slash': '<p>4.8/5 on Google.</p>',
     'star symbols': '<p>\u2605\u2605\u2605\u2605\u2605</p>',
     'a quoted comment with a name': '<p>"Every window was spotless and they were done in an hour." - Dana R., March 2026</p>',
-    'a Google reviews link': '<a href="https://www.google.com/maps/place/Capital+City+Window">Google reviews</a>',
-    'a Yelp link': '<a href="https://www.yelp.com/biz/capital-city-window-nashville">Yelp</a>',
-    'a Facebook reviews link': '<a href="https://www.facebook.com/CapitalCityWindow/reviews">Facebook</a>',
-    'a Nextdoor page link': '<a href="https://nextdoor.com/pages/capital-city-window-nashville-tn/">Nextdoor</a>',
     'aggregateRating': '<script type="application/ld+json">{"@type":"LocalBusiness","name":"Capital City Window","telephone":"6155550100","aggregateRating":{"ratingValue":"4.9","reviewCount":"40"}}</script>',
     'review': '<script type="application/ld+json">{"@type":"LocalBusiness","name":"Capital City Window","telephone":"6155550100","review":[{"author":"Dana"}]}</script>',
   };
@@ -65,7 +61,27 @@ test('F3: reviews-visible passes for each kind of review signal', () => {
     const r = reviewsResult(body);
     assert.equal(r.result, 'pass', name);
     assert.equal(r.detail, PASS_DETAIL, name);
+    assert.equal(r.linkOnly, undefined, name);
   }
+});
+
+test('final read 5: a link to reviews alone still passes, but the card says it is only a link', () => {
+  const links = {
+    'a Google reviews link': '<a href="https://www.google.com/maps/place/Capital+City+Window">Google reviews</a>',
+    'a Yelp link': '<a href="https://www.yelp.com/biz/capital-city-window-nashville">Yelp</a>',
+    'a Facebook reviews link': '<a href="https://www.facebook.com/CapitalCityWindow/reviews">Facebook</a>',
+    'a Nextdoor page link': '<a href="https://nextdoor.com/pages/capital-city-window-nashville-tn/">Nextdoor</a>',
+  };
+  for (const [name, body] of Object.entries(links)) {
+    const r = reviewsResult(body);
+    assert.equal(r.result, 'pass', name);
+    assert.equal(r.detail, REVIEWS_LINK_ONLY_TEXT, name);
+    assert.equal(r.linkOnly, true, name);
+  }
+  assert.equal(REVIEWS_LINK_ONLY_TEXT, 'Your home page links to your reviews. AI reads reviews best when a few are written on the page itself.');
+  // A link next to a real review on the page is a full pass.
+  const both = reviewsResult('<h2>Customer reviews</h2><a href="https://www.yelp.com/biz/capital-city-window-nashville">Yelp</a>');
+  assert.deepEqual([both.result, both.detail, both.linkOnly], ['pass', PASS_DETAIL, undefined]);
 });
 
 test('F3: reviews-visible fails with the plain detail when there is no review signal', () => {
@@ -95,7 +111,7 @@ test('F3: reviews-visible is not checked with no website, an unreadable page or 
   const built = runWebsiteChecks({ facts: script, robots: { status: 404 }, llms: { status: 404 }, input });
   const r = built.find(x => x.id === 'reviews-visible');
   assert.equal(r.result, 'not_checked');
-  assert.equal(r.detail, "Your page loads its words in a way some AI tools can't read.");
+  assert.equal(r.detail, "Your page loads its words in a way some AI assistants can't read.");
 });
 
 test('F3: no review wording suggests writing, editing or copying reviews, or promises AI will name the business', () => {

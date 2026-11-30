@@ -14,6 +14,7 @@
 import { randomBytes } from 'node:crypto';
 import { normalizeForMatch } from './seance.js';
 import { readPageFacts, STREET_PATTERN } from './page-facts.js';
+import { unsafeKinds } from './fix-kit.js';
 import { runWebsiteChecks, CHECKS } from './grade-checks.js';
 import { scoreGrade } from './grade-score.js';
 import {
@@ -26,6 +27,7 @@ import {
 } from './listing-fields.js';
 import { usAddressStyle } from './address-style.js';
 import { parseHoursRange, parseTwentyFourHourRange } from './schema.js';
+import { reviewLinkHref } from './review-link.js';
 import {
   buildSignals, withoutGoogleValues,
   OLD_REPORT_REASON, STALE_GOOGLE_REASON, STALE_BING_REASON, LOOKUP_RESERVE_REASON, LOOKUP_LIMIT_REASON,
@@ -97,6 +99,7 @@ const MESSAGES = Object.freeze({
   name: 'Type your business name (up to 120 characters).',
   city: 'Type your city (up to 80 characters).',
   service: 'Say what you do, like roofers or plumbers (up to 60 characters).',
+  about: 'Shorten this to 200 characters or fewer.',
   website: 'Type your website like example.com.',
 });
 
@@ -137,7 +140,10 @@ export function normalizeGradeInput(raw) {
   const state = normalizeState(stateText);
   const service = cleanText(src.service);
   const websiteText = cleanText(src.website);
+  // The owner's own words about what they do (optional, up to 200 characters). Kept only when not empty.
+  const about = cleanText(src.about);
   const values = { name, city, state: stateText, service, website: websiteText };
+  if (about !== '') values.about = about;
   // "We go to our customers (no storefront)": kept only when ticked, so a Grade made without it looks as before.
   // A browser sends "1" (or "on"); a stored input that is read again holds `true`. Anything else is not ticked.
   const noStorefront = src.noStorefront === '1' || src.noStorefront === 'on' || src.noStorefront === true;
@@ -147,10 +153,12 @@ export function normalizeGradeInput(raw) {
   if (city === '' || codePoints(city) > 80) errors.city = MESSAGES.city;
   if (!US_STATE_CODES.has(state)) errors.state = STATE_ERROR;
   if (service === '' || codePoints(service) > 60) errors.service = MESSAGES.service;
+  if (codePoints(about) > 200) errors.about = MESSAGES.about;
   const site = readWebsiteInput(websiteText);
   if (site.error) errors.website = site.error;
   if (Object.keys(errors).length > 0) return { ok: false, values, errors };
   const input = { name, city, state, service, website: site.value };
+  if (about !== '') input.about = about;
   // An input that was already cleaned once (the route cleans the form, then start() cleans it again) only has the home
   // page in `website`, so its kept page is read again here, and kept only when it is on the same host.
   const kept = site.page ?? (typeof src.websitePage === 'string' ? readWebsiteInput(src.websitePage).page : undefined);
@@ -408,12 +416,36 @@ function foodPhrase(words) {
 }
 
 /** The question in the free part of a report. */
+/**
+ * The owner's own words, as typed, minus any closing punctuation, in double quotes (owner-describes-business item 6),
+ * so the AI reads them as the owner's description, not as part of the question. A double quote the owner typed
+ * becomes a single one, so the quoted words stay whole.
+ */
+const aboutText = input => String(input.about ?? '').replace(/[\s.,!?:;]+$/u, '');
+const quotedAbout = input => `"${aboutText(input).replace(/["\u201C\u201D]/gu, "'")}"`;
+
+/**
+ * Final read item 9: the owner's words go into the question only when they hold no phone number, email, web address
+ * or emoji (the same test as the Google description, `unsafeKinds`). Otherwise the plain service question is asked,
+ * so the owner's contact details never reach the AI (or the report, the watch page or an email that shows the question).
+ */
+export const usableAbout = input => typeof input?.about === 'string' && input.about.trim() !== ''
+  && unsafeKinds(input.about).length === 0;
+
 export function freeQuestion(input) {
+  // The owner's own words, when given, are used as typed (never made plural or recased), in quotes.
+  if (usableAbout(input)) return `Who are the best businesses in ${input.city}, ${input.state} that do this: ${quotedAbout(input)}? Name your top 5.`;
   return `Who are the best ${servicePhrase(input.service).named} in ${input.city}, ${input.state}? Name your top 5.`;
 }
 
 /** The two questions asked after the report is opened (V111: both use the named phrase). */
 export function extraQuestions(input) {
+  if (usableAbout(input)) {
+    return [
+      `I'm looking for a business in ${input.city}, ${input.state} that does this: ${quotedAbout(input)}. Which ones would you recommend?`,
+      `Which businesses in ${input.city}, ${input.state} that do this do people recommend most: ${quotedAbout(input)}?`,
+    ];
+  }
   const { named } = servicePhrase(input.service);
   return [
     `I'm looking for ${named} in ${input.city}, ${input.state}. Which ones would you recommend?`,
@@ -427,7 +459,9 @@ export function stepNames(input) {
     'Finding your website',
     'Reading your home page',
     'Checking what AI is allowed to read',
-    `Asking AI to name the best ${servicePhrase(input.service).named} in ${input.city}`,
+    usableAbout(input)
+      ? `Asking AI who does what you described in ${input.city}`
+      : `Asking AI to name the best ${servicePhrase(input.service).named} in ${input.city}`,
     'Drafting your free directory listing',
   ];
 }
@@ -1910,7 +1944,7 @@ export function createGrader({
       || freeAnswersOf(Array.isArray(g.ai) ? g.ai : []).some(a => !a.reusedFrom);
     const earlier = list
       .filter(g => g && typeof g === 'object' && ['running', 'done'].includes(g.status) && g.byAdmin !== true
-        && Date.parse(g.createdAt) >= cutoff && sameBusinessInput(g.input, input) && askedAi(g))
+        && Date.parse(g.createdAt) >= cutoff && sameBusinessInput(g.input, input) && (g.input?.about ?? '') === (input.about ?? '') && askedAi(g))
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
     if (!earlier) return null;
     const at = Date.parse(earlier.createdAt);
@@ -2099,7 +2133,8 @@ export function createGrader({
         // Left blank on purpose: the owner lists the services, and confirm waits until they do.
         services: [],
         // A business that goes to its customers lists its area and no street address, even when the page shows one.
-        serviceArea: input.noStorefront === true ? `${input.city} and nearby areas` : input.city,
+        // Final read item 16: never "and nearby areas"; the place the owner typed.
+        serviceArea: input.noStorefront === true ? `${input.city}, ${input.state}` : input.city,
         city: input.city,
         state: input.state,
         address: input.noStorefront === true ? '' : found.address,
@@ -2225,10 +2260,87 @@ export function createGrader({
     return found;
   }
 
+  /**
+   * The review kit's pasted link (addon-review-kit requirement 3): stored on a finished Grade as `reviewLink`, in its
+   * parsed form, only when `reviewLinkHref` accepts it; an empty value removes it, anything else (an array, a refused
+   * link) changes nothing. Never fetched or followed, never logged. Nothing else on the Grade changes.
+   * @returns {Promise<{ ok: true, removed: boolean } | { ok: false, reason: 'invalid' | 'not_found' }>}
+   */
+  async function setReviewLink(id, value) {
+    if (value !== undefined && value !== null && typeof value !== 'string') return { ok: false, reason: 'invalid' };
+    const raw = typeof value === 'string' ? value : '';
+    // Empty means only ASCII spaces, tabs and line breaks; a no-break space or a BOM is not empty (review 2 item 4).
+    const empty = /^[ \t\r\n]*$/u.test(raw);
+    // The parsed address (`url.href`) is what is stored, shown and encoded, never the raw text (code fix 3). The raw
+    // text, before any trimming, is what `reviewLinkHref` checks.
+    const text = empty ? '' : reviewLinkHref(raw);
+    if (!empty && text === '') return { ok: false, reason: 'invalid' };
+    let found = false;
+    await grades().update(list => {
+      const g = list.find(x => x && x.id === id && x.status === 'done');
+      if (!g) return;
+      found = true;
+      if (text) g.reviewLink = text;
+      else delete g.reviewLink;
+    });
+    return found ? { ok: true, removed: text === '' } : { ok: false, reason: 'not_found' };
+  }
+
+  // ---- the monthly watch (addon-monthly-watch task 5) -----------------------------------------------------------------
+
+  /**
+   * One monthly reading: the free question (`freeQuestion(input)`, so the owner's own words are used) asked of the
+   * main assistant once, through the existing `askQuestion`, with no Grade, no extra questions, no lookups and no
+   * website read. The watch builds this on a grader made with no extra assistants, so no second opinion is asked
+   * (askQuestion itself is unchanged). Nothing is stored here and nothing is logged about the answer.
+   * @returns {Promise<{ named: boolean, position: number|null, total: number, competitors: string[],
+   *   state: 'ok'|'limit'|'failed'|'not_connected'|'off' }>}
+   */
+  async function readFree(rawInput) {
+    const none = state => ({ named: false, position: null, total: 0, competitors: [], state });
+    const checked = normalizeGradeInput(rawInput);
+    if (!checked.ok) return none('failed');
+    const { input } = checked;
+    let outcome;
+    try {
+      outcome = await askQuestion({ input, prompt: freeQuestion(input), existing: [], asks: 1 });
+    } catch {
+      log('watch-read-failed');
+      return none('failed');
+    }
+    const entry = (outcome.entries ?? []).find(e => isEntry(e) && !isSecondOpinion(e));
+    if (outcome.mainState !== 'ok' || !entry) return none(outcome.mainState === 'ok' ? 'failed' : outcome.mainState);
+    return {
+      named: entry.named === true,
+      position: Number.isInteger(entry.position) ? entry.position : null,
+      total: Number.isInteger(entry.total) ? entry.total : 0,
+      competitors: Array.isArray(entry.competitors) ? entry.competitors.filter(n => typeof n === 'string') : [],
+      state: 'ok',
+    };
+  }
+
+  /**
+   * Who may start a watch (requirement 2): a finished Grade whose business has claimed a listing, either a Draft made
+   * from this Grade, or a published listing for the same business (`listingInfoFor`).
+   * @returns {Promise<boolean>}
+   */
+  async function watchEligible(id) {
+    const grade = await get(id);
+    if (!grade || grade.status !== 'done' || !grade.input || typeof grade.input !== 'object') return false;
+    const drafts = [...(Array.isArray(grade.draftIds) ? grade.draftIds : []), grade.draftId].filter(Boolean);
+    if (drafts.length > 0) return true;
+    return listingInfoFor(grade.input).state === 'listed';
+  }
+
   return {
     start,
     repeatCheck,
     setPreparedBy,
+    setReviewLink,
+    readFree,
+    watchEligible,
+    // The monthly watch's timer runs nothing while GRADE_MAX_RUNNING checks are running (addon-monthly-watch 15).
+    busy: () => active.size >= maxRunning || waiting.length > 0,
     run: id => { startRun(id); return active.get(id) ?? Promise.resolve(); },
     get,
     peek: id => (live.has(id) ? structuredClone(live.get(id)) : undefined),

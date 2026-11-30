@@ -218,7 +218,8 @@ test('F3: a Grade that already had the Check still shows its "before" line after
   const stored = await env.ctx.grader.get(id);
   assert.equal(stored.previousScore, 39);
   const text = await report(env, id);
-  assert.ok(text.includes('Your score was 39 before. It is 39 now.'));
+  // Ship item 6: a contraction.
+  assert.ok(text.includes('Your score was 39 before. It&#39;s 39 now.'));
 });
 
 test('F3: a "before" line stored on an old Grade is not shown while its results lack the Check', async () => {

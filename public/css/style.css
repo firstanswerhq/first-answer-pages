@@ -2636,6 +2636,11 @@ p.grade-prepared-by { font-weight: 700; font-size: 1.1rem; }
 /* Batch 6 item 1: a line only for paper. */
 .grade-print-only { display: none; }
 .grade-voice-summary { margin: 0.3rem 0 0.5rem; font-weight: 600; }
+/* Named competitors: the other businesses AI named. The report's own colors only. */
+.grade-reasons-list { padding-left: 1.2rem; margin: 0.4rem 0 0.6rem; }
+.grade-reasons-list > li { margin: 0.5rem 0; overflow-wrap: anywhere; }
+.grade-reasons-list ul { padding-left: 1.1rem; margin: 0.2rem 0 0; }
+.grade-reasons-list ul li { margin: 0.1rem 0; font-size: 0.95rem; }
 .grade-method { margin-top: 1rem; }
 /* Batch 6 nit 12, fix B item 3: the report's section headings use plain lining figures, so "5 answers" and "the 2
    lines" never read as letters. Their digits came from "Old Numbers" (Rozha One, digits only), which the rule for every
@@ -2853,6 +2858,9 @@ p.grade-prepared-by { font-weight: 700; font-size: 1.1rem; }
   display: flex; align-items: center; justify-content: center;
 }
 .drill-close:hover { background: var(--color-surface, #111b30); }
+/* Final read item 1: the close button stays hidden until the script shows it, and sits inside the health box. */
+.drill-close[hidden] { display: none; }
+.health { position: relative; }
 
 /* Level 2: sub-check rows become interactive */
 .health-row[data-drill-sub] { transition: background 200ms; border-radius: 4px; padding: 0.25rem 0.4rem; }
@@ -3248,8 +3256,95 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .health-scanning .health-branch { opacity: 1; transition: none; }
 }
 
+/* Review kit (addon-review-kit): the link form, and the printable card. On paper only the card sheet prints, on one
+   sheet: the site's menu, the tips, the print line and the back link stay on screen. */
+.grade-review-link input[type="url"] { width: 100%; max-width: 36rem; }
+.review-card-sheet {
+  max-width: 28rem; margin: 1.5rem auto; padding: 1.5rem; text-align: center;
+  border: 2px solid currentColor; border-radius: 0.5rem; background: #fff; color: #000;
+}
+.review-card-name { font-size: 1.6rem; font-weight: 700; margin: 0 0 0.25rem; }
+.review-card-ask { font-size: 1.3rem; margin: 0 0 1rem; }
+.review-card-code svg { width: 16rem; height: 16rem; max-width: 100%; }
+.review-card-link { font-size: 0.75rem; word-break: break-all; margin: 0.75rem 0 0; }
+@media print {
+  .review-card .review-card-tips, .review-card .review-card-print-line, .review-card .review-card-back,
+  .review-card > h1 { display: none !important; }
+  .review-card-sheet { break-inside: avoid; page-break-inside: avoid; margin: 0 auto; border-color: #000; }
+}
+
+/* Final read item 36: the three report inputs ("Email for alerts", "Your Google review link", "Prepared by") look like
+   the /grade form's fields: full width on phones, at least 44px tall, the same padding, border and font. No new colors. */
+.grade-watch input[type="email"],
+.grade-review-link input[type="url"],
+.grade-prepared input {
+  width: 100%;
+  max-width: 36rem;
+  margin-top: 0.25rem;
+  padding: 0.55rem 0.75rem;
+  min-height: 2.75rem;
+  border: 1.5px solid var(--color-divider);
+  border-radius: var(--radius);
+  font: inherit;
+  color: var(--color-text);
+  background-color: var(--color-input-bg);
+}
+@media (max-width: 40rem) {
+  .grade-watch input[type="email"],
+  .grade-review-link input[type="url"],
+  .grade-prepared input { max-width: none; }
+}
+
+/* Final read item 21: the "On this page" links under the score. */
+.grade-jumps { margin: 0.5rem 0 1rem; }
+.grade-jumps p { margin: 0; }
+.grade-jumps a { white-space: nowrap; }
+
+/* Final read item 21, review 5 item C1: on a phone the script starts the health list collapsed to its group headings
+   only (each heading says the group's status), with a "Show all" button styled like the report's other buttons and at
+   least 44px tall. Without the script nothing is collapsed. */
+/* Ship item 1: a group opened by tapping its circle (.drill-expanded) is never collapsed. */
+.health-list.health-collapsed .health-group:not(.drill-expanded) > :not(h3) { display: none; }
+.health-list.health-collapsed .health-group:not(.drill-expanded) { padding-bottom: 0.25rem; }
+.health-show-all {
+  display: inline-block; margin-top: 0.75rem; min-height: 2.75rem; padding: 0.55rem 1.1rem;
+  border: 2px solid var(--color-primary); border-radius: var(--radius); background: transparent;
+  color: var(--color-primary); font: inherit; font-weight: 700; cursor: pointer;
+}
+.health-show-all:hover { background: var(--color-primary); color: var(--color-button-text); }
+.health-show-all:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.health-show-all[hidden] { display: none; }
+
+/* Final read item 6: the combined fix pack box starts closed. */
+.grade-pack-all > summary { cursor: pointer; }
+.grade-pack-all > summary h3 { display: inline; }
+
+/* Final read item 27: the card's Print button, shown by the script, never on paper. */
+.review-card-print-button a[hidden] { display: none; }
+@media print {
+  .review-card .review-card-print-button { display: none !important; }
+  .health-list.health-collapsed .health-group > :not(h3) { display: revert; }
+  .health-show-all { display: none !important; }
+  /* Review 5 item C9: on paper, no combined "all pieces together" box (it repeats the boxes above it), no health map
+     picture (too small to read; the list says the same), no subheading whose rows are all green (they don't print),
+     and no "Tap Copy" line. */
+  .grade-pack-all, .grade-copy-line { display: none !important; }
+  .grade-report .health-map { display: none !important; }
+  .health-cluster:has(+ .health-rows-good), .health-cluster:has(+ .health-why + .health-rows-good),
+  .health-cluster + .health-why:has(+ .health-rows-good), .health-rows-good { display: none !important; }
+}
+
+/* Review 5 item C10: on a wide screen the map stays in view beside the long health list. */
+@media (min-width: 960px) {
+  .health-layout > .health-map { position: sticky; top: 16px; align-self: start; }
+}
+
+/* Final read item 37: the watch table's short dates never break mid-word on a phone. */
+.watch-readings td:first-child { white-space: nowrap; }
+
 /* Step 1B (reviewer nit on 1A): the paper values of the health map's own tokens, so a printed report is light: white
-   panel and node fills, dark words and lines. Last in the file, after the `.health` tokens, so print uses these. */
+   panel and node fills, dark words and lines. Keep this the LAST block in the file (after the `.health` tokens and
+   every other print block), so print uses these; test/site-look-1b.test.js reads the last @media print block. */
 @media print {
   .health {
     --health-panel: #FFFFFF;

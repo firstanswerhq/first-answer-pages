@@ -17,7 +17,8 @@
  */
 
 import { escapeHtml as h } from './html.js';
-import { signalRows } from './health-signals.js';
+import { signalRows, addressOneLine } from './health-signals.js';
+import { plainName } from './text-clean.js';
 import { addressParts } from './health-compare.js';
 
 // ---- the words -----------------------------------------------------------------------------------------------------
@@ -133,6 +134,12 @@ const statusOf = s => (STATUSES.has(s) ? s : 'not_checked');
 const sentence = text => String(text).trim().replace(/([^.!?])$/, '$1.');
 
 export const ADDRESS_ONE_LINE = 'Write your full street address on one line, like "123 Main St, Nashville, TN 37201", so we can compare it with Google.';
+/** Final read item 35: the example uses the owner's own city and state, never "Nashville" (one wording, health-signals.js). */
+export { addressOneLine };
+/** Final read item 21: the button that opens the whole health list on a phone. */
+export const showAllText = n => `Show all ${n} checks`;
+/** Final read item 5: the reviews row when the home page only links to reviews. */
+export const REVIEWS_LINK_ONLY = 'Your home page links to your reviews. AI reads reviews best when a few are written on the page itself.';
 export const PHONE_AS_TEXT = "We saw a tap-to-call link but couldn't read the number. Write the number as plain text too.";
 
 /**
@@ -143,7 +150,7 @@ export function checkTip(id, input, found) {
   if (!found) return null;
   const storefront = input?.noStorefront !== true;
   if (id === 'address-shown' && storefront && !addressParts(found.address)) {
-    return { label: 'Found, but not on one line', reason: ADDRESS_ONE_LINE };
+    return { label: 'Found, but not on one line', reason: addressOneLine(input) };
   }
   if (id === 'tap-to-call' && !found.phone) return { label: 'Found a link, but not the number', reason: PHONE_AS_TEXT };
   return null;
@@ -177,6 +184,10 @@ function checkSub(def, result, input, found) {
     // "partly" here, and its score card says "Partly" with the same tip (checkTip). The points don't change.
     const tip = checkTip(def.check, input, found);
     if (tip) return { ...base, status: 'partly', label: tip.label, reason: tip.reason };
+    // Final read item 5: a link to reviews is not reviews on the page, so the row never says "Shown" for it.
+    if (def.check === 'reviews-visible' && result?.linkOnly === true) {
+      return { ...base, status: 'partly', label: 'Linked, not shown', reason: REVIEWS_LINK_ONLY };
+    }
     return { ...base, status: 'good', label: def.words?.pass ?? 'Good' };
   }
   if (r === 'fail') return { ...base, status: 'missing', label: def.words?.fail ?? 'Needs work' };
@@ -322,7 +333,8 @@ export function healthModel(grade, { score = null, aiRows = [], aiStatus = 'not_
     if (node.id === 'listing' && !old && !agency && grade.signals?.listing?.founding?.status === 'info') out.note = FOUNDING_NOTE;
     return out;
   });
-  return { name: String(input.name ?? ''), score: Number.isInteger(score) ? score : null, old, mains };
+  // Review 5 item A7: the orb's name as one plain line (no direction or tag characters).
+  return { name: plainName(input.name ?? ''), score: Number.isInteger(score) ? score : null, old, mains };
 }
 
 /** The Socials cluster's own line ("1 of 3 linked"), or "Not checked" with a reason for a report from before. */
@@ -379,10 +391,14 @@ function groupHtml(main, full, runNew, gradeId, contactEmail) {
   const parts = [];
   let cluster;
   let list = [];
+  let allGood = true;
+  // Review 5 item C9: print shows only rows that are not green, so a run of rows that are all green is marked and
+  // print leaves out its subheading too (never a subheading with nothing under it).
   const flush = () => {
     if (list.length === 0) return;
-    parts.push(`<ul class="health-rows">\n${list.join('\n')}\n</ul>`);
+    parts.push(`<ul class="health-rows${allGood ? ' health-rows-good' : ''}">\n${list.join('\n')}\n</ul>`);
     list = [];
+    allGood = true;
   };
   for (const sub of main.subs) {
     if ((sub.cluster ?? null) !== (cluster ?? null)) {
@@ -399,6 +415,7 @@ function groupHtml(main, full, runNew, gradeId, contactEmail) {
         if (CLUSTER_NOTES[cluster]) parts.push(`<p class="health-why">${h(CLUSTER_NOTES[cluster])}</p>`);
       }
     }
+    if (sub.status !== 'good') allGood = false;
     list.push(rowHtml(sub, full, runNew, gradeId, contactEmail));
   }
   flush();
@@ -567,8 +584,13 @@ function phoneSvg(model) {
 export function healthMapHtml(model, { full = false, runNew, mapFirst = false, gradeId, contactEmail } = {}) {
   // A report from before these checks: one line with the link, not the same link on every row (Step 2 review V10).
   const oldNote = model.old ? `\n  <p class="health-note health-old">${reasonHtml(OLD_REPORT_NOTE, runNew)}</p>` : '';
+  const groups = model.mains.map(m => groupHtml(m, full, runNew, gradeId, contactEmail)).join('\n');
+  // Final read item 21: on phones the small script starts the list collapsed and shows this button; without the
+  // script (or on a wide screen) the whole list shows and the button stays hidden.
+  const rows = (groups.match(/<li class="health-row\b/gu) ?? []).length;
+  const showAll = rows > 0 ? `\n      <button type="button" class="button-secondary health-show-all" data-health-show-all hidden>${h(showAllText(rows))}</button>` : '';
   const list = `    <div class="health-list">
-${model.mains.map(m => groupHtml(m, full, runNew, gradeId, contactEmail)).join('\n')}
+${groups}${showAll}
     </div>`;
   const map = mapHtml(model);
   // On screen the list comes first in the page (read first by screen readers and search tools; CSS shows the map

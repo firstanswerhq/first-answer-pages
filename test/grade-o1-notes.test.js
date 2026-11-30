@@ -208,7 +208,7 @@ test('V158: the free question got no answer but the extras did, and ChatGPT answ
   const section = answersOf(html);
   assert.ok(section.includes("<p>Claude didn't answer the first question, so this check has no AI score. The other answers are shown below but not counted toward your score.</p>"));
   assert.ok(section.includes("<p>We asked Claude and ChatGPT the same 3 questions. ChatGPT's answers are below so you can compare.</p>"), 'ChatGPT answered 3, not 2');
-  assert.ok(section.includes('<p>On the 2 other questions, Claude named your business in 1 of 2. They are not counted toward your score.</p>'));
+  assert.ok(section.includes('<p>On the 2 other questions, Claude named your business in 1 of 2. They aren\'t counted toward your score.</p>'));
   assert.equal(section.includes('Your score counts only'), false, 'the first sentence already says it');
   assert.ok(section.includes('Claude (not counted toward your score): '));
 });

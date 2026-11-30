@@ -107,7 +107,7 @@ after(async () => {
     await new Promise(resolve => env.server.close(resolve));
   }
   for (const dir of tempDirs) {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 });
 

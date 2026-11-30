@@ -118,7 +118,7 @@ after(async () => {
     server.closeAllConnections?.();
     await new Promise(resolve => server.close(resolve));
   }
-  for (const dir of dirs) await fs.rm(dir, { recursive: true, force: true });
+  for (const dir of dirs) await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
 
 const VALID = Object.freeze({

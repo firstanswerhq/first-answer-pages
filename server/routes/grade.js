@@ -10,6 +10,9 @@
  *   POST /grade/:id/claim          create (or return) the free listing draft
  *   POST /grade/:id/recheck        read the website again, keep the AI answers
  *   POST /grade/:id/google-live    Google's live answer, shown once to the browser that ran the check
+ *   GET  /grade/:id/fix-pack.txt   the fix pack as plain text (full report only, like data.csv)
+ *   POST /grade/:id/review-link    save (or, empty, remove) the owner's Google review link (full report only)
+ *   GET  /grade/:id/review-card    the printable review card with its QR code (full report only, like print)
  *
  * Every /grade response sends no referrer and is never cached. Every /grade page is noindex except the two open
  * pages, /grade (the plain form) and /grade/about. With GRADER_ENABLED=off every /grade path falls through to the
@@ -29,8 +32,11 @@ import { normalizeGradeInput, freeQuestion, recheckIsRunning } from '../lib/grad
 import { normalizeEmail, normalizePhone } from '../lib/listing-fields.js';
 import {
   gradeFormPage, scanPage, reportPage, failedPage, aboutPage, googleLivePage, messagePage, notFoundPage, repeatCheckPage,
-  printPage, reportCsvFor,
+  printPage, reportCsvFor, fixPackTextFor, reviewCardPage,
 } from '../lib/grade-html.js';
+import { LINK_ERROR } from '../lib/review-kit.js';
+import { reviewLinkHref } from '../lib/review-link.js';
+import { watchOfferFor } from './watch.js';
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{22}$/;
 const SECOND_OPINION_RESERVE = 12; // the day's last AI calls stay for new checks
@@ -79,6 +85,21 @@ export function createGradeRouter(ctx) {
     const got = Buffer.from(mac);
     if (want.length !== got.length || !timingSafeEqual(want, got)) return [];
     return list.split('.').filter(id => ID_PATTERN.test(id));
+  };
+  // The review kit's one-time "Saved." / "Removed." notice (review 4 item 7): a cookie for this report's path only,
+  // two minutes long, HttpOnly, cleared when the report reads it. It holds only the report id, one word and (review 5
+  // item B2) an HMAC of the two made with the grader secret, so only this server can say "Saved." or "Removed.".
+  const REVIEW_NOTICE_COOKIE = 'fap_rk';
+  const noticeMac = (id, what) => createHmac('sha256', String(secret())).update(`review-notice:${id}.${what}`).digest('base64url');
+  const reviewNoticeCookie = (id, what, { clear = false } = {}) => `${REVIEW_NOTICE_COOKIE}=${clear ? '' : `${id}.${what}.${noticeMac(id, what)}`}; Path=/grade/${id}; HttpOnly; SameSite=Lax; Max-Age=${clear ? 0 : 120}${production() ? '; Secure' : ''}`;
+  const reviewNoticeOf = (req, id) => {
+    const value = readCookie(req.headers.cookie, REVIEW_NOTICE_COOKIE);
+    if (typeof value !== 'string') return '';
+    const [cookieId, what, mac, extra] = value.split('.');
+    if (extra !== undefined || cookieId !== id || (what !== 'saved' && what !== 'removed') || typeof mac !== 'string') return '';
+    const want = Buffer.from(noticeMac(id, what));
+    const got = Buffer.from(mac);
+    return want.length === got.length && timingSafeEqual(want, got) ? what : '';
   };
   const mineCookie = ids => {
     const list = ids.filter(id => ID_PATTERN.test(id)).slice(0, MINE_MAX).join('.');
@@ -149,7 +170,7 @@ export function createGradeRouter(ctx) {
         // Only a finished check fills the form (done, or failed): a Grade still running gives the plain form (V168).
         if (i && typeof i === 'object' && (earlier.status === 'done' || earlier.status === 'failed')) {
           values = {
-            name: i.name, city: i.city, state: i.state, service: i.service, website: i.website ?? '',
+            name: i.name, city: i.city, state: i.state, service: i.service, website: i.website ?? '', about: i.about ?? '',
             noStorefront: i.noStorefront === true,
           };
         }
@@ -168,7 +189,7 @@ export function createGradeRouter(ctx) {
       const honeypot = typeof body.nickname === 'string' && body.nickname.trim() !== '';
       if (honeypot || !checkFormStamp(secret(), body.t, now()).ok) {
         return formPage(res, 422, {
-          values: checked.values, errors: { form: 'That did not go through. Please check your details and send the form again.' },
+          values: checked.values, errors: { form: "That didn't go through. Please check your details and send the form again." },
         });
       }
       if (!checked.ok) return formPage(res, 422, { values: checked.values, errors: checked.errors });
@@ -307,12 +328,27 @@ export function createGradeRouter(ctx) {
 
       const opts = reportOptions(req, grade);
       const full = !opts.leadGate || opts.unlocked;
+      // The review kit's "Saved." line right after a save (reader 14), and "Removed." after a removal, each only when
+      // the stored link agrees (review 2 item 2), and once only (review 4 item 7): the one-time cookie is read and
+      // cleared here; the address alone never shows either line.
+      const notice = reviewNoticeOf(req, grade.id);
+      if (notice) {
+        res.append('Set-Cookie', reviewNoticeCookie(grade.id, '', { clear: true }));
+        const hasLink = typeof grade.reviewLink === 'string' && grade.reviewLink !== '';
+        if (notice === 'saved' && hasLink) opts.reviewLinkSaved = true;
+        if (notice === 'removed' && !hasLink) opts.reviewLinkRemoved = true;
+      }
       // With the gate off (or an unlocked visitor whose questions never started), the first view starts the extra AI questions.
       // Not after the daily limit: the extra questions are never asked then (V162), so there is nothing to start (V169).
       if (full && !grade.extraAiStartedAt && grade.aiMain?.state !== 'limit') {
         ctx.grader.startExtraQuestions(grade.id).catch(() => {
           process.stderr.write(`[grader] extra-ai-failed id=${grade.id}\n`);
         });
+      }
+      // The monthly watch's opt-in (add-on): only in the full report, only when on and the business claimed a listing.
+      if (full) {
+        const watch = await watchOfferFor(ctx, grade);
+        if (watch) opts.watch = watch;
       }
       return html(res, 200, reportPage(grade, opts));
     } catch (err) {
@@ -400,6 +436,72 @@ export function createGradeRouter(ctx) {
       if (!fullAccess(req, grade)) return res.redirect(303, `/grade/${grade.id}`);
       res.set('Content-Disposition', `attachment; filename="ai-visibility-check-${grade.id}.csv"`);
       return res.status(200).type('text/csv; charset=utf-8').send(reportCsvFor(grade));
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // ---- the review kit (addon-review-kit) ------------------------------------------------------------------------
+  // The owner's Google review link: same access rule as the fix kit. Rate limits per client (review 2 item 9): a
+  // refused link counts against its own allowance of 10 an hour (`grade-review-link-refused`); a save or a removal
+  // counts against the unlock allowance of 5 an hour. So an owner who mistypes twice can still save. The link is
+  // removed only when the field is present, is one string, and is empty after trimming ASCII spaces; a missing field,
+  // an empty body, reviewLink[]=... or reviewLink[a]=... are refused and never delete the stored link (review 2 item 1).
+  // The link is never fetched or followed.
+  router.post('/grade/:id/review-link', form, async (req, res, next) => {
+    try {
+      const grade = await load(req.params.id);
+      if (!grade) return notFound(res);
+      if (!fullAccess(req, grade)) return res.redirect(303, `/grade/${grade.id}`);
+      const value = req.body?.reviewLink;
+      const refuse = shownValue => {
+        const limited = ctx.rateLimiter.consume(`grade-review-link-refused:${req.ip}`, RULES['grade-review-link-refused']);
+        if (!limited.allowed) return tooMany(res, limited.retryAfterSeconds);
+        return html(res, 422, reportPage(grade, reportOptions(req, grade, {
+          unlocked: true, reviewLinkError: LINK_ERROR, reviewLinkValue: shownValue,
+        })));
+      };
+      // Not one string (missing, repeated, or a bracketed name such as reviewLink[]): refused.
+      if (typeof value !== 'string') return refuse('');
+      const empty = /^[ \t\r\n]*$/u.test(value);
+      // Review 4 item 6: an empty box with nothing stored changes nothing, shows no line and is not counted as a save.
+      const hadLink = typeof grade.reviewLink === 'string' && grade.reviewLink !== '';
+      if (empty && !hadLink) return res.redirect(303, `/grade/${grade.id}#review-kit`);
+      // The raw text, before trimming, is checked (review 2 item 4).
+      if (!empty && reviewLinkHref(value) === '') return refuse(cleanLine(value).slice(0, 1000));
+      const limited = ctx.rateLimiter.consume(`grade-review-link:${req.ip}`, RULES['grade-unlock']);
+      if (!limited.allowed) return tooMany(res, limited.retryAfterSeconds);
+      const stored = await ctx.grader.setReviewLink(grade.id, empty ? '' : value);
+      if (!stored.ok) return stored.reason === 'invalid' ? refuse(cleanLine(value).slice(0, 1000)) : notFound(res);
+      // The "Saved." or "Removed." line shows once (review 4 item 7): a short-lived cookie that the report clears when
+      // it reads it, never a marker in the address. It still shows only when the stored link agrees (review 2 item 2).
+      res.append('Set-Cookie', reviewNoticeCookie(grade.id, stored.removed ? 'removed' : 'saved'));
+      return res.redirect(303, `/grade/${grade.id}#review-kit`);
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // The printable review card: the same access rule as the print page.
+  router.get('/grade/:id/review-card', async (req, res, next) => {
+    try {
+      const grade = await load(req.params.id);
+      if (!grade) return notFound(res);
+      if (!fullAccess(req, grade)) return res.redirect(303, `/grade/${grade.id}`);
+      return html(res, 200, reviewCardPage(grade));
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // The fix pack as plain text (addon-fix-pack requirement 8): the same access rule as data.csv.
+  router.get('/grade/:id/fix-pack.txt', async (req, res, next) => {
+    try {
+      const grade = await load(req.params.id);
+      if (!grade) return notFound(res);
+      if (!fullAccess(req, grade)) return res.redirect(303, `/grade/${grade.id}`);
+      res.set('Content-Disposition', `attachment; filename="fix-pack-${grade.id}.txt"`);
+      return res.status(200).type('text/plain; charset=utf-8').send(fixPackTextFor(grade));
     } catch (err) {
       return next(err);
     }

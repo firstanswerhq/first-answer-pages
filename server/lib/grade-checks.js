@@ -16,7 +16,11 @@ const MAX_FIX = 160;
  */
 export function serviceAreaFix(input) {
   const city = typeof input?.city === 'string' && input.city.trim() !== '' ? input.city.trim() : 'your city';
-  const withExample = `Add a line to your home page that names the area you serve, like "Serving ${city} and nearby areas".`;
+  // Final read item 16: never "and nearby areas"; "Serving {city}, {state}."
+  const state = typeof input?.state === 'string' && input.state.trim() !== '' ? input.state.trim() : '';
+  const where = city !== 'your city' && state ? `${city}, ${state}` : city;
+  // The period stays outside the quote, as before item 16, so an 80-character city still drops the example.
+  const withExample = `Add a line to your home page that names the area you serve, like "Serving ${where}".`;
   return Array.from(withExample).length <= MAX_FIX ? withExample : 'Add a line to your home page that names the area you serve.';
 }
 
@@ -51,7 +55,7 @@ export const CHECKS = Object.freeze([
     id: 'title-city-service', group: 'search_basics', points: 7,
     label: 'Page title',
     passText: 'Your title names your city and your service.',
-    failText: 'Your title does not name both your city and your service.',
+    failText: "Your title doesn't name both your city and your service.",
     fix: 'Change your page title to the one in your fix kit so it says what you do and where.',
   },
   {
@@ -66,14 +70,23 @@ export const CHECKS = Object.freeze([
     label: 'Page summary',
     passText: 'Your page has a short summary of the right length.',
     failText: 'Your page summary is missing or not 50 to 170 characters.',
-    fix: 'Add a short page summary of 50 to 170 characters. It is the text Google shows under your title. Your fix kit has one you can copy.',
+    fix: 'Add a short page summary of 50 to 170 characters. It\'s the text Google shows under your title. Your fix kit has one you can copy.',
   },
   {
     id: 'image-descriptions', group: 'search_basics', points: 3,
     label: 'Descriptions on your pictures',
     passText: 'Your pictures have descriptions.',
     failText: 'Too many of your pictures have no description.',
-    fix: 'Add a short description to each picture on your home page, such as "Crew fixing a roof in Nashville".',
+    fix: 'Add a short description to each picture on your home page that says what it shows and where.',
+    // Final read item 35: the example uses the owner's own service and city ("Our house cleaners at work in Tallahassee").
+    fixFor: input => {
+      const service = typeof input?.service === 'string' ? input.service.trim().toLowerCase() : '';
+      const city = typeof input?.city === 'string' ? input.city.trim() : '';
+      const plain = 'Add a short description to each picture on your home page that says what it shows and where.';
+      if (!service || !city) return plain;
+      const withExample = `Add a short description to each picture on your home page, such as "Our ${service} at work in ${city}".`;
+      return Array.from(withExample).length <= MAX_FIX ? withExample : plain;
+    },
   },
   {
     id: 'share-picture', group: 'search_basics', points: 2,
@@ -160,7 +173,9 @@ export const GROUPS = Object.freeze([
  * @param {{ noStorefront?: boolean, city?: string }} [input]
  */
 export function checkById(id, input) {
-  const check = CHECKS.find(c => c.id === id);
+  const found = CHECKS.find(c => c.id === id);
+  // A fix whose example is built from the owner's own service and city (final read item 35).
+  const check = found && typeof found.fixFor === 'function' && input ? { ...found, fix: found.fixFor(input) } : found;
   if (!check || !check.serviceArea || input?.noStorefront !== true) return check;
   const v = check.serviceArea;
   return { ...check, label: v.label, passText: v.passText, failText: v.failText, fix: v.fix(input) };
@@ -179,8 +194,10 @@ const AGENT_NAMES = Object.freeze({
 });
 
 const TEXT_CHECKS = new Set(['one-headline', 'hours-shown', 'address-shown', 'call-button', 'reviews-visible']);
+/** Final read item 5: the reviews card when the home page only links to reviews. */
+export const REVIEWS_LINK_ONLY_TEXT = 'Your home page links to your reviews. AI reads reviews best when a few are written on the page itself.';
 // The one wording for a page built by scripts, the same as the health map's (high-tech-look Q3, Step 2 review V9).
-const SCRIPT_BUILT_REASON = "Your page loads its words in a way some AI tools can't read.";
+const SCRIPT_BUILT_REASON = "Your page loads its words in a way some AI assistants can't read.";
 const NO_WEBSITE = 'No website given';
 const UNREACHED = "We couldn't reach your website.";
 
@@ -298,9 +315,16 @@ function checkFacts(id, facts, input) {
     }
     case 'call-button':
       return judge(id, facts.ctaLabels.some(label => CTA_PATTERN.test(label)));
-    case 'reviews-visible':
+    case 'reviews-visible': {
       // A review heading, a written rating or quoted comment, a link to reviews, or review data in the label.
-      return judge(id, hasReviewSignal(facts));
+      const ok = hasReviewSignal(facts);
+      // Final read item 5: only a link to reviews still passes (the points don't change), but the card says so.
+      const links = Array.isArray(facts.reviewLinks) ? facts.reviewLinks : [];
+      if (ok && links.length > 0 && !hasReviewSignal({ ...facts, reviewLinks: [] })) {
+        return result(id, 'pass', REVIEWS_LINK_ONLY_TEXT, { linkOnly: true });
+      }
+      return judge(id, ok);
+    }
     default:
       return notChecked(id, UNREACHED);
   }

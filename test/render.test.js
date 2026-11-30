@@ -286,7 +286,7 @@ test('Property 26 (quote result pages): 422 page escapes echoed argument; sent p
   } finally {
     server.closeAllConnections?.();
     await new Promise(resolve => server.close(resolve));
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 });
 

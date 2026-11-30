@@ -13,6 +13,15 @@
  */
 
 import { layout, escapeHtml as h } from './html.js';
+import { watchBlock, watchDay } from './watch-html.js';
+import { competitorReasons } from './named-competitors-html.js';
+import { listName, isOwnerName } from './competitor-name.js';
+import {
+  reviewLinkFor, reviewTemplates, smsLengthWithoutName, fitsQr, INTRO_LINE, POLICY_LINE, NO_LINK_LINE, NO_LINK_NO_SITE_LINE, foundLinkLine,
+  otherSiteLine, SAVE_HELP, REMOVE_HELP, SAVED_LINE, REMOVED_LINE, REMOVED_TO_SITE_LINE, PASTE_FOR_CARD, placeholderLine, COPY_LINE, TIP_WHAT_WENT_WRONG,
+  CARD_TIPS, CARD_TIPS_HEADING, CARD_HOW, CARD_HELP, CARD_PRINT_HELP, TOO_LONG_LINE, NO_CARD_YET, plainName,
+} from './review-kit.js';
+import { qrSvg, QR_LABEL } from './qr.js';
 import { CHECKS, GROUPS, checkById } from './grade-checks.js';
 import {
   suggestedTitle, suggestedSummary, jsonLdBlock, llmsDraft, robotsLines,
@@ -22,6 +31,11 @@ import { listedNames, splitLists } from './name-match.js';
 import { scoreGrade } from './grade-score.js';
 import { healthModel, healthMapHtml, checkTip, checkName, CHECK_ROW_IDS } from './health-map.js';
 import { hasPlaceholder, REPLACE_CAPITALS } from './fix-kit.js';
+import {
+  gbpDescription, gbpLeftOutNote, gbpOwnWordsWarning, faqPairs, faqText, faqJsonLd, fixPackText, faqCodeOffered,
+  FAQ_MIN_PAIRS, FAQ_ADD_FIRST, FAQ_MARKUP_LINE, GBP_OWN_WORDS_NOTE, PACK_HEADINGS, ownWords, FAQ_CODE_NO_WEBSITE,
+  PACK_FAQ_NO_WEBSITE_TITLE,
+} from './fix-kit.js';
 import { registeredDomain } from './name-match.js';
 import {
   shareOfVoice, sitesUsed, evidence, reportCsv, cleanPreparedBy, PREPARED_BY_MAX, answersOf,
@@ -183,13 +197,14 @@ export function gradeFormPage({
   <p class="tagline">Get a free check in about a minute. We ask AI assistants to name the best businesses like yours in your city, and see if they name you. We also look at what AI can read on your website.</p>
   ${prefilled === true && Object.keys(errors).length === 0 ? '<p class="notice" role="status">We filled this in from your last check. Change anything that\'s wrong, then press Check my business.</p>' : ''}
   ${errors.form ? `<p class="form-error" role="alert">${h(errors.form)}</p>` : ''}
-  ${['name', 'city', 'state', 'service', 'website'].some(k => errors[k]) ? '<p class="form-error" role="alert">Please fix the problems below.</p>' : ''}
+  ${['name', 'city', 'state', 'service', 'about', 'website'].some(k => errors[k]) ? '<p class="form-error" role="alert">Please fix the problems below.</p>' : ''}
   <form class="rise-form" method="POST" action="/grade">
     ${field({ id: 'g-name', name: 'name', label: 'Business name', value: values.name, error: errors.name, attrs: ' autocomplete="organization"' })}
     ${field({ id: 'g-city', name: 'city', label: 'City', value: values.city, error: errors.city, attrs: ' autocomplete="address-level2"' })}
     ${field({ id: 'g-state', name: 'state', label: 'State', value: values.state, hint: '2 letters, like TN', error: errors.state, attrs: ' autocomplete="address-level1"' })}
     ${field({ id: 'g-service', name: 'service', label: 'What you do', value: values.service, hint: 'Like roofers, plumbers or restaurants', error: errors.service, attrs: ' list="service-suggestions"' })}
     <datalist id="service-suggestions">${options}</datalist>
+    ${field({ id: 'g-about', name: 'about', label: 'Describe what you do, in your own words (optional)', value: values.about, hint: 'One sentence is plenty. Example: We pressure wash driveways and soft-wash roofs.', error: errors.about })}
     ${field({ id: 'g-website', name: 'website', label: 'Your website (optional)', value: values.website, hint: "Like example.com. Leave it empty if you don't have one.", error: errors.website, attrs: ' inputmode="url" autocapitalize="none"' })}
     <div class="field">
       <label class="check" for="g-nostorefront"><input type="checkbox" id="g-nostorefront" name="noStorefront" value="1"${values.noStorefront === true ? ' checked' : ''}> We go to our customers (no storefront)</label>
@@ -263,6 +278,8 @@ export function failedPage(grade, { stamp = '', turnstileSiteKey = '' } = {}) {
   const i = grade.input ?? {};
   const fields = ['name', 'city', 'state', 'service', 'website']
     .map(k => `<input type="hidden" name="${k}" value="${h(i[k] ?? '')}">`);
+  // "Start again" keeps the owner's own words about what they do, when given.
+  if (typeof i.about === 'string' && i.about !== '') fields.push(`<input type="hidden" name="about" value="${h(i.about)}">`);
   // "Start again" keeps the no-storefront mode.
   if (i.noStorefront === true) fields.push('<input type="hidden" name="noStorefront" value="1">');
   const hidden = fields.join('\n    ');
@@ -347,13 +364,27 @@ function outcome(a, input) {
     }
     return 'It named your business in its answer.';
   }
-  const n = Array.isArray(a.competitors) ? a.competitors.length : 0;
-  if (n > 0) return `It named ${n === 1 ? 'this 1 business' : `these ${n} businesses`}, not yours.`;
+  // Ship item 4: the count is of the names actually listed under this sentence, after the name helper.
+  const n = otherNames(a, input).length;
+  if (n > 0) return `It named ${n === 1 ? 'this business' : `these ${n} businesses`}, not yours.`;
   return "It didn't name your business.";
 }
 
+/**
+ * The other businesses an answer named, as listed under it: every stored name through `listName` (review 5 item A1),
+ * without a near-misspelling of the owner's own name (ship item 5, the same rule as review 5 item A6).
+ */
+function otherNames(a, input) {
+  const owner = String(input?.name ?? '');
+  return (Array.isArray(a?.competitors) ? a.competitors : [])
+    .filter(raw => typeof raw === 'string' && !(owner.trim() !== '' && isOwnerName(raw, owner)))
+    .map(raw => listName(raw))
+    .filter(Boolean);
+}
+
+/** Final read item 35: the date only ("November 24, 2026"), with no time and no time zone letters. */
 function whenText(iso) {
-  return formatRunTime(iso);
+  return watchDay(iso) || formatRunTime(iso);
 }
 
 /**
@@ -431,21 +462,30 @@ function nameAsWritten(a, input) {
  * ranked them, with the business in its place. Without one: a plain list with no numbers.
  */
 function competitorList(a, input) {
-  const list = Array.isArray(a.competitors) ? a.competitors : [];
+  // Review 5 item A1: every other business's name goes through the one helper the "Who AI named" table and "The other
+  // businesses AI named" use (`listName`): answer text such as "Rooter-Man (Avoid" or "Top pick" is left out, and
+  // direction and tag characters are taken out. The owner's own name is one plain line too (item A7).
+  // Ship item 5: a near-misspelling of the owner's name ("Zephyr Plumbng") is never "another business" here either.
+  const list = otherNames(a, input);
   // The numbered rows are the main list only, as the AI ranked it; names from a later list are listed plainly below.
   const lists = mainList(a, input);
   if (lists) {
-    const rows = lists.rows.map(e => (e.own
-      ? `<li class="grade-you"><strong>${h(e.name)}</strong> (you)</li>`
-      : `<li>${h(e.name)}</li>`));
-    const also = lists.also.length > 0
-      ? `<p class="grade-others-heading">Also mentioned:</p><ul class="grade-competitors grade-competitors-plain">${lists.also.slice(0, 5).map(n => `<li>${h(n)}</li>`).join('')}</ul>`
+    const rows = lists.rows
+      .map(e => (e.own ? { own: true, name: plainName(e.name) } : { own: false, name: listName(e.name) }))
+      .filter(e => e.name !== '')
+      .map(e => (e.own
+        ? `<li class="grade-you"><strong>${h(e.name)}</strong> (you)</li>`
+        : `<li>${h(e.name)}</li>`));
+    const alsoNames = lists.also.map(listName).filter(Boolean).slice(0, 5);
+    const also = alsoNames.length > 0
+      ? `<p class="grade-others-heading">Also mentioned:</p><ul class="grade-competitors grade-competitors-plain">${alsoNames.map(n => `<li>${h(n)}</li>`).join('')}</ul>`
       : '';
+    if (rows.length === 0) return also;
     return `<ol class="grade-competitors">${rows.join('')}</ol>${also}`;
   }
   if (a.named && Number.isInteger(a.position) && a.position >= 1 && a.position - 1 <= list.length) {
     const items = list.map(n => `<li>${h(n)}</li>`);
-    items.splice(a.position - 1, 0, `<li class="grade-you"><strong>${h(nameAsWritten(a, input))}</strong> (you)</li>`);
+    items.splice(a.position - 1, 0, `<li class="grade-you"><strong>${h(plainName(nameAsWritten(a, input)))}</strong> (you)</li>`);
     return `<ol class="grade-competitors">${items.join('')}</ol>`;
   }
   if (list.length === 0) return '';
@@ -576,7 +616,7 @@ function aiFree(grade, { googleLive, requester, now, secondPending = [] }) {
         ? `<p>We couldn't ask AI this time. Today's limit for AI questions was reached. Come back tomorrow and tap ${runNewLink(grade)}.</p>`
         : "<p>We couldn't ask AI this time. Today's limit for AI questions was reached. You can run the check again tomorrow.</p>");
     } else if (grade.aiMain?.state === 'not_connected') {
-      parts.push("<p>We couldn't ask AI this time. The AI check is not connected yet.</p>");
+      parts.push("<p>We couldn't ask AI this time. The AI check isn't connected yet.</p>");
     } else {
       // One short sentence naming the assistant, not three that repeat each other (V140).
       parts.push(hasWebsite
@@ -619,7 +659,7 @@ function aiFree(grade, { googleLive, requester, now, secondPending = [] }) {
   <p class="hint">From Google's Gemini. Google doesn't review or endorse this report. Only you can see the answer. We don't save it. Your score comes from ${h(midSentence(mainLabel))}'s answers to the first question only.</p>
   ${requester
     ? `<form method="post" action="/grade/${h(grade.id)}/google-live"><button type="submit" class="button">Show Google's live answer</button></form>`
-    : '<p class="hint">Google\'s live answer is private to the person who ran the check, so it is not shown here.</p>'}
+    : '<p class="hint">Google\'s live answer is private to the person who ran the check, so it isn\'t shown here.</p>'}
 </section>` : '';
   // The question itself, so the reader sees what was asked (high-tech-look J3).
   const question = first ? `<p class="grade-question">The question we asked: ${h(first.prompt ?? prompt)}</p>\n  ` : '';
@@ -769,7 +809,7 @@ function groupLines(grade, score = currentScore(grade)) {
   // One line on how the headline score relates to the points below: the same two sums the areas add up to (V135).
   // Both numbers in one sentence (V208): the points earned out of the points checked, and the score that gives.
   const relation = Number.isInteger(score?.score) && Number.isFinite(score.earned) && Number.isFinite(score.available) && score.available > 0
-    ? `\n  <p class="hint">You earned ${score.earned} of the ${score.available} points we ${isPartialScore(grade) ? 'could check today' : 'checked'}. That is ${score.score} out of 100.${notCheckedLine(grade)}</p>`
+    ? `\n  <p class="hint">You earned ${score.earned} of the ${score.available} points we ${isPartialScore(grade) ? 'could check today' : 'checked'}. That's ${score.score} out of 100.${notCheckedLine(grade)}</p>`
     : '';
   return lines.length ? `<section class="grade-areas">\n  <h2>Score by area</h2>${relation}\n  <ul class="grade-groups">${lines.join('')}</ul>\n</section>` : '';
 }
@@ -837,7 +877,7 @@ function reportName(id, input, fallback) {
 
 const IN_FULL_REPORT = '(a few lines of code in your full report)';
 // Batch 6 nit 11: "your fix kit" in lower case.
-const IN_KIT = 'the code is in your fix kit, at the end of this report';
+const IN_KIT = 'the code is in your fix kit, further down this page';
 
 /**
  * A fix sentence, escaped. Batch 5 K11: on the full report, "in your full report" points at the fix kit below, with a
@@ -942,10 +982,10 @@ function answersSection(grade, { now } = {}) {
       const k = otherMain.length;
       const n = otherMain.filter(a => a.named).length;
       if (k === 1) {
-        lines.push(`<p>On the other question, ${h(mainLabel)} ${n === 1 ? 'named your business' : "didn't name your business"}. It is not counted toward your score.</p>`);
+        lines.push(`<p>On the other question, ${h(mainLabel)} ${n === 1 ? 'named your business' : "didn't name your business"}. It isn't counted toward your score.</p>`);
       } else {
         const said = n === 0 ? "didn't name you" : n === k ? `named you ${k === 2 ? 'both times' : `all ${k} times`}` : `named your business in ${n} of ${k}`;
-        lines.push(`<p>On the ${k} other questions, ${h(mainLabel)} ${said}. They are not counted toward your score.</p>`);
+        lines.push(`<p>On the ${k} other questions, ${h(mainLabel)} ${said}. They aren't counted toward your score.</p>`);
       }
     }
   }
@@ -1087,17 +1127,258 @@ function fixKit(grade, contactEmail, { offer = true } = {}) {
       <pre id="${id}">${h(text)}</pre>
       <button type="button" class="copy-btn button" data-copy="${id}" hidden>Copy</button>
     </div>`).join('\n    ');
-  // K4: with "Prepared by" set, the report is the agency's, so it has no offer of ours.
-  const offerBlock = offer ? `
-<section class="grade-offer">
-  <h2>Want help?</h2>
-  <p>Not sure how to add these? First Answer, the team behind First Answer Pages, can apply the fixes for you. ${contactLink(contactEmail, 'Contact us')} and we will take a look.</p>
-</section>` : '';
+  // Final read item 23: "Want help?" now sits after "Ask for reviews" (see `helpOffer`), so `offer` is unused here.
+  void offer;
   return `<section class="grade-kit">
   <h2>Your fix kit</h2>
   <p>${intro}</p>
   ${blocks}
-</section>${offerBlock}`;
+</section>`;
+}
+
+/** "Want help?" (K4: never on an agency's report), placed after "Ask for reviews" (final read item 23). */
+function helpOffer(contactEmail) {
+  return `<section class="grade-offer">
+  <h2>Want help?</h2>
+  <p>Not sure how to add these? First Answer, the team behind First Answer Pages, can apply the fixes for you. ${contactLink(contactEmail, 'Contact us')} and we'll take a look.</p>
+</section>`;
+}
+
+/**
+ * The fix pack's facts from a stored Grade (addon-fix-pack): what the owner typed and what the check found on the
+ * owner's own website. No street address for a business with no storefront.
+ */
+export function fixPackFacts(grade) {
+  const i = grade?.input ?? {};
+  const found = foundOf(grade);
+  const noStorefront = i.noStorefront === true;
+  return {
+    name: i.name, service: i.service, city: i.city, state: i.state, about: i.about ?? '',
+    phone: found.phone ?? '', website: i.website ?? '', address: noStorefront ? '' : (found.address ?? ''),
+    hours: readableHours(found.hours), noStorefront, sameAs: profileLinks(grade),
+  };
+}
+
+/** The plain-text download of the fix pack (`GET /grade/:id/fix-pack.txt`). */
+export const fixPackTextFor = grade => fixPackText(fixPackFacts(grade));
+
+/** Where each pack box goes (requirement 2; reader pass 2026-11-27). */
+export const PACK_HELP = Object.freeze({
+  gbp: 'Paste this into the Description box when you edit your Google Business Profile. Read it once first and fix any typo.',
+  faq: 'Put these questions and answers on your website, on your home page or a page called FAQ. Paste them as plain text, one question with its answer under it. If someone built your site for you, send them this box. Read it once before you paste it, because it uses your own words.',
+  /** Final read item 4: without the owner's own words in it, no "because it uses your own words". */
+  faqPlain: 'Put these questions and answers on your website, on your home page or a page called FAQ. Paste them as plain text, one question with its answer under it. If someone built your site for you, send them this box. Read it once before you paste it.',
+  /** Final read item 4: no website yet. */
+  faqNoWebsite: 'Keep these for whoever builds your website.',
+  all: "The same three pieces as above, in one box, with a label over each. Use this to send everything to your web person in one email. Don't paste this whole box into Google. Paste each part where its box says.",
+  allTwo: "The same two pieces as above, in one box, with a label over each. Use this to send everything to your web person in one email. Don't paste this whole box into Google. Paste each part where its box says.",
+  /** Final read item 35: under the Google description built from the service the owner picked. */
+  gbpShort: "It's short on purpose. Google allows up to 750 characters, so add a sentence of your own if you like.",
+});
+/** The combined box's title. */
+export const PACK_ALL_TITLE = 'All three pieces together (to send to your web person)';
+/** Final read item 4: the combined box with two pieces in it. */
+export const PACK_BOTH_TITLE = 'Both pieces together (to send to your web person)';
+/** Final read item 4: the FAQ box's title for a business with no website (one constant, in fix-kit.js; review 5 C11). */
+export { PACK_FAQ_NO_WEBSITE_TITLE };
+/** The section's heading (final read item 10). */
+export const PACK_HEADING = 'Words to paste: Google profile and FAQ';
+/** The section's opening line. */
+export const PACK_INTRO = "Ready-made text to paste: a description for your Google Business Profile, and questions and answers for your website. We wrote it only from what you typed and what we found on your website. We didn't add anything else. Read each piece before you paste it. Changes can take days to weeks to show up.";
+/** Final read item 4: the opening line for a business with no website. */
+export const PACK_INTRO_NO_WEBSITE = "Ready-made text to paste: a description for your Google Business Profile, and questions and answers for your website. We wrote it only from what you typed. We didn't add anything else. Read each piece before you paste it. Changes can take days to weeks to show up.";
+/** The download link's words. */
+export const PACK_DOWNLOAD_TEXT = 'Download these as a text file to email to your web person';
+
+/**
+ * "Your fix pack" (addon-fix-pack): a Google Business Profile description, FAQ text and the FAQ markup, made only from
+ * what the owner typed and what the check found. Built from the stored Grade when the page is shown; nothing is
+ * stored or asked. The boxes reuse the kit's markup, and their Copy buttons stay `hidden` until the script shows them.
+ */
+function fixPack(grade, contactEmail, { print = false } = {}) { // eslint-disable-line no-unused-vars
+  const facts = fixPackFacts(grade);
+  const gbp = gbpDescription(facts);
+  const pairs = faqPairs(facts);
+  const enough = pairs.length >= FAQ_MIN_PAIRS;
+  const hasWebsite = String(facts.website ?? '').trim() !== '';
+  const own = ownWords(facts);
+  const codeOffered = enough && faqCodeOffered(facts);
+  const box = (id, title, help, text) => `<div class="kit-item">
+      <h3>${h(title)}</h3>
+      ${help}
+      <pre id="${id}">${h(text)}</pre>
+      <button type="button" class="copy-btn button" data-copy="${id}" hidden>Copy</button>
+    </div>`;
+  const items = [];
+  if (gbp) {
+    // Own words with sales words or shouting: kept as typed, with one plain line above the box (code fix 2).
+    const warn = gbpOwnWordsWarning(facts) ? `<p class="hint"><strong>${h(GBP_OWN_WORDS_NOTE)}</strong></p>\n      ` : '';
+    // Own words left out: the line says what was found in them (code fix 4).
+    const note = gbpLeftOutNote(facts);
+    const leftOut = note ? `\n      <p class="hint">${h(note)}</p>` : '';
+    // Built from the service the owner picked, it is short on purpose (final read item 35).
+    const short = own.use ? '' : `\n      <p class="hint">${h(PACK_HELP.gbpShort)}</p>`;
+    items.push(box('pack-gbp', PACK_HEADINGS.gbp, `${warn}<p class="hint">${h(PACK_HELP.gbp)}</p>${leftOut}${short}`, gbp));
+  }
+  if (enough) {
+    // Final read item 4: with no website the box is for later; without the owner's words, no "your own words".
+    const faqTitle = hasWebsite ? PACK_HEADINGS.faq : PACK_FAQ_NO_WEBSITE_TITLE;
+    const faqHelp = !hasWebsite ? PACK_HELP.faqNoWebsite : own.use ? PACK_HELP.faq : PACK_HELP.faqPlain;
+    items.push(box('pack-faq', faqTitle, `<p class="hint">${h(faqHelp)}</p>`, faqText(pairs)));
+    // The hidden FAQ code belongs on a page of the website, so it is offered only when there is one (the same rule as
+    // the text download). Without one, the owner's line sits outside every box (final read item 4).
+    if (codeOffered) items.push(box('pack-faq-json', PACK_HEADINGS.markup, `<p class="hint">${h(FAQ_MARKUP_LINE)}</p>`, faqJsonLd(pairs)));
+    else items.push(`<p class="hint grade-pack-no-code">${h(FAQ_CODE_NO_WEBSITE)}</p>`);
+  } else {
+    items.push(`<p class="hint grade-pack-first">${h(FAQ_ADD_FIRST)}</p>`);
+  }
+  // Final read items 4 and 6: the combined box is titled by what it holds, carries no owner instructions in its text,
+  // and starts closed on screen (open on the print page).
+  const pieces = (gbp ? 1 : 0) + (enough ? 1 : 0) + (codeOffered ? 1 : 0);
+  const allTitle = pieces === 2 ? PACK_BOTH_TITLE : PACK_ALL_TITLE;
+  const allHelp = pieces === 2 ? PACK_HELP.allTwo : PACK_HELP.all;
+  items.push(`<details class="kit-item grade-pack-all"${print ? ' open' : ''}>
+      <summary><h3>${h(allTitle)}</h3></summary>
+      <p class="hint">${h(allHelp)}</p>
+      <pre id="pack-all">${h(fixPackText(facts, { markup: 'script' }))}</pre>
+      <button type="button" class="copy-btn button" data-copy="pack-all" hidden>Copy</button>
+    </details>`);
+  return `<section class="grade-kit grade-pack">
+  <h2 id="words-to-paste">${h(PACK_HEADING)}</h2>
+  <p>${h(hasWebsite ? PACK_INTRO : PACK_INTRO_NO_WEBSITE)}</p>
+  ${items.join('\n    ')}
+  <p><a href="/grade/${h(grade.id)}/fix-pack.txt">${h(PACK_DOWNLOAD_TEXT)}</a></p>
+</section>`;
+}
+
+// ---- the review kit (addon-review-kit) ---------------------------------------------------------------------------
+
+/** Where each review-kit box goes (reader pass 2026-11-29, items 8 to 10). */
+export const REVIEW_HELP = Object.freeze({
+  sms: n => `Paste this into a new text to your customer. It's ${n} characters before you add the customer's name. Keeping it under 160 lets it send as one text.`,
+  smsNoLink: 'Paste this into a new text to your customer.',
+  smsLong: 'Paste this into a new text when you want to say a little more.',
+  email: 'Send this as an email. Paste the first line, without the word "Subject:", into the subject box. Paste the rest into the message.',
+  thanks: 'Use this to answer a review a customer already left. Paste it as your reply under that review in your Google Business Profile.',
+});
+export const REVIEW_KIT_HEADING = 'Ask for reviews';
+export const REVIEW_LINK_LABEL = 'Your Google review link';
+/** Final read item 26: the box when a Google review link was found on the website. */
+export const REVIEW_LINK_OTHER_LABEL = 'Use a different link (optional)';
+export const REVIEW_CARD_LINK_TEXT = 'Print a review card';
+/** Reader 3: what the card is, after the link. */
+export const REVIEW_CARD_LINE_TAIL = 'It has a QR code, a square pattern a customer points a phone camera at to open your Google review page.';
+/** Code fix 2: a link too long for a code gets a card with the link only, and no promise of a code. */
+export const REVIEW_CARD_LINK_ONLY_TAIL = 'Your link is too long for a QR code, so the card shows the link only.';
+export const REVIEW_CARD_ASK = 'Tell us how we did';
+/** Final read item 27. */
+export const PRINT_CARD_TEXT = 'Print this card';
+
+/**
+ * "Ask for reviews": four ready messages with the business name and the review link filled in, a small form to paste
+ * the Google review link, the policy line, the coaching tip, and the printable card (with a Google link only). The
+ * messages name no stars, offer nothing and ask every customer. Works without JavaScript; the Copy buttons stay
+ * `hidden` until the script shows them, as in the kit.
+ */
+function reviewKit(grade, { linkError = '', linkValue, saved = false, removed = false } = {}) {
+  const i = grade.input;
+  const { link, host, source, card } = reviewLinkFor(grade);
+  const t = reviewTemplates({ name: i.name, link });
+  const placeholders = placeholderLine(link !== '');
+  // "Saved." only when the owner's link is really stored; "Removed." only when none is (review 2 item 2).
+  const stored = typeof grade.reviewLink === 'string' && grade.reviewLink !== '';
+  // Review 4 item 6: after a removal, say which link the messages use now (the website's), or that none is left.
+  const status = saved && source === 'owner' ? SAVED_LINE
+    : removed && !stored ? (source === 'site' ? REMOVED_TO_SITE_LINE : REMOVED_LINE)
+      : '';
+  // The thank-you reply has no link in it, so its line never mentions ADD YOUR REVIEW LINK (review 2 item 5).
+  const box = (id, title, help, text, hint = placeholders) => `<div class="kit-item">
+      <h3>${h(title)}</h3>
+      <p class="hint">${h(help)} <strong>${h(hint)}</strong></p>
+      <pre id="${id}">${h(text)}</pre>
+      <button type="button" class="copy-btn button" data-copy="${id}" hidden>Copy</button>
+    </div>`;
+  // Where the link came from, always (code fix 1, reader 2).
+  // Review 5 item C5: with no website there was nowhere to look, so never "We couldn't find it on your website".
+  const noSite = !String(i.website ?? '').trim();
+  const from = source === 'none' ? (noSite ? NO_LINK_NO_SITE_LINE : NO_LINK_LINE)
+    : source === 'site' ? (host === 'google' ? foundLinkLine(link) : otherSiteLine(host))
+      : '';
+  const shown = typeof linkValue === 'string' ? linkValue : (source === 'owner' ? link : '');
+  // Final read item 26: with a Google link found on the website the box is optional and has no save help; otherwise
+  // the "paste it and tap Save the link" words are said once (above the box), and under it only how to remove it.
+  const foundOnSite = source === 'site' && host === 'google';
+  const label = foundOnSite ? REVIEW_LINK_OTHER_LABEL : REVIEW_LINK_LABEL;
+  const help = foundOnSite ? '' : `\n    <p class="hint">${h(source === 'site' ? SAVE_HELP : REMOVE_HELP)}</p>`;
+  const form = `<form method="POST" action="/grade/${h(grade.id)}/review-link" class="grade-review-link">
+    <p><label for="review-link">${h(label)}</label>
+    <input id="review-link" name="reviewLink" type="url" maxlength="1000" value="${h(shown)}"${linkError ? ' aria-invalid="true" aria-describedby="review-link-error"' : ''}></p>
+    ${linkError ? `<p class="form-error" id="review-link-error" role="alert">${h(linkError)}</p>` : ''}${help}
+    <button type="submit" class="button">Save the link</button>
+  </form>`;
+  // The card only for a pasted or review-shaped Google link; no promise of a code for a link too long for one.
+  const cardLine = card
+    ? `<p><a href="/grade/${h(grade.id)}/review-card">${h(REVIEW_CARD_LINK_TEXT)}</a>. ${h(fitsQr(link) ? REVIEW_CARD_LINE_TAIL : REVIEW_CARD_LINK_ONLY_TAIL)}</p>`
+    : `<p class="hint">${h(PASTE_FOR_CARD)}</p>`;
+  const smsHelp = link ? REVIEW_HELP.sms(smsLengthWithoutName(t.sms)) : REVIEW_HELP.smsNoLink;
+  return `<section class="grade-kit grade-review-kit" id="review-kit">
+  <h2>${h(REVIEW_KIT_HEADING)}</h2>
+  <p>${h(INTRO_LINE)}</p>
+  <p>${h(POLICY_LINE)}</p>
+  <p class="hint">${h(TIP_WHAT_WENT_WRONG)}</p>
+  ${status ? `<p class="notice" role="status">${h(status)}</p>` : ''}
+  ${from ? `<p class="hint">${h(from)}</p>` : ''}
+  ${form}
+  <p class="hint grade-copy-line">${h(COPY_LINE)}</p>
+  ${box('review-sms', 'Text message', smsHelp, t.sms)}
+  ${box('review-sms-long', 'Longer text message', REVIEW_HELP.smsLong, t.smsLong)}
+  ${box('review-email', 'Email', REVIEW_HELP.email, t.email)}
+  ${box('review-thanks', 'Thank-you reply', REVIEW_HELP.thanks, t.thanks, placeholderLine(true))}
+  ${cardLine}
+</section>`;
+}
+
+/**
+ * The printable review card (`GET /grade/:id/review-card`): the business name, "Tell us how we did", a QR code of the
+ * Google review link and the link in small text, plus the owner's tips (not printed). No script on the page; the
+ * browser's own Print command prints it. Without a Google link, or with a link too long for the code, it says so.
+ */
+export function reviewCardPage(grade) {
+  // Direction-changing and zero-width characters out, the same as in the messages (review 2 item 8).
+  const name = plainName(grade?.input?.name ?? '');
+  const { link, card } = reviewLinkFor(grade);
+  // A link too long for a code is known before drawing: the card says so and shows the link only (code fix 2).
+  const fits = card && fitsQr(link);
+  const code = fits ? qrSvg(link, { label: QR_LABEL }) : '';
+  const sheet = card
+    ? `<div class="review-card-sheet">
+    <p class="review-card-name">${h(name)}</p>
+    <p class="review-card-ask">${h(REVIEW_CARD_ASK)}</p>
+    ${fits ? `<p class="review-card-how">${h(CARD_HOW)}</p>\n    <div class="review-card-code">${code}</div>` : ''}
+    <p class="review-card-link">${h(link)}</p>
+  </div>`
+    : `<p>${h(NO_CARD_YET)}</p>`;
+  const help = card
+    // A card with the link only still says how to print it (review 2 item 7).
+    ? (fits ? `<p class="hint review-card-print-line">${h(CARD_HELP)}</p>`
+      : `<p class="notice review-card-print-line">${h(TOO_LONG_LINE)}</p>\n  <p class="hint">${h(CARD_PRINT_HELP)}</p>`)
+    : '';
+  // Final read item 27: a "Print this card" button the small script shows; the keyboard words above stay the fallback.
+  const printButton = card ? `\n  <p class="review-card-print-button"><a href="#print" class="button" data-print hidden>${h(PRINT_CARD_TEXT)}</a></p>` : '';
+  const body = `<section class="message review-card">
+  <h1>Review card for ${h(name)}</h1>
+  ${help}${printButton}
+  ${sheet}
+  <div class="review-card-tips">
+    <h2>${h(CARD_TIPS_HEADING)}</h2>
+    <ul>
+      ${CARD_TIPS.map(tip => `<li>${h(tip)}</li>`).join('\n      ')}
+    </ul>
+  </div>
+  <p class="review-card-back"><a href="/grade/${h(grade?.id ?? '')}#review-kit">Back to the report</a></p>
+</section>`;
+  // `layout` directly, not `page`: the card loads only the small optional script for its Print button.
+  return layout({ title: `Review card for ${name}`, body, head: ROBOTS_META, scripts: [REPORT_TOOLS_SCRIPT] });
 }
 
 function leadForm(grade, { values = {}, errors = {} } = {}) {
@@ -1120,7 +1401,7 @@ function leadForm(grade, { values = {}, errors = {} } = {}) {
       ${input('name', 'text', 'Your name', 'name')}
       ${input('email', 'email', 'Your email', 'email')}
       ${input('phone', 'tel', 'Your phone', 'tel')}
-      <p class="hint">Why the phone number? It is the fastest way to help if you want a hand with your report. We only call, text or email you if you check the box below. We never sell it.</p>
+      <p class="hint">Why the phone number? It&#39;s the fastest way to help if you want a hand with your report. We only call, text or email you if you check the box below. We never sell it.</p>
       <label class="check"><input type="checkbox" name="okToContact" value="1"${values.okToContact ? ' checked' : ''}> OK for First Answer Pages to call, text or email me about my report</label>
       <button type="submit" class="button">Show me my full report</button>
   </form>
@@ -1133,7 +1414,7 @@ function recheckBlock(grade, rechecking) {
   // Fix B: "run a full new check", the same words as the footer ("asks AI again" would repeat the sentence's start).
   const askAgain = `To ask AI again after your changes, ${runNewLink(grade, FULL_NEW_CHECK)}.`;
   if (!grade.input.website) {
-    return `<p class="hint">You didn't give a website, so there is nothing to check again. Your fix kit still has a draft you can use. ${askAgain}</p>`;
+    return `<p class="hint">You didn't give a website, so there's nothing to check again. Your fix kit still has a draft you can use. ${askAgain}</p>`;
   }
   // When the AI part is what is missing, "Check again" would not bring it back; the button says what it does (V203).
   // A Grade saved by the old rescue line says "ok" but is still partial, so the state alone is not used (V225-4).
@@ -1203,7 +1484,7 @@ export function reportPage(storedGrade, opts = {}) {
   const noWebsite = !i.website
     ? (limited
       ? '<p class="notice" role="status">We couldn\'t run any checks this time. Please try again tomorrow.</p>'
-      : `<p class="notice" role="status">We could only run the AI check. Add a website to get a score.${agency ? '' : ' A free listing gives AI something to read about the business.'}</p>`)
+      : `<p class="notice" role="status">We could only run the AI check. Add a website to get a score.${agency ? '' : ' A free listing gives AI something to read about your business.'}</p>`)
     : '';
   // A score that leaves out the AI part is marked as partial, and never set beside an earlier score.
   const partial = isPartialScore(grade);
@@ -1226,7 +1507,7 @@ export function reportPage(storedGrade, opts = {}) {
   // Shown only when the results include reviews-visible, so scores are never compared across the change in points.
   const hasReviewsCheck = resultsOf(grade).some(r => r && r.id === 'reviews-visible');
   const prev = Number.isInteger(grade.previousScore) && scored && grade.recheckedAt && !partial && hasReviewsCheck
-    ? `<p class="grade-prev">Your score was ${grade.previousScore} before. It is ${s.score} now.</p>`
+    ? `<p class="grade-prev">Your score was ${grade.previousScore} before. It&#39;s ${s.score} now.</p>`
     : '';
 
   const top = `<div class="grade-top">
@@ -1241,6 +1522,7 @@ export function reportPage(storedGrade, opts = {}) {
     ${reachLine}
     <h1>${h(i.name)}</h1>
     <p class="grade-where">${h(i.service)} in ${h(i.city)}, ${h(i.state)}</p>
+    ${questionLine(grade)}
     ${failedLine}${failedLine ? `\n    <p class="hint grade-failed-note">${h(failedNote(s.counted))}</p>` : ''}
     ${noWebsite}
     ${prev}
@@ -1276,6 +1558,9 @@ export function reportPage(storedGrade, opts = {}) {
     ? '<p class="notice saved-note" role="status">Your full report is open.</p>'
     : '';
 
+  // Final read item 22: the watch offer sits right after "Who AI named" / "The other businesses AI named", never last.
+  const watch = full ? watchBlock(grade, opts) : '';
+  // Final read item 23: "Want help?" comes after "Ask for reviews".
   const fullPart = full
     ? `<div class="grade-full" id="full-report">
   ${justOpened}
@@ -1284,6 +1569,9 @@ export function reportPage(storedGrade, opts = {}) {
   ${allChecks(grade, { agency })}
   ${answersSection(grade, { now })}
   ${fixKit(grade, contactEmail, { offer: !prepared && !agency })}
+  ${fixPack(grade, contactEmail, { print })}
+  ${reviewKit(grade, { linkError: opts.reviewLinkError, linkValue: opts.reviewLinkValue, saved: opts.reviewLinkSaved === true, removed: opts.reviewLinkRemoved === true })}
+  ${!prepared && !agency ? helpOffer(contactEmail) : ''}
   ${recheckBlock(grade, rechecking)}
 </div>`
     : leadForm(grade, { values: leadValues, errors: leadErrors });
@@ -1303,13 +1591,21 @@ export function reportPage(storedGrade, opts = {}) {
   });
 
   // Requirement 13 (full report): who AI named across every answer, and the sites the answers used.
-  const agencySections = full ? `${voiceSection(grade)}\n${sitesSection(grade)}` : '';
+  // Named competitors (add-on): "The other businesses AI named" right under the table, counts and places from the
+  // stored answers only, no quotes. The agency report and the printout leave out the sentence about the owner's own
+  // checks.
+  const voice = full ? voiceSection(grade) : '';
+  const agencySections = full
+    ? `${voice}\n${competitorReasons(grade, { agency: agency || print })}${watch ? `\n${watch}` : ''}\n${sitesSection(grade)}`
+    : '';
+  // Final read item 21: jump links under the score, each only when its section is on the page.
+  const jumps = full && !print ? onThisPage({ voice: voice !== '', watch: watch !== '' }) : '';
 
   // On screen "Who AI named" and "Sites AI used" come right after the score box (batch 6 item 5). On paper the health
   // map comes first, so the score box and the map share page 1 (batch 6 fix B item 1).
   const afterTop = print ? `${healthMap}\n${agencySections}` : `${agencySections}\n${healthMap}`;
   const body = `<section class="grade-report">
-${top}
+${top}${jumps ? `\n${jumps}` : ''}
 ${afterTop}
 ${aiFree(grade, { googleLive, requester, now, secondPending })}
 ${claim}
@@ -1321,7 +1617,7 @@ ${foot}
   return page(`AI Visibility Check for ${i.name}`, body, {
     refresh: rechecking || secondPending.length > 0 || body.includes('The other questions are still being answered.'),
     // The orb's turning particles: a small script loaded after the page; the report reads the same without it.
-    scripts: [HEALTH_ORB_SCRIPT, HEALTH_DRILL_SCRIPT, HEALTH_INTERACT_SCRIPT, HEALTH_SCAN_SCRIPT],
+    scripts: [HEALTH_ORB_SCRIPT, HEALTH_DRILL_SCRIPT, HEALTH_INTERACT_SCRIPT, HEALTH_SCAN_SCRIPT, REPORT_TOOLS_SCRIPT],
     // Fix B item 4: no "List your business free" header button on an agency's report.
     navCta: !agency,
   });
@@ -1329,17 +1625,61 @@ ${foot}
 
 /** The one-time scan when the health map first comes into view (2.10; decoration only). */
 export const HEALTH_SCAN_SCRIPT = '/js/health-scan.js';
+/** Final read items 21 and 27: the health list's "Show all" on phones and the card's Print button (optional). */
+export const REPORT_TOOLS_SCRIPT = '/js/report-tools.js';
+
+/**
+ * Final read item 20: one sentence under the business name: what we asked, and that we read the website.
+ * 'We asked Claude "Who are the best plumbers in Nashville, TN? Name your top 5." and checked your website for what AI
+ * reads.' The question is the one really asked (the first stored answer's), else the one we would ask.
+ */
+export function questionLine(grade) {
+  const i = grade?.input ?? {};
+  const state = grade?.aiMain?.state;
+  const asked = state !== 'not_connected' && state !== 'off';
+  const first = freeAnswersOf(aiOf(grade))[0];
+  let question = typeof first?.prompt === 'string' && first.prompt.trim() !== '' ? first.prompt.trim() : '';
+  if (!question && asked) {
+    try {
+      question = freeQuestion(i);
+    } catch {
+      question = '';
+    }
+  }
+  const label = grade?.aiMain?.label || (first ? providerLabel(first.provider) : 'Claude');
+  const site = Boolean(i.website);
+  if (asked && question) {
+    // Inside a sentence: "the demo assistant", never "We asked The demo assistant" (V253).
+    // Review 5 item C3: a question that ends in ".", "?" or "!" gets no second period after the closing quote.
+    const end = site ? ' and checked your website for what AI reads.' : (/[.?!]$/u.test(question) ? '' : '.');
+    return `<p class="hint grade-asked">${h(`We asked ${midSentence(label)} "${question}"${end}`)}</p>`;
+  }
+  return site ? `<p class="hint grade-asked">${h('We checked your website for what AI reads.')}</p>` : '';
+}
+
+/** Final read item 21: the "On this page" links. Words to paste and Ask for reviews are always in the full report. */
+export function onThisPage({ voice = false, watch = false } = {}) {
+  const links = [
+    voice ? ['#who-ai-named', 'Who AI named'] : null,
+    ['#words-to-paste', 'Words to paste'],
+    ['#review-kit', 'Ask for reviews'],
+    watch ? ['#monthly-watch', 'Monthly watch'] : null,
+  ].filter(Boolean);
+  return `<nav class="grade-jumps" aria-label="On this page">
+  <p><strong>On this page:</strong> ${links.map(([href, text]) => `<a href="${href}">${h(text)}</a>`).join(' &middot; ')}</p>
+</nav>`;
+}
 
 /** Batch 6 item 1: on paper the score cards list only what needs work; this line says where the rest are. */
 export const PRINT_CARDS_NOTE = 'Only checks that need work are listed below. Every check is in "Health of your setup" above.';
 /** Batch 6 fix B item 1: on paper the health list lists only the rows that are not green. */
-export const PRINT_HEALTH_NOTE = 'Only the rows that are not green are listed here. Everything else passed.';
+export const PRINT_HEALTH_NOTE = "Only the rows that aren't green are listed here. Everything else passed.";
 /** Batch 6 fix B item 5: a check that earned every point but has a fix to make it better. */
 export const FULL_POINTS_TIP = 'Full points, one fix below';
 /** Batch 6 item 3: the printed footer has no link to click, so it says what to do in words. */
 export const PRINT_FOOTER_TAIL = 'so check again after you make fixes.';
-/** Batch 6 item 9. */
-export const PRINT_FOR_CLIENTS = 'Use the print page for clients; the web page above is for you.';
+/** Final read item 31: the line at "Prepared by" (it replaces batch 6 item 9's "Use the print page for clients"). */
+export const PREPARED_BY_HINT = 'Printing for a client? Add your company name here and it shows on the printout.';
 /** Batch 6 item 8: the last sentence of "How we checked". Never a promise that AI will name a business. */
 export const SNAPSHOT_LINE = 'AI answers change from day to day, so this is a snapshot, not a ranking.';
 
@@ -1378,8 +1718,15 @@ export function voiceSummary(grade) {
   const own = rows.find(r => r.own);
   const everywhere = rows.filter(r => !r.own && r.count === total).length;
   const lead = everywhere === 0 ? ''
-    : `${capFirst(countWord(everywhere))} ${everywhere === 1 ? 'competitor was' : 'competitors were'} named in every answer. `;
-  return `${lead}You were named in ${own ? own.count : 0} of ${total}.`;
+    // Final read item 13: "other businesses", one name for them across the report.
+    : `${capFirst(countWord(everywhere))} ${everywhere === 1 ? 'other business was' : 'other businesses were'} named in every answer. `;
+  return `${lead}You were named in ${allOrCount(own ? own.count : 0, total)}.`;
+}
+
+/** Review 5 item C7: a count in a sentence: "both" (2 of 2), "all 4" (4 of 4), else "2 of 4". */
+export function allOrCount(x, n) {
+  if (n >= 2 && x === n) return n === 2 ? 'both' : `all ${n}`;
+  return `${x} of ${n}`;
 }
 
 /**
@@ -1439,21 +1786,35 @@ export function voiceSection(grade) {
   // Fix B item 6: with one answer there is nothing to rank, so a plain sentence instead of the table.
   if (total === 1) {
     return `<section class="grade-voice">
-  <h2>${h('Who AI named, across 1 answer')}</h2>
+  <h2 id="who-ai-named">${h('Who AI named, across 1 answer')}</h2>
   <p class="grade-voice-summary">${h(oneAnswerLine(rows))}</p>
 </section>`;
   }
   const from = answersFromLine(grade);
   const summary = voiceSummary(grade);
+  const scoreLine = scoreCountsLine(grade);
   return `<section class="grade-voice">
-  <h2>${h(`Who AI named, across ${total} ${total === 1 ? 'answer' : 'answers'}`)}</h2>${from ? `\n  <p class="hint">${h(from)}</p>` : ''}${summary ? `\n  <p class="grade-voice-summary">${h(summary)}</p>` : ''}
+  <h2 id="who-ai-named">${h(`Who AI named, across ${total} ${total === 1 ? 'answer' : 'answers'}`)}</h2>${from ? `\n  <p class="hint">${h(from)}</p>` : ''}${summary ? `\n  <p class="grade-voice-summary">${h(summary)}</p>` : ''}
   <table class="grade-voice-table">
     <thead><tr><th scope="col">Business</th><th scope="col">Answers that named it</th></tr></thead>
     <tbody>
       ${body}
     </tbody>
-  </table>
+  </table>${scoreLine ? `\n  <p class="hint grade-voice-score">${h(scoreLine)}</p>` : ''}
 </section>`;
+}
+
+/**
+ * Final read item 29: under the table, how the score counts, so "2 of 4" in the table and "1 of 2" in the score don't
+ * look like a contradiction: "Your score counts only the first question, asked 2 times: 1 of 2." '' with no answer to
+ * the first question.
+ */
+export function scoreCountsLine(grade) {
+  const free = freeAnswersOf(aiOf(grade));
+  const n = free.length;
+  if (n === 0) return '';
+  const x = free.filter(a => a.named === true).length;
+  return `Your score counts only the first question, asked ${n === 1 ? 'once' : `${n} times`}: ${allOrCount(x, n)}.`;
 }
 
 /** 13.2: "Sites AI used to answer", only from the sources stored on the answers. */
@@ -1485,9 +1846,10 @@ function downloadBlock(grade) {
   return `<section class="grade-download">
   <h2>Share this report</h2>
   <p><a class="button" href="/grade/${id}/print">Print or save as PDF</a> <a href="/grade/${id}/data.csv">Download data (CSV)</a></p>
-  <p class="hint">"Print or save as PDF" opens a clean page for printing. Choose "Save as PDF" in your browser's print window. ${PRINT_FOR_CLIENTS}</p>
+  <p class="hint">"Print or save as PDF" opens a clean page for printing. Choose "Save as PDF" in your browser's print window.</p>
   <form method="POST" action="/grade/${id}/prepared-by" class="grade-prepared">
     <label for="prepared-by">Prepared by (optional, shows on the downloaded report)</label>
+    <p class="hint">${h(PREPARED_BY_HINT)}</p>
     <input id="prepared-by" name="preparedBy" type="text" maxlength="${PREPARED_BY_MAX}" value="${h(prepared)}" autocomplete="organization">
     <button type="submit" class="button-secondary">Save</button>
   </form>
@@ -1588,7 +1950,7 @@ export function reportCsvFor(grade) {
 export function failedNote(counted) {
   const lead = counted === 1 ? '1 check makes up your score.' : `${counted} checks make up your score.`;
   // Batch 6 nit 13: "the map", not "the lights" (jargon).
-  return `${lead} The map also shows extra checks that don't count toward your score.`;
+  return `${lead} The health map below also shows extra checks that don't count toward your score.`;
 }
 
 /**
@@ -1690,7 +2052,7 @@ export function messagePage(title, message, link = { href: '/grade', text: 'Back
   return page(title, body);
 }
 
-export const notFoundPage = () => messagePage('Page not found', 'We could not find that report. It may have been removed. Reports are deleted after 90 days.');
+export const notFoundPage = () => messagePage('Page not found', "We couldn't find that report. It may have been removed. Reports are deleted after 90 days.");
 
 /** What the Grader reads and why. */
 export function aboutPage({ contactEmail = '', userAgent = '', indexable = false, canonical = '' } = {}) {
@@ -1701,7 +2063,7 @@ export function aboutPage({ contactEmail = '', userAgent = '', indexable = false
   <ul>
     <li>Our server visits the website once per check. It reads the home page, /robots.txt and /llms.txt. Each is read at most once per check.</li>
     <li>It reads public pages only, on the public internet.</li>
-    <li>It does not log in, fill in forms, run scripts or send cookies.</li>
+    <li>It doesn't log in, fill in forms, run scripts or send cookies.</li>
     ${userAgent ? `<li>Our visits identify themselves as: <code>${h(userAgent)}</code></li>` : ''}
   </ul>
   <h2>What we ask AI</h2>
@@ -1709,10 +2071,10 @@ export function aboutPage({ contactEmail = '', userAgent = '', indexable = false
     <li>We ask Claude up to 3 questions. We ask the first question up to 3 times, because AI answers change. The questions name the kind of business and the city, never the business name.</li>
     <li>When it's switched on, we use Google's Gemini as a checker to see whether each answer names the business. Each answer, with the business name, city and state, is sent to it for that. Otherwise we look for the name in the answer ourselves.</li>
     <li>When we can, ChatGPT, Gemini, Grok and Perplexity are asked the same questions so the answers can be compared. Only Claude's answers to the first question count toward the score.</li>
-    <li>The person who ran the check can also see what Google's AI says right now. It is private to them, and we never save it, score it or share it.</li>
+    <li>The person who ran the check can also see what Google's AI says right now. It's private to them, and we never save it, score it or share it.</li>
   </ul>
   <h2>Your report</h2>
-  <p>Reports are not listed in search engines and are deleted after 90 days. To ask us to remove one sooner, ${contactLink(contactEmail, contactEmail ? `email ${contactEmail}` : 'use the contact details on our About page')}.</p>
+  <p>Reports aren't listed in search engines and are deleted after 90 days. To ask us to remove one sooner, ${contactLink(contactEmail, contactEmail ? `email ${contactEmail}` : 'use the contact details on our About page')}.</p>
   <p><a href="/grade">Check a business</a></p>
 </section>`;
   return page('About the AI Visibility Check', body, indexable === true

@@ -468,12 +468,13 @@ test('Requirement 13: the full report has share of voice, evidence and downloads
   const base = `http://127.0.0.1:${server.address().port}`;
 
   const report = await (await fetch(`${base}/grade/${g.id}`)).text();
-  assert.match(report, /<h2>Who AI named, across 1 answer<\/h2>/);
+  // Final read item 21: the heading carries the jump link's id.
+  assert.match(report, /<h2 id="who-ai-named">Who AI named, across 1 answer<\/h2>/);
   // Batch 6 fix B item 6: with one answer a plain sentence, not a "0 of 1" table.
   assert.match(report, /<p class="grade-voice-summary">The one answer didn(?:'|&#39;)t name you[^<]*\.<\/p>/);
   assert.equal(/<section class="grade-voice">[\s\S]*?<table/.test(report.split('<section class="grade-sites">')[0]), false);
-  // Batch 6 item 6: the reviewers' wording, with the report's one time zone label.
-  assert.match(report, /<p class="hint grade-evidence">Evidence: Claude stub, [^<]+ C[SD]T, live web search on\.<\/p>/);
+  // Batch 6 item 6: the reviewers' wording. Final read item 35: the date only, with no time and no time zone letters.
+  assert.match(report, /<p class="hint grade-evidence">Evidence: Claude stub, [A-Z][a-z]{2} \d{1,2}, \d{4}, live web search on\.<\/p>/);
   assert.ok(report.includes(`href="/grade/${g.id}/print">Print or save as PDF</a>`), 'K18');
   assert.ok(report.includes(`href="/grade/${g.id}/data.csv">Download data (CSV)</a>`));
   assert.ok(report.includes("<p>These answers didn't list their sources.</p>"));

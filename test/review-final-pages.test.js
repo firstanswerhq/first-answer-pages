@@ -144,7 +144,8 @@ test('V134: the score itself is unchanged by the notice', () => {
 test('V135: one hint under "Score by area" says how the score relates to the points', () => {
   const g = grade();
   const s = scoreGrade(g.results);
-  const hint = `You earned ${s.earned} of the ${s.available} points we checked. That is ${s.score} out of 100.`;
+  // Final read item 19: "That's", a contraction.
+  const hint = `You earned ${s.earned} of the ${s.available} points we checked. That's ${s.score} out of 100.`;
   assert.equal(s.score, 83);
   for (const html of [locked(g), open(g)]) {
     assert.ok(html.includes(`<p class="hint">${hint}</p>`));
@@ -244,7 +245,8 @@ test('V140: Claude did not answer: one sentence, not three that repeat each othe
   assert.equal(html.includes('You can run the check again later'), false);
   // Not connected keeps its sentence.
   const off = locked(grade({ ...g, aiMain: { provider: 'anthropic', label: 'Claude', state: 'not_connected' } }));
-  assert.ok(off.includes("We couldn't ask AI this time. The AI check is not connected yet."));
+  // Final read item 19: contractions on the report.
+  assert.ok(off.includes("We couldn't ask AI this time. The AI check isn't connected yet."));
 });
 
 // ---- V141 ----------------------------------------------------------------------------------------------------

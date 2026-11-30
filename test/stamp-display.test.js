@@ -154,7 +154,8 @@ test('stamp title shows the Chicago date and sits outside the details block', ()
 
 test('hash and verify link are inside details after the summary, not in the title', () => {
   const href = `/api/verify/${listing.id}?hash=${hash}`;
-  assert.ok(detailsBlock.startsWith('<summary>Details for AI tools</summary>'));
+  // Review 5 item C4: never "tools".
+  assert.ok(detailsBlock.startsWith('<summary>Details for AI assistants</summary>'));
   assert.ok(detailsBlock.includes(`data-hash="${hash}"`));
   assert.ok(detailsBlock.includes(`href="${href}"`));
   assert.ok(!titleP.includes(hash));
@@ -198,7 +199,7 @@ const base = `http://127.0.0.1:${server.address().port}`;
 after(async () => {
   server.closeAllConnections?.();
   await new Promise(resolve => server.close(resolve));
-  await fs.rm(dir, { recursive: true, force: true });
+  await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
 
 test('HTTP: page shows the Chicago date while the API and JSON-LD keep verifiedDate', async () => {

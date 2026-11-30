@@ -15,6 +15,8 @@
 import { normalizeForMatch } from './seance.js';
 import { registeredDomain, sameSite, pageKey, SHARED_DOMAINS } from './name-match.js';
 import { formatRunTime } from './seance-html.js';
+import { listName, isOwnerName } from './competitor-name.js';
+import { plainName } from './text-clean.js';
 
 /** The answers that came back with text: the same set for share of voice, sites, and the CSV (batch 4 Y4). */
 export const answersOf = grade => (Array.isArray(grade?.ai) ? grade.ai : [])
@@ -27,7 +29,9 @@ export const answersOf = grade => (Array.isArray(grade?.ai) ? grade.ai : [])
  */
 export function shareOfVoice(grade) {
   const answers = answersOf(grade);
-  const ownName = String(grade?.input?.name ?? '').trim();
+  // Review 5 item A7: the owner's name as one plain line (no direction or tag characters).
+  const rawOwn = String(grade?.input?.name ?? '');
+  const ownName = plainName(rawOwn);
   const ownKey = normalizeForMatch(ownName);
   const counts = new Map();
   counts.set('\u0000own', { name: ownName, count: 0, own: true });
@@ -38,9 +42,19 @@ export function shareOfVoice(grade) {
       if (typeof raw !== 'string' || raw.trim() === '') continue;
       const key = normalizeForMatch(raw);
       if (!key) continue;
-      const id = key === ownKey ? '\u0000own' : key;
-      seen.add(id);
-      if (!counts.has(id)) counts.set(id, { name: raw.trim(), count: 0, own: false });
+      if (key === ownKey) {
+        seen.add('\u0000own');
+        continue;
+      }
+      // Review 5 item A6: a near-misspelling of the owner's own name ("Zephyr Plumbng") is not another business.
+      // It is left out of the table rather than counted for the owner, so the "you" row stays the AI's own count.
+      if (isOwnerName(raw, rawOwn)) continue;
+      // Review 4 item 1, review 5 item A1: answer text that is not a business name ("Rooter-Man (Avoid", "Top pick")
+      // is never a row, here, in "The other businesses AI named" or in an answer's own list (one helper).
+      const name = listName(raw);
+      if (!name) continue;
+      seen.add(key);
+      if (!counts.has(key)) counts.set(key, { name, count: 0, own: false });
     }
     for (const id of seen) counts.get(id).count += 1;
   }
@@ -144,13 +158,15 @@ export function sitesUsed(grade) {
   return { hasSources: rows.length > 0, rows, gaps, searchAnswers: answers.length, fromMemory };
 }
 
+const EVIDENCE_DAY = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric' });
+
 /**
- * A time as "Nov 24, 2026, 12:00 PM CST": the same words and time zone label as every other time on the report
- * (batch 6 item 6: the footer said CST while the evidence said CT).
+ * A date as "Nov 24, 2026" (the Chicago day). Final read item 35: times on the report show the date only, with no
+ * time zone letters (this replaces batch 6 item 6's "12:00 PM CST").
  */
 export function evidenceTime(iso) {
   if (typeof iso !== 'string' || !Number.isFinite(Date.parse(iso))) return '';
-  return formatRunTime(iso);
+  return EVIDENCE_DAY.format(new Date(iso));
 }
 
 /**
