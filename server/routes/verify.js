@@ -50,7 +50,7 @@ function contactHtml(email) {
 /** What the stamp does for a business. Shared by the owner page and the public page. */
 export const VERIFIED_BENEFITS = `<ul class="verify-benefits">
     <li><strong>Customers see proof.</strong> We confirmed the business phone is answered, and we checked a photo ID for the person who manages the listing.</li>
-    <li><strong>AI assistants are told.</strong> The page we publish for AI tools marks the business as verified and says what was checked. We cannot promise an AI will name any business, but it gives the AI a reason to trust this listing.</li>
+    <li><strong>AI assistants are told.</strong> The page we publish for AI assistants marks the business as verified and says what was checked. We can&#39;t promise an AI will name any business, but it gives the AI a reason to trust this listing.</li>
     <li><strong>You are listed first.</strong> Verified businesses appear above the others in their category.</li>
     <li><strong>It sets the real business apart.</strong> A fake listing that uses someone else's phone number cannot pass the phone check, so it can never carry the stamp.</li>
   </ul>`;

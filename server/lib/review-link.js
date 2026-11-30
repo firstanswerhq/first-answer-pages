@@ -60,6 +60,25 @@ function isRedirect(url) {
   return false;
 }
 
+/**
+ * A Maps link or a short link that is not a review page (review 5 item B1): any maps.google.com link with daddr or
+ * saddr, the bare maps.google.com host, and any Maps link whose path is not /maps/place/ or a writereview path (a map
+ * position "/maps/@36.1,-86.7,15z", "/maps/embed", "?cid=1"); a g.page or maps.app.goo.gl link with no path.
+ */
+function isNotReviewPage(url) {
+  const host = url.hostname.toLowerCase().replace(/^(?:www\.|m\.)/u, '');
+  const p = plainPath(url);
+  const bare = p === '' || p === '/';
+  if (host === 'g.page' || host === 'maps.app.goo.gl') return bare;
+  const maps = host === 'maps.google.com' || (/^google\.[a-z.]+$/u.test(host) && /^\/maps(?:\/|$)/u.test(p));
+  if (!maps) return false;
+  if (host === 'maps.google.com') {
+    for (const k of url.searchParams.keys()) if (['daddr', 'saddr'].includes(k.toLowerCase())) return true;
+    if (bare) return true;
+  }
+  return !(p.startsWith('/maps/place/') || p.includes('writereview'));
+}
+
 /** The parameter names of the query and of the #fragment, lower-cased. */
 function paramNames(url) {
   const names = new Set();
@@ -82,7 +101,7 @@ function checkedHref(text) {
     return '';
   }
   if (url.protocol !== 'https:' || url.username !== '' || url.password !== '' || url.port !== '') return '';
-  if (isDirections(url) || isRedirect(url)) return '';
+  if (isDirections(url) || isRedirect(url) || isNotReviewPage(url)) return '';
   const host = url.hostname.toLowerCase().replace(/^(?:www\.|m\.)/u, '');
   // On the path as it was written (still encoded), so "/local%2F..." is refused (review 4 item 9).
   if (host === 'search.google.com' && !url.pathname.toLowerCase().startsWith('/local/')) return '';
@@ -140,6 +159,7 @@ export function isReviewShaped(href) {
   }
   if (isDirections(url)) return false;
   if (isRedirect(url)) return false;
+  if (isNotReviewPage(url)) return false;
   const host = url.hostname.toLowerCase().replace(/^(?:www\.|m\.)/u, '');
   const path = plainPath(url);
   // search.google.com needs "/local/" as written, never an encoded "/local%2F" (review 4 item 9).

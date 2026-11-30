@@ -87,14 +87,19 @@ export function createGradeRouter(ctx) {
     return list.split('.').filter(id => ID_PATTERN.test(id));
   };
   // The review kit's one-time "Saved." / "Removed." notice (review 4 item 7): a cookie for this report's path only,
-  // two minutes long, HttpOnly, cleared when the report reads it. It holds only the report id and one word.
+  // two minutes long, HttpOnly, cleared when the report reads it. It holds only the report id, one word and (review 5
+  // item B2) an HMAC of the two made with the grader secret, so only this server can say "Saved." or "Removed.".
   const REVIEW_NOTICE_COOKIE = 'fap_rk';
-  const reviewNoticeCookie = (id, what, { clear = false } = {}) => `${REVIEW_NOTICE_COOKIE}=${clear ? '' : `${id}.${what}`}; Path=/grade/${id}; HttpOnly; SameSite=Lax; Max-Age=${clear ? 0 : 120}${production() ? '; Secure' : ''}`;
+  const noticeMac = (id, what) => createHmac('sha256', String(secret())).update(`review-notice:${id}.${what}`).digest('base64url');
+  const reviewNoticeCookie = (id, what, { clear = false } = {}) => `${REVIEW_NOTICE_COOKIE}=${clear ? '' : `${id}.${what}.${noticeMac(id, what)}`}; Path=/grade/${id}; HttpOnly; SameSite=Lax; Max-Age=${clear ? 0 : 120}${production() ? '; Secure' : ''}`;
   const reviewNoticeOf = (req, id) => {
     const value = readCookie(req.headers.cookie, REVIEW_NOTICE_COOKIE);
     if (typeof value !== 'string') return '';
-    const [cookieId, what] = value.split('.');
-    return cookieId === id && (what === 'saved' || what === 'removed') ? what : '';
+    const [cookieId, what, mac, extra] = value.split('.');
+    if (extra !== undefined || cookieId !== id || (what !== 'saved' && what !== 'removed') || typeof mac !== 'string') return '';
+    const want = Buffer.from(noticeMac(id, what));
+    const got = Buffer.from(mac);
+    return want.length === got.length && timingSafeEqual(want, got) ? what : '';
   };
   const mineCookie = ids => {
     const list = ids.filter(id => ID_PATTERN.test(id)).slice(0, MINE_MAX).join('.');
@@ -184,7 +189,7 @@ export function createGradeRouter(ctx) {
       const honeypot = typeof body.nickname === 'string' && body.nickname.trim() !== '';
       if (honeypot || !checkFormStamp(secret(), body.t, now()).ok) {
         return formPage(res, 422, {
-          values: checked.values, errors: { form: 'That did not go through. Please check your details and send the form again.' },
+          values: checked.values, errors: { form: "That didn't go through. Please check your details and send the form again." },
         });
       }
       if (!checked.ok) return formPage(res, 422, { values: checked.values, errors: checked.errors });

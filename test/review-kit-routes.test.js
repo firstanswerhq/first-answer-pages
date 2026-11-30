@@ -93,7 +93,8 @@ test('POST with a Google link stores the parsed address, says "Saved." and offer
   assert.equal(res.headers.get('location'), `/grade/${ID}#review-kit`);
   assert.equal((await env.ctx.grader.get(ID)).reviewLink, 'https://g.page/r/Abc/review');
   const notice = noticeCookie(res);
-  assert.equal(notice, `fap_rk=${ID}.saved`);
+  // Review 5 item B2: the value carries an HMAC after the word.
+  assert.ok(notice.startsWith(`fap_rk=${ID}.saved.`), notice);
   const first = await openReport(env, notice);
   const open = await first.text();
   assert.ok(open.includes(esc(SAVED_LINE)));
@@ -220,7 +221,7 @@ test('review2 2: "Saved." after a save, "Removed." after a removal, and neither 
   assert.equal((await open(`fap_rk=${ID}.removed`)).includes(esc(REMOVED_LINE)), false);
   const remove = await post(env, { reviewLink: '' });
   assert.equal(remove.headers.get('location'), `/grade/${ID}#review-kit`);
-  assert.equal(noticeCookie(remove), `fap_rk=${ID}.removed`);
+  assert.ok(noticeCookie(remove).startsWith(`fap_rk=${ID}.removed.`), noticeCookie(remove));
   const after = await open(noticeCookie(remove));
   assert.ok(after.includes(esc(REMOVED_LINE)));
   assert.equal(after.includes(esc(SAVED_LINE)), false);
@@ -305,4 +306,35 @@ test('the reviews check result and the score are the same before and after a lin
   const after = await env.ctx.grader.get(ID);
   assert.deepEqual(after.results, before.results);
   assert.deepEqual(after.score, before.score);
+});
+
+// ---- review 5 part B (2026-11-30) ------------------------------------------------------------------------------------
+
+test('review5 B1: Maps links that are not a review page get the usual refused-link message', async () => {
+  for (const bad of ['https://maps.google.com/?daddr=b', 'https://maps.google.com/', 'https://www.google.com/maps/@36.1,-86.7,15z',
+    'https://www.google.com/maps/embed?pb=1', 'https://g.page/']) {
+    const env = await startEnv();
+    const res = await post(env, { reviewLink: bad });
+    assert.equal(res.status, 422, bad);
+    assert.ok((await res.text()).includes(esc(LINK_ERROR)), bad);
+    assert.equal(Object.hasOwn(await env.ctx.grader.get(ID), 'reviewLink'), false, bad);
+  }
+});
+
+test('review5 B2: a notice cookie that this server did not sign shows nothing', async () => {
+  const env = await startEnv();
+  const open = async notice => (await (await openReport(env, notice)).text());
+  const save = await post(env, { reviewLink: GOOGLE });
+  const signed = noticeCookie(save);
+  assert.ok(signed.startsWith(`fap_rk=${ID}.saved.`));
+  // A link is stored, so "saved" would agree; only the signed cookie shows the line.
+  for (const forged of [`fap_rk=${ID}.saved`, `fap_rk=${ID}.saved.AAAA`, `${signed}x`, `${signed}.extra`, signed.replace('.saved.', '.removed.')]) {
+    const page = await open(forged);
+    assert.equal(page.includes(esc(SAVED_LINE)), false, forged);
+    assert.equal(page.includes(esc(REMOVED_LINE)), false, forged);
+  }
+  assert.ok((await open(signed)).includes(esc(SAVED_LINE)));
+  // A "removed" cookie made by hand never shows "Removed." while the link is still stored.
+  const mac = signed.split('.').pop();
+  assert.equal((await open(`fap_rk=${ID}.removed.${mac}`)).includes(esc(REMOVED_LINE)), false);
 });

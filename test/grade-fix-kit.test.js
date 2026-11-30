@@ -72,7 +72,8 @@ test('examples: title shortening order, llms draft and robots lines', () => {
   );
   const summary = suggestedSummary({ name: 'Acme Roofing', service: 'Roofers', city: 'Nashville', state: 'TN', phone: '(615) 555-0100' });
   // Final read item 16: never "and nearby areas".
-  assert.equal(summary, 'Acme Roofing: roofers in Nashville, TN. Call (615) 555-0100 today. Serving Nashville, TN.');
+  // Review 5 item C8: the summary already names the city, so no "Serving Nashville, TN." after it.
+  assert.equal(summary, 'Acme Roofing: roofers in Nashville, TN. Call (615) 555-0100 today.');
   const draft = llmsDraft({ name: 'Acme Roofing', service: 'Roofers', city: 'Nashville', state: 'TN', phone: '(615) 555-0100', hours: ['Mo-Fr 08:00-17:00'] });
   assert.match(draft, /^# Acme Roofing\n/);
   assert.match(draft, /- Hours: Mo-Fr 08:00-17:00/);

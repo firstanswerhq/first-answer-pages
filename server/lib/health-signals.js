@@ -34,7 +34,8 @@ const REASONS = Object.freeze({
   noWebsite: 'No website given.',
   unreadable: "We couldn't read your home page.",
   // Q3: one wording for a page built by scripts, with no jargon, used on every row.
-  script: "Your page loads its words in a way some AI tools can't read.",
+  // Review 5 item C4: never "tools".
+  script: "Your page loads its words in a way some AI assistants can't read.",
   failed: "We couldn't work this one out this time.",
   oldReport: 'This report was made before this check existed. Run a new check to see it.',
   // Reader review R11: about the owner's report, not about our setup.
@@ -95,8 +96,9 @@ export const FIXES = Object.freeze({
   saysWhereYouWork: 'Say which city and areas you serve in the text of your home page.',
   // Final read item 25: the pack has one ready to paste.
   answersQuestions: "Add a short questions-and-answers section with what customers ask, like prices and hours. There's one ready to paste further down this page.",
-  pagePerService: 'Give each main service its own page with a plain description, so people and AI tools can find the exact thing you do.',
-  recentlyUpdated: 'Update your website now and then and keep your sitemap dates current, so people and AI tools can tell it is looked after.',
+  // Review 5 items C2 and C4: "AI assistants", never "tools"; contractions.
+  pagePerService: 'Give each main service its own page with a plain description, so people and AI assistants can find the exact thing you do.',
+  recentlyUpdated: "Update your website now and then and keep your sitemap dates current, so people and AI assistants can tell it's looked after.",
   googleFound: 'Add or claim your free Google Business Profile so your name, phone number and hours show on Google.',
   googleOpen: 'Your Google profile says you are closed. If that is wrong, fix the status in your Google Business Profile.',
   googleCategory: 'Check the main category on your Google profile and pick the one that best matches what you do.',
@@ -120,7 +122,7 @@ export const FIXES = Object.freeze({
   linkInstagram: 'If you have an Instagram page, link to it from your website so customers can find you.',
   linkTikTok: 'If you have a TikTok page, link to it from your website so customers can find you.',
   listed: 'Claim your free listing on First Answer Pages so customers have one simple page with your details.',
-  verified: 'Verify your listing with a phone code and a photo ID so customers know it is really you.',
+  verified: "Verify your listing with a phone code and a photo ID so customers know it's really you.",
   listingMatches: 'Make the phone number and address on your listing the same as on your website.',
   listingWebsite: 'Add your website address to your listing so people can go from the directory to your site.',
   // Requirement 12: what to do, never "the business may have closed".
@@ -215,7 +217,7 @@ function wordsInPageSignal({ input, facts, found }) {
   // Never red: a page built by scripts cannot be told apart from a page that is missing the words. The label and the
   // reason say which case it is (reader reviews R5, Q3, Q4).
   if (facts.scriptBuilt) {
-    return partly('wordsInPage', 'Hard for some AI tools to read', FIXES.wordsInPage, { reason: REASONS.script });
+    return partly('wordsInPage', 'Hard for some AI assistants to read', FIXES.wordsInPage, { reason: REASONS.script });
   }
   const reason = !nameIn && !phoneIn ? "We couldn't find your business name or phone number in your page's text."
     : !nameIn ? "We couldn't find your business name in your page's text."

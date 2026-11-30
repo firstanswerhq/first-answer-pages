@@ -3,6 +3,7 @@
 
 import { stripAddressTail } from './schema.js';
 import { usAddressStyle } from './address-style.js';
+import { plainName } from './text-clean.js';
 
 const TITLE_MAX = 60;
 const SUMMARY_MAX = 160;
@@ -25,7 +26,9 @@ function cutAtWord(s, max) {
 
 function clean(found = {}) {
   return {
-    name: tidy(found.name),
+    // Review 5 item A7: the business name as one plain line (no direction or tag characters) in every kit output,
+    // the business label's JSON-LD included.
+    name: plainName(found.name),
     service: tidy(found.service),
     city: tidy(found.city),
     state: tidy(found.state).toUpperCase(),
@@ -90,9 +93,12 @@ export function suggestedSummary(found) {
   if (where) s += `${f.service ? ' in' : ':'} ${where}`;
   s += '.';
   if (f.phone) s += ` Call ${f.phone} today.`;
-  if (f.city) {
-    // Final read item 16: only the place the owner typed, never "and nearby areas".
-    const extra = ` Serving ${where}.`;
+  // Final read item 16: only the place the owner typed, never "and nearby areas". Review 5 item C8: the summary
+  // already names the city, so "Serving ..." is added only for a service area the owner typed that is not the city.
+  const area = tidy(found?.serviceArea);
+  const same = t => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  if (area && same(area) !== same(f.city) && same(area) !== same(where)) {
+    const extra = ` Serving ${area}.`;
     if (len(s + extra) <= SUMMARY_MAX) s += extra;
   }
   return cutAtWord(s, SUMMARY_MAX);
@@ -207,6 +213,8 @@ export const PACK_HEADINGS = Object.freeze({
   faq: 'FAQ for your website',
   markup: 'Hidden FAQ code for your website (for your web person)',
 });
+/** Final read item 4, review 5 item C11: the FAQ heading with no website, on the page and in the text file alike. */
+export const PACK_FAQ_NO_WEBSITE_TITLE = 'FAQ for when you have a website';
 /** In the text download the code is bare JSON, so the file holds no HTML tags; this line says how to use it. */
 export const FAQ_JSON_TEXT_NOTE = "This is code for your website. Give it to whoever looks after your website, to add to the same page as the questions and answers above. Visitors won't see it. Only use it on a page that also shows those questions and answers.";
 /** In the text download (and the combined box) when the hidden FAQ code is left out for lack of a website. */
@@ -449,7 +457,9 @@ export function fixPackText(found, { markup = 'json' } = {}) {
   const gbp = gbpDescription(found);
   if (gbp) parts.push(`${PACK_HEADINGS.gbp}\n${gbp}`);
   const pairs = faqPairs(found);
-  parts.push(`${PACK_HEADINGS.faq}\n${faqText(pairs)}`);
+  // Review 5 item C11: with no website the heading is the page's own ("FAQ for when you have a website").
+  const faqHeading = packFacts(found).website !== '' ? PACK_HEADINGS.faq : PACK_FAQ_NO_WEBSITE_TITLE;
+  parts.push(`${faqHeading}\n${faqText(pairs)}`);
   // Final read item 4: the "We left out the hidden FAQ code" line is for the owner, so it is on the page, outside the
   // boxes, and never in this text. Item 6: the code's note is the one for the web person, in both forms.
   if (pairs.length >= FAQ_MIN_PAIRS && faqCodeOffered(found)) {

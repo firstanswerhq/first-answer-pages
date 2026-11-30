@@ -197,7 +197,7 @@ const TEXT_CHECKS = new Set(['one-headline', 'hours-shown', 'address-shown', 'ca
 /** Final read item 5: the reviews card when the home page only links to reviews. */
 export const REVIEWS_LINK_ONLY_TEXT = 'Your home page links to your reviews. AI reads reviews best when a few are written on the page itself.';
 // The one wording for a page built by scripts, the same as the health map's (high-tech-look Q3, Step 2 review V9).
-const SCRIPT_BUILT_REASON = "Your page loads its words in a way some AI tools can't read.";
+const SCRIPT_BUILT_REASON = "Your page loads its words in a way some AI assistants can't read.";
 const NO_WEBSITE = 'No website given';
 const UNREACHED = "We couldn't reach your website.";
 

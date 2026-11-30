@@ -18,6 +18,7 @@
 
 import { escapeHtml as h } from './html.js';
 import { signalRows, addressOneLine } from './health-signals.js';
+import { plainName } from './text-clean.js';
 import { addressParts } from './health-compare.js';
 
 // ---- the words -----------------------------------------------------------------------------------------------------
@@ -332,7 +333,8 @@ export function healthModel(grade, { score = null, aiRows = [], aiStatus = 'not_
     if (node.id === 'listing' && !old && !agency && grade.signals?.listing?.founding?.status === 'info') out.note = FOUNDING_NOTE;
     return out;
   });
-  return { name: String(input.name ?? ''), score: Number.isInteger(score) ? score : null, old, mains };
+  // Review 5 item A7: the orb's name as one plain line (no direction or tag characters).
+  return { name: plainName(input.name ?? ''), score: Number.isInteger(score) ? score : null, old, mains };
 }
 
 /** The Socials cluster's own line ("1 of 3 linked"), or "Not checked" with a reason for a report from before. */
@@ -389,10 +391,14 @@ function groupHtml(main, full, runNew, gradeId, contactEmail) {
   const parts = [];
   let cluster;
   let list = [];
+  let allGood = true;
+  // Review 5 item C9: print shows only rows that are not green, so a run of rows that are all green is marked and
+  // print leaves out its subheading too (never a subheading with nothing under it).
   const flush = () => {
     if (list.length === 0) return;
-    parts.push(`<ul class="health-rows">\n${list.join('\n')}\n</ul>`);
+    parts.push(`<ul class="health-rows${allGood ? ' health-rows-good' : ''}">\n${list.join('\n')}\n</ul>`);
     list = [];
+    allGood = true;
   };
   for (const sub of main.subs) {
     if ((sub.cluster ?? null) !== (cluster ?? null)) {
@@ -409,6 +415,7 @@ function groupHtml(main, full, runNew, gradeId, contactEmail) {
         if (CLUSTER_NOTES[cluster]) parts.push(`<p class="health-why">${h(CLUSTER_NOTES[cluster])}</p>`);
       }
     }
+    if (sub.status !== 'good') allGood = false;
     list.push(rowHtml(sub, full, runNew, gradeId, contactEmail));
   }
   flush();

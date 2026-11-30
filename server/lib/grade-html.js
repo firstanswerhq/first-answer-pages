@@ -15,8 +15,9 @@
 import { layout, escapeHtml as h } from './html.js';
 import { watchBlock, watchDay } from './watch-html.js';
 import { competitorReasons } from './named-competitors-html.js';
+import { listName } from './competitor-name.js';
 import {
-  reviewLinkFor, reviewTemplates, smsLengthWithoutName, fitsQr, INTRO_LINE, POLICY_LINE, NO_LINK_LINE, foundLinkLine,
+  reviewLinkFor, reviewTemplates, smsLengthWithoutName, fitsQr, INTRO_LINE, POLICY_LINE, NO_LINK_LINE, NO_LINK_NO_SITE_LINE, foundLinkLine,
   otherSiteLine, SAVE_HELP, REMOVE_HELP, SAVED_LINE, REMOVED_LINE, REMOVED_TO_SITE_LINE, PASTE_FOR_CARD, placeholderLine, COPY_LINE, TIP_WHAT_WENT_WRONG,
   CARD_TIPS, CARD_TIPS_HEADING, CARD_HOW, CARD_HELP, CARD_PRINT_HELP, TOO_LONG_LINE, NO_CARD_YET, plainName,
 } from './review-kit.js';
@@ -33,6 +34,7 @@ import { hasPlaceholder, REPLACE_CAPITALS } from './fix-kit.js';
 import {
   gbpDescription, gbpLeftOutNote, gbpOwnWordsWarning, faqPairs, faqText, faqJsonLd, fixPackText, faqCodeOffered,
   FAQ_MIN_PAIRS, FAQ_ADD_FIRST, FAQ_MARKUP_LINE, GBP_OWN_WORDS_NOTE, PACK_HEADINGS, ownWords, FAQ_CODE_NO_WEBSITE,
+  PACK_FAQ_NO_WEBSITE_TITLE,
 } from './fix-kit.js';
 import { registeredDomain } from './name-match.js';
 import {
@@ -447,21 +449,29 @@ function nameAsWritten(a, input) {
  * ranked them, with the business in its place. Without one: a plain list with no numbers.
  */
 function competitorList(a, input) {
-  const list = Array.isArray(a.competitors) ? a.competitors : [];
+  // Review 5 item A1: every other business's name goes through the one helper the "Who AI named" table and "The other
+  // businesses AI named" use (`listName`): answer text such as "Rooter-Man (Avoid" or "Top pick" is left out, and
+  // direction and tag characters are taken out. The owner's own name is one plain line too (item A7).
+  const list = (Array.isArray(a.competitors) ? a.competitors : []).map(listName).filter(Boolean);
   // The numbered rows are the main list only, as the AI ranked it; names from a later list are listed plainly below.
   const lists = mainList(a, input);
   if (lists) {
-    const rows = lists.rows.map(e => (e.own
-      ? `<li class="grade-you"><strong>${h(e.name)}</strong> (you)</li>`
-      : `<li>${h(e.name)}</li>`));
-    const also = lists.also.length > 0
-      ? `<p class="grade-others-heading">Also mentioned:</p><ul class="grade-competitors grade-competitors-plain">${lists.also.slice(0, 5).map(n => `<li>${h(n)}</li>`).join('')}</ul>`
+    const rows = lists.rows
+      .map(e => (e.own ? { own: true, name: plainName(e.name) } : { own: false, name: listName(e.name) }))
+      .filter(e => e.name !== '')
+      .map(e => (e.own
+        ? `<li class="grade-you"><strong>${h(e.name)}</strong> (you)</li>`
+        : `<li>${h(e.name)}</li>`));
+    const alsoNames = lists.also.map(listName).filter(Boolean).slice(0, 5);
+    const also = alsoNames.length > 0
+      ? `<p class="grade-others-heading">Also mentioned:</p><ul class="grade-competitors grade-competitors-plain">${alsoNames.map(n => `<li>${h(n)}</li>`).join('')}</ul>`
       : '';
+    if (rows.length === 0) return also;
     return `<ol class="grade-competitors">${rows.join('')}</ol>${also}`;
   }
   if (a.named && Number.isInteger(a.position) && a.position >= 1 && a.position - 1 <= list.length) {
     const items = list.map(n => `<li>${h(n)}</li>`);
-    items.splice(a.position - 1, 0, `<li class="grade-you"><strong>${h(nameAsWritten(a, input))}</strong> (you)</li>`);
+    items.splice(a.position - 1, 0, `<li class="grade-you"><strong>${h(plainName(nameAsWritten(a, input)))}</strong> (you)</li>`);
     return `<ol class="grade-competitors">${items.join('')}</ol>`;
   }
   if (list.length === 0) return '';
@@ -1155,8 +1165,8 @@ export const PACK_HELP = Object.freeze({
 export const PACK_ALL_TITLE = 'All three pieces together (to send to your web person)';
 /** Final read item 4: the combined box with two pieces in it. */
 export const PACK_BOTH_TITLE = 'Both pieces together (to send to your web person)';
-/** Final read item 4: the FAQ box's title for a business with no website. */
-export const PACK_FAQ_NO_WEBSITE_TITLE = 'FAQ for when you have a website';
+/** Final read item 4: the FAQ box's title for a business with no website (one constant, in fix-kit.js; review 5 C11). */
+export { PACK_FAQ_NO_WEBSITE_TITLE };
 /** The section's heading (final read item 10). */
 export const PACK_HEADING = 'Words to paste: Google profile and FAQ';
 /** The section's opening line. */
@@ -1275,7 +1285,9 @@ function reviewKit(grade, { linkError = '', linkValue, saved = false, removed = 
       <button type="button" class="copy-btn button" data-copy="${id}" hidden>Copy</button>
     </div>`;
   // Where the link came from, always (code fix 1, reader 2).
-  const from = source === 'none' ? NO_LINK_LINE
+  // Review 5 item C5: with no website there was nowhere to look, so never "We couldn't find it on your website".
+  const noSite = !String(i.website ?? '').trim();
+  const from = source === 'none' ? (noSite ? NO_LINK_NO_SITE_LINE : NO_LINK_LINE)
     : source === 'site' ? (host === 'google' ? foundLinkLine(link) : otherSiteLine(host))
       : '';
   const shown = typeof linkValue === 'string' ? linkValue : (source === 'owner' ? link : '');
@@ -1303,7 +1315,7 @@ function reviewKit(grade, { linkError = '', linkValue, saved = false, removed = 
   ${status ? `<p class="notice" role="status">${h(status)}</p>` : ''}
   ${from ? `<p class="hint">${h(from)}</p>` : ''}
   ${form}
-  <p class="hint">${h(COPY_LINE)}</p>
+  <p class="hint grade-copy-line">${h(COPY_LINE)}</p>
   ${box('review-sms', 'Text message', smsHelp, t.sms)}
   ${box('review-sms-long', 'Longer text message', REVIEW_HELP.smsLong, t.smsLong)}
   ${box('review-email', 'Email', REVIEW_HELP.email, t.email)}
@@ -1375,7 +1387,7 @@ function leadForm(grade, { values = {}, errors = {} } = {}) {
       ${input('name', 'text', 'Your name', 'name')}
       ${input('email', 'email', 'Your email', 'email')}
       ${input('phone', 'tel', 'Your phone', 'tel')}
-      <p class="hint">Why the phone number? It is the fastest way to help if you want a hand with your report. We only call, text or email you if you check the box below. We never sell it.</p>
+      <p class="hint">Why the phone number? It&#39;s the fastest way to help if you want a hand with your report. We only call, text or email you if you check the box below. We never sell it.</p>
       <label class="check"><input type="checkbox" name="okToContact" value="1"${values.okToContact ? ' checked' : ''}> OK for First Answer Pages to call, text or email me about my report</label>
       <button type="submit" class="button">Show me my full report</button>
   </form>
@@ -1624,7 +1636,9 @@ export function questionLine(grade) {
   const site = Boolean(i.website);
   if (asked && question) {
     // Inside a sentence: "the demo assistant", never "We asked The demo assistant" (V253).
-    return `<p class="hint grade-asked">${h(`We asked ${midSentence(label)} "${question}"${site ? ' and checked your website for what AI reads.' : '.'}`)}</p>`;
+    // Review 5 item C3: a question that ends in ".", "?" or "!" gets no second period after the closing quote.
+    const end = site ? ' and checked your website for what AI reads.' : (/[.?!]$/u.test(question) ? '' : '.');
+    return `<p class="hint grade-asked">${h(`We asked ${midSentence(label)} "${question}"${end}`)}</p>`;
   }
   return site ? `<p class="hint grade-asked">${h('We checked your website for what AI reads.')}</p>` : '';
 }
@@ -1692,7 +1706,13 @@ export function voiceSummary(grade) {
   const lead = everywhere === 0 ? ''
     // Final read item 13: "other businesses", one name for them across the report.
     : `${capFirst(countWord(everywhere))} ${everywhere === 1 ? 'other business was' : 'other businesses were'} named in every answer. `;
-  return `${lead}You were named in ${own ? own.count : 0} of ${total}.`;
+  return `${lead}You were named in ${allOrCount(own ? own.count : 0, total)}.`;
+}
+
+/** Review 5 item C7: a count in a sentence: "both" (2 of 2), "all 4" (4 of 4), else "2 of 4". */
+export function allOrCount(x, n) {
+  if (n >= 2 && x === n) return n === 2 ? 'both' : `all ${n}`;
+  return `${x} of ${n}`;
 }
 
 /**
@@ -1780,7 +1800,7 @@ export function scoreCountsLine(grade) {
   const n = free.length;
   if (n === 0) return '';
   const x = free.filter(a => a.named === true).length;
-  return `Your score counts only the first question, asked ${n === 1 ? 'once' : `${n} times`}: ${x} of ${n}.`;
+  return `Your score counts only the first question, asked ${n === 1 ? 'once' : `${n} times`}: ${allOrCount(x, n)}.`;
 }
 
 /** 13.2: "Sites AI used to answer", only from the sources stored on the answers. */

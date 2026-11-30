@@ -517,3 +517,24 @@ test('review4 10: U+061C, the soft hyphen and tag characters go from the name in
   assert.ok(card.includes('<p class="review-card-name">Acme Roofing</p>'));
   assert.equal(/[\u00AD\u061C]|[\u{E0000}-\u{E007F}]/u.test(card), false);
 });
+
+// ---- review 5 part B (2026-11-30) ------------------------------------------------------------------------------------
+
+test('review5 B1: daddr/saddr on maps.google.com, the bare host, a map position, /maps/embed and an empty g.page are refused', () => {
+  for (const bad of [
+    'https://maps.google.com/?daddr=b', 'https://maps.google.com/?saddr=a', 'https://maps.google.com/?SADDR=a&q=x', 'https://maps.google.com/',
+    'https://maps.google.com', 'https://maps.google.com/?cid=1', 'https://www.google.com/maps/@36.1,-86.7,15z', 'https://www.google.com/maps/embed?pb=1',
+    'https://www.google.com/maps?cid=1', 'https://g.page/', 'https://g.page', 'https://maps.app.goo.gl/',
+  ]) {
+    assert.equal(reviewLinkHref(bad), '', bad);
+    assert.equal(isReviewShaped(bad), false, bad);
+  }
+  // A maps link is a review page only at /maps/place/ or a writereview path.
+  for (const good of [
+    GOOGLE, 'https://www.google.com/maps/place/Acme+Roofing/@36.1,-86.7,15z', 'https://maps.google.com/maps/place/Acme+Roofing',
+    'https://g.page/r/abc/review', 'https://maps.app.goo.gl/AbC123', 'https://search.google.com/local/writereview?placeid=ChIJ123',
+  ]) {
+    assert.ok(reviewLinkHref(good), good);
+    assert.equal(isReviewShaped(good), true, good);
+  }
+});

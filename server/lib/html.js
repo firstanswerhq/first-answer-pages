@@ -365,7 +365,7 @@ function stamp(verification, id) {
   const href = `/api/verify/${encodeURIComponent(id)}?hash=${encodeURIComponent(verification.hash)}`;
   return `<aside class="stamp">
       <p class="stamp-title">Details confirmed by the business <span class="stamp-date">${date}</span></p>
-      <details class="stamp-details"><summary>Details for AI tools</summary>
+      <details class="stamp-details"><summary>Details for AI assistants</summary>
       <p class="stamp-note">Tamper check: unchanged since the owner confirmed it. This is not proof of ownership.</p>
       <p class="stamp-hash"><code data-hash="${hash}">${hash}</code></p>
       <p class="stamp-note"><a href="${escapeHtml(href)}">Check this hash</a></p>

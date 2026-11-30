@@ -33,9 +33,13 @@ test('guard: suggestedTitle', () => {
 
 test('guard: suggestedSummary', () => {
   // Final read item 16: never "and nearby areas".
-  assert.equal(suggestedSummary(FULL), 'Acme Roofing: roofers in Nashville, TN. Call (615) 555-0100 today. Serving Nashville, TN.');
+  // Review 5 item C8: "Serving ..." only for a typed service area that is not the city.
+  assert.equal(suggestedSummary(FULL), 'Acme Roofing: roofers in Nashville, TN. Call (615) 555-0100 today.');
   assert.equal(suggestedSummary(SMALL), 'Bob: HVAC repair.');
-  assert.equal(suggestedSummary(POOLS), 'Sun Pools: pool cleaning in Tampa, FL. Serving Tampa, FL.');
+  assert.equal(suggestedSummary(POOLS), 'Sun Pools: pool cleaning in Tampa, FL.');
+  assert.equal(suggestedSummary({ ...POOLS, serviceArea: 'Tampa' }), 'Sun Pools: pool cleaning in Tampa, FL.');
+  assert.equal(suggestedSummary({ ...POOLS, serviceArea: 'Tampa, FL' }), 'Sun Pools: pool cleaning in Tampa, FL.');
+  assert.equal(suggestedSummary({ ...POOLS, serviceArea: 'Hillsborough County' }), 'Sun Pools: pool cleaning in Tampa, FL. Serving Hillsborough County.');
 });
 
 test('guard: llmsDraft', () => {

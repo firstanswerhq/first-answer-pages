@@ -3300,10 +3300,18 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .grade-jumps p { margin: 0; }
 .grade-jumps a { white-space: nowrap; }
 
-/* Final read item 21: on a phone the script starts the health list collapsed, with a "Show all" button. Without the
-   script nothing is collapsed. */
-.health-list.health-collapsed > :nth-child(n+3):not(.health-show-all) { display: none; }
-.health-show-all { margin-top: 0.5rem; }
+/* Final read item 21, review 5 item C1: on a phone the script starts the health list collapsed to its group headings
+   only (each heading says the group's status), with a "Show all" button styled like the report's other buttons and at
+   least 44px tall. Without the script nothing is collapsed. */
+.health-list.health-collapsed .health-group > :not(h3) { display: none; }
+.health-list.health-collapsed .health-group { padding-bottom: 0.25rem; }
+.health-show-all {
+  display: inline-block; margin-top: 0.75rem; min-height: 2.75rem; padding: 0.55rem 1.1rem;
+  border: 2px solid var(--color-primary); border-radius: var(--radius); background: transparent;
+  color: var(--color-primary); font: inherit; font-weight: 700; cursor: pointer;
+}
+.health-show-all:hover { background: var(--color-primary); color: var(--color-button-text); }
+.health-show-all:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
 .health-show-all[hidden] { display: none; }
 
 /* Final read item 6: the combined fix pack box starts closed. */
@@ -3314,8 +3322,20 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .review-card-print-button a[hidden] { display: none; }
 @media print {
   .review-card .review-card-print-button { display: none !important; }
-  .health-list.health-collapsed > :nth-child(n+3) { display: revert; }
+  .health-list.health-collapsed .health-group > :not(h3) { display: revert; }
   .health-show-all { display: none !important; }
+  /* Review 5 item C9: on paper, no combined "all pieces together" box (it repeats the boxes above it), no health map
+     picture (too small to read; the list says the same), no subheading whose rows are all green (they don't print),
+     and no "Tap Copy" line. */
+  .grade-pack-all, .grade-copy-line { display: none !important; }
+  .grade-report .health-map { display: none !important; }
+  .health-cluster:has(+ .health-rows-good), .health-cluster:has(+ .health-why + .health-rows-good),
+  .health-cluster + .health-why:has(+ .health-rows-good), .health-rows-good { display: none !important; }
+}
+
+/* Review 5 item C10: on a wide screen the map stays in view beside the long health list. */
+@media (min-width: 960px) {
+  .health-layout > .health-map { position: sticky; top: 16px; align-self: start; }
 }
 
 /* Final read item 37: the watch table's short dates never break mid-word on a phone. */

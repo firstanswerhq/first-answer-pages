@@ -14,12 +14,14 @@
 
 import { answersOf } from './agency-report.js';
 import { normalizeForMatch } from './seance.js';
-import { nameTokens, compareNames } from './health-compare.js';
 import { scoredResults } from './grader.js';
-import { plainText } from './text-clean.js';
-import { cautionText, hasCautionWord, isListableName } from './competitor-name.js';
+import { plainText, plainName } from './text-clean.js';
+import {
+  cautionText, hasCautionWord, isListableName, isOwnerName, mergeKey, listName,
+} from './competitor-name.js';
 
-export { cautionText, isListableName };
+// One name test, one owner test and one merge key for every list of names (competitor-name.js, review 5 part A).
+export { cautionText, isListableName, isOwnerName, mergeKey, listName };
 
 /** At most this many businesses are listed. */
 export const MAX_REASON_ROWS = 5;
@@ -36,22 +38,9 @@ const cp = s => Array.from(s);
 // `plainText` (text-clean.js): control characters become a space; invisible format characters (direction marks,
 // zero-width, soft hyphen, the Arabic letter mark U+061C, tag characters) are removed.
 
-/** A name as shown: control and invisible characters removed, spaces collapsed, at most 80 code points. */
+/** A name as shown: `plainName` (control and invisible characters removed, spaces collapsed), at most 80 code points. */
 export function cleanName(name) {
-  const plain = plainText(name).replace(/\s+/gu, ' ').trim();
-  return cp(plain).slice(0, NAME_MAX).join('').trim();
-}
-
-/**
- * The key that merges "Ace Plumbing", "Ace Plumbing LLC", "Ace Plumbing L.L.C.", "Ace Plumbing PLLC",
- * "Ace Plumbing, Inc." and "Ace's Plumbing" into one row.
- */
-export function mergeKey(name) {
-  const text = plainText(name)
-    .replace(/['\u2019]s\b/giu, '')
-    .replace(/\bP\.?\s?L\.?\s?L\.?\s?C\b\.?/giu, ' LLC ')
-    .replace(/\bL\.\s?L\.\s?C\b\.?/giu, ' LLC ');
-  return nameTokens(text).join(' ');
+  return cp(plainName(name)).slice(0, NAME_MAX).join('').trim();
 }
 
 // ---- the caution rule (review 2 item 2, review 3 item 3) ---------------------------------------------------------
@@ -138,36 +127,8 @@ function placesFor(a, names, ownKey) {
   return places;
 }
 
-// ---- the owner (review 4 item 4) -----------------------------------------------------------------------------------
-
-/**
- * Words many businesses share ("Plumbing", "Roofing"), so a shared last word of this kind says nothing about whether
- * two names are the same business ("Miller Plumbing" and "Hiller Plumbing" are not).
- */
-const SHARED_WORDS = new Set([
-  'plumbing', 'plumbers', 'plumber', 'roofing', 'roofers', 'electric', 'electrical', 'electricians', 'cleaning',
-  'cleaners', 'services', 'service', 'repair', 'repairs', 'heating', 'cooling', 'air', 'hvac', 'drain', 'drains',
-  'landscaping', 'lawn', 'pest', 'painting', 'construction', 'contractors', 'group', 'solutions', 'pros', 'auto',
-  'salon', 'law', 'firm', 'windows', 'window', 'pools', 'concrete', 'restaurant', 'cafe', 'shop',
-]);
-
-/**
- * True only for this business's own name: the grader's `compareNames` says "match", or says "close" and the two
- * names share the same first word, or the same last word when that word is not a word many businesses share (after
- * LLC, Inc and Co are taken out). "Zephyr Plumbng" is the owner "Zephyr Plumbing"; "Miller Plumbing" is not the owner
- * "Hiller Plumbing", so it stays a row.
- */
-export function isOwnerName(name, owner) {
-  if (mergeKey(name) !== '' && mergeKey(name) === mergeKey(owner)) return true;
-  const verdict = compareNames(name, owner);
-  if (verdict === 'match') return true;
-  if (verdict !== 'close') return false;
-  const a = nameTokens(mergeKey(name));
-  const b = nameTokens(mergeKey(owner));
-  if (a.length === 0 || b.length === 0) return false;
-  if (a[0] === b[0]) return true;
-  return a.at(-1) === b.at(-1) && !SHARED_WORDS.has(a.at(-1));
-}
+// The owner test (`isOwnerName`, review 5 item A6: equal, or one letter added, taken out or two neighbors swapped,
+// in any trade) is in competitor-name.js, shared with the "Who AI named" table.
 
 // ---- the facts --------------------------------------------------------------------------------------------------
 
@@ -252,7 +213,12 @@ export const NOTHING_TO_FIX = 'Nothing here needs fixing today. AI answers chang
 export function ownerChecksLine(grade, { agency = false } = {}) {
   if (agency) return '';
   const failed = scoredResults(grade).filter(r => r && r.result === 'fail' && !NOT_WEBSITE_CHECKS.has(r.id)).length;
-  if (failed === 0) return NOTHING_TO_FIX;
+  // Review 5 item C6: "Nothing here needs fixing" only when AI named the business in every answer and no check
+  // failed. Otherwise, with no failed check, the line is left out.
+  if (failed === 0) {
+    const answers = answersOf(grade);
+    return answers.length > 0 && answers.every(a => a && a.named === true) ? NOTHING_TO_FIX : '';
+  }
   return failed === 1
     ? "What you can do: 1 check on your own website needs work. It's in the list further down this page."
     : `What you can do: ${failed} checks on your own website need work. They're in the list further down this page.`;

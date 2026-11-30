@@ -14,7 +14,7 @@ import { reviewsLinkHost } from './listing-fields.js';
 import { foundOf } from './grader.js';
 import { reviewLinkHref, siteReviewLinkHref, isReviewShaped } from './review-link.js';
 import { textBytes, MAX_BYTES } from './qr.js';
-import { plainText } from './text-clean.js';
+import { plainName as sharedPlainName } from './text-clean.js';
 
 /** Shown in the messages when no review link is known. */
 export const REVIEW_LINK_PLACEHOLDER = 'ADD YOUR REVIEW LINK';
@@ -27,6 +27,8 @@ export const INTRO_LINE = "Here are ready-made messages to ask customers for an 
 export const POLICY_LINE = "Ask every customer, not only the happy ones, and don't offer anything in return for a review. Google's rules don't allow picking who you ask or giving rewards.";
 /** Reader 2: no review link found on the website. */
 export const NO_LINK_LINE = "We couldn't find your Google review link on your website, so the messages below say ADD YOUR REVIEW LINK where it goes. Copy the review link Google gives you in your Business Profile, paste it in the box below and tap Save the link. We'll fill it into every message.";
+/** Review 5 item C5: no review link and no website to look on. */
+export const NO_LINK_NO_SITE_LINE = "Paste your Google review link here and we'll make your card and messages.";
 /** Reader 2: a Google review link found on the website. */
 export const foundLinkLine = link => `We found this review link on your website and put it in the messages: ${link}. If it's wrong, paste the right one below.`;
 /** Reader 2: only a Yelp, Facebook or Nextdoor link found. */
@@ -73,10 +75,7 @@ export const NO_CARD_YET = 'There\'s no card yet. Go back to the report and past
 // One plain line (requirement 9): the same clean-up as named competitors (text-clean.js, review 4 item 10), so the
 // soft hyphen, U+061C, zero-width, direction and tag characters are removed; control characters and line breaks
 // become a space.
-const plainValue = v => plainText(v)
-  .replace(/[\u2028\u2029]/gu, ' ')
-  .replace(/\s+/gu, ' ')
-  .trim();
+const plainValue = v => sharedPlainName(v);
 /** The business name as one plain line, the same on the card as in the messages (review 2 item 8). */
 export const plainName = name => plainValue(name);
 

@@ -169,8 +169,8 @@ test('words in the page itself: never red; a page built by scripts is amber with
   assert.equal(scripts.scriptBuilt, true);
   const amber = build({ facts: scripts }).website;
   assert.equal(amber.wordsInPage.status, 'partly');
-  assert.equal(amber.wordsInPage.label, 'Hard for some AI tools to read');
-  assert.equal(amber.wordsInPage.reason, "Your page loads its words in a way some AI tools can't read.");
+  assert.equal(amber.wordsInPage.label, 'Hard for some AI assistants to read');
+  assert.equal(amber.wordsInPage.reason, "Your page loads its words in a way some AI assistants can't read.");
   // The text-based signals are gray on such a page, not red.
   for (const id of ['saysWhatYouDo', 'saysWhereYouWork', 'answersQuestions']) assert.equal(amber[id].status, 'not_checked', id);
   const noPhone = readPageFacts('<h1>Zephyr Plumbing</h1><p>' + 'We fix pipes in Nashville. '.repeat(15) + '</p>');
@@ -522,7 +522,7 @@ test('S3: a script-built page with no profile links found is Not checked for eve
   // T7: only the three socials and the Socials cluster are gray; Google and Yelp are read as usual.
   for (const id of ['facebook', 'instagram', 'tiktok', 'socials']) {
     assert.equal(l[id].status, 'not_checked', id);
-    assert.equal(l[id].reason, "Your page loads its words in a way some AI tools can't read.", id);
+    assert.equal(l[id].reason, "Your page loads its words in a way some AI assistants can't read.", id);
   }
   assert.equal(l.google.status, 'partly');
   assert.equal(l.yelp.status, 'partly');
@@ -758,8 +758,8 @@ test('R5: the words-in-page reason says which case it is, and the label has no j
   const scripted = { ...readPageFacts(`<h1>Zephyr Plumbing</h1><p>Call (615) 555-0142. ${pad}</p>`), scriptBuilt: true };
   const s = build({ facts: scripted }).website.wordsInPage;
   // Q3 and Q4: the one script wording, and a label that is true even when both were found.
-  assert.equal(s.reason, "Your page loads its words in a way some AI tools can't read.");
-  assert.equal(s.label, 'Hard for some AI tools to read');
+  assert.equal(s.reason, "Your page loads its words in a way some AI assistants can't read.");
+  assert.equal(s.label, 'Hard for some AI assistants to read');
   assert.equal(s.status, 'partly');
   // Q4: both missing names both.
   const neither = build({ facts: readPageFacts(`<h1>Welcome</h1><p>${pad}</p>`) }).website.wordsInPage;

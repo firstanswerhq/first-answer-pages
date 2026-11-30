@@ -353,7 +353,8 @@ test('fixPackText: three parts under plain headings; the hidden code with 2 or m
   assert.equal(script.includes('If you have a web person'), false);
 
   const few = fixPackText({ name: 'Acme Roofing', phone: '(615) 555-0100' });
-  assert.ok(few.includes(`${PACK_HEADINGS.faq}\n${FAQ_ADD_FIRST}`), 'the "add this first" sentence');
+  // Review 5 item C11: no website, so the page's own heading.
+  assert.ok(few.includes(`${PACK_FAQ_NO_WEBSITE_TITLE}\n${FAQ_ADD_FIRST}`), 'the "add this first" sentence');
   assert.equal(few.includes(PACK_HEADINGS.markup), false);
   assert.equal(few.includes(FAQ_CODE_NO_WEBSITE), false, 'with too few pairs only the "add first" sentence');
   assert.ok(few.startsWith(`${PACK_HEADINGS.gbp}\nAcme Roofing.`));

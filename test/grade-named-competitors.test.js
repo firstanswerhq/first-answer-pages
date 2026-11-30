@@ -169,8 +169,11 @@ test('reader 5: the next-step line counts only failed checks about the owner\'s 
     "What you can do: 1 check on your own website needs work. It's in the list further down this page.");
   assert.equal(ownerChecksLine(grade([], { results: [fail('title-city-service'), fail('summary'), fail('hours-shown')] })),
     "What you can do: 3 checks on your own website need work. They're in the list further down this page.");
-  assert.equal(ownerChecksLine(grade([], { results: [] })), NOTHING_TO_FIX);
-  assert.equal(ownerChecksLine(grade([], { results: [fail('ai-named'), fail('google-profile')] })), NOTHING_TO_FIX);
+  // Review 5 item C6: "nothing needs fixing" only when AI named the business in every answer.
+  const namedAll = [answer(A1, { named: true, position: 3, total: 3 }), answer(A1, { named: true, position: 3, total: 3 })];
+  assert.equal(ownerChecksLine(grade(namedAll, { results: [] })), NOTHING_TO_FIX);
+  assert.equal(ownerChecksLine(grade(namedAll, { results: [fail('ai-named'), fail('google-profile')] })), NOTHING_TO_FIX);
+  assert.equal(ownerChecksLine(grade([], { results: [] })), '', 'no answers');
   assert.equal(ownerChecksLine(grade([], { results: [fail('title-city-service')] }), { agency: true }), '');
 });
 
@@ -584,4 +587,113 @@ test('review4 4: only the owner\'s own name is the owner; a competitor one lette
   assert.equal(isOwnerName('Acme Roofing', 'Acme Rofing'), true, 'a typo with the same first word');
   const z = grade([answer('1. Zephyr Plumbng\n2. Ace Plumbing', { competitors: ['Zephyr Plumbng', 'Ace Plumbing'] })]);
   assert.equal(namedCompetitors(z).rows.some(r => /Zephyr/u.test(r.name)), false);
+});
+
+// ---- review 5 part A (2026-11-30) ------------------------------------------------------------------------------------
+
+import { listName } from '../server/lib/competitor-name.js';
+import { plainName as cleanLine } from '../server/lib/text-clean.js';
+import { healthModel } from '../server/lib/health-map.js';
+import { jsonLdBlock } from '../server/lib/fix-kit.js';
+
+const BIDI = '\u202E';
+const TAG = '\u{E0041}';
+
+test('review5 A1: an answer\'s "Other businesses it named:" list uses the same helper as the section and the table', () => {
+  const names = ['Roto-Rooter (Overpriced', 'Ace Plumbing, Avoid', 'Hidden Fees', `Ridge${BIDI} Drains${TAG}`];
+  // No numbered list, so the answer shows the plain "Other businesses it named:" list.
+  const g = grade([answer('Ridge Drains and a few others came up.', { competitors: names })]);
+  for (const html of [reportPage(g, { leadGate: false }), printPage(g, {})]) {
+    for (const bad of ['Roto-Rooter (Overpriced', 'Ace Plumbing, Avoid', 'Hidden Fees']) {
+      assert.equal(html.includes(`<li>${esc(bad)}</li>`), false, bad);
+    }
+    assert.ok(html.includes('<li>Ridge Drains</li>'), 'the real name, cleaned');
+    assert.equal(html.includes(BIDI), false);
+    assert.equal(html.includes(TAG), false);
+  }
+  assert.equal(listName(`Ridge${BIDI} Drains${TAG}`), 'Ridge Drains');
+  // With no name left, the line is left out.
+  const none = grade([answer('Some answer text.', { competitors: ['Hidden Fees', 'Top pick'] })]);
+  assert.equal(reportPage(none, { leadGate: false }).includes('Other businesses it named:'), false);
+  assert.equal(printPage(none, {}).includes('Other businesses it named:'), false);
+});
+
+test('review5 A2: a comma is fine unless the part after it is one caution or note word', () => {
+  for (const name of ['Ace Plumbing, LLC', 'Ace Plumbing, Inc.', 'Smith, Jones & Associates', 'Hiller Plumbing, Heating, Cooling & Electrical']) {
+    assert.equal(isListableName(name), true, name);
+  }
+  for (const name of ['Ace Plumbing, Avoid', 'Ace Plumbing, Skip', 'Ace Plumbing, Overpriced', 'Ace Plumbing, Closed', 'Ace Plumbing, Beware']) {
+    assert.equal(isListableName(name), false, name);
+  }
+});
+
+test('review5 A3: a caution word inside a real name is kept; at the end, in brackets or after a colon it is not', () => {
+  for (const name of ['Scam-Free Roofing', 'Caution Tape Printing Co', 'Terrible Herbst', 'Steer Clear Driving School']) {
+    assert.equal(isListableName(name), true, name);
+  }
+  for (const name of ['Ace Plumbing Fraud', 'Ace Plumbing (Not Licensed)', 'Ace Plumbing: Skip', 'Ace Plumbing - Avoid', 'Ace Plumbing \u2013 scam']) {
+    assert.equal(isListableName(name), false, name);
+  }
+  // isCautious on answer text is unchanged: these words still mark the answer.
+  assert.equal(isCautious('Terrible Herbst is terrible.'), true);
+});
+
+test('review5 A4: digits, label phrases and "closed" names are never listed', () => {
+  for (const name of [
+    '1.', '2)', '#3', 'Top Pick', 'Runner\u2011up', 'Runner\u2010up', 'Runner\u2014up', 'Best Value', 'Best Overall', 'Budget Option',
+    'Budget Pick', 'Poor Service', 'High Prices', 'Key Takeaways', 'Honorable Mention', "Editor's Choice", 'Editor\u2019s Choice',
+    'Our Top Pick', 'The Best Value', 'Ace Plumbing Permanently Closed', 'Ace Plumbing Closed', 'Ace Plumbing Fraud', 'Ace Plumbing Scam',
+  ]) {
+    assert.equal(isListableName(name), false, name);
+    assert.equal(listName(name), '', name);
+  }
+  assert.equal(isListableName('Top Notch Plumbing'), true);
+  assert.equal(isListableName('Best Value Movers LLC'), true);
+});
+
+test('review5 A5: isCautious catches "rip off" with a space and "cautioned"', () => {
+  assert.equal(isCautious('Ace Plumbing is a rip off.'), true);
+  assert.equal(isCautious('Several readers cautioned against Ace Plumbing.'), true);
+});
+
+test('review5 A6: the owner rule is one letter added, missing or swapped, in any trade; never a different letter', () => {
+  assert.equal(isOwnerName('Hiler Plumbing', 'Hiller Plumbing'), true);
+  assert.equal(isOwnerName('Zephyr Plumbng', 'Zephyr Plumbing'), true);
+  assert.equal(isOwnerName('Zephyr Plubming', 'Zephyr Plumbing'), true, 'two neighbors swapped');
+  assert.equal(isOwnerName('Hiller Plumbing, Inc.', 'Hiller Plumbing'), true);
+  assert.equal(isOwnerName('Miller Plumbing', 'Hiller Plumbing'), false);
+  assert.equal(isOwnerName("Moe's Diner", "Joe's Diner"), false);
+  assert.equal(isOwnerName("Rob's Tacos", "Bob's Tacos"), false);
+  assert.equal(isOwnerName('Ace Plumbing', 'Zephyr Plumbing'), false);
+  // Zephyr Plumbng is no row in the section or the table.
+  const z = grade([answer('1. Zephyr Plumbng\n2. Ace Plumbing', { competitors: ['Zephyr Plumbng', 'Ace Plumbing'] })]);
+  assert.equal(namedCompetitors(z).rows.some(r => /Zephyr/u.test(r.name)), false);
+  assert.equal(shareOfVoice(z).rows.some(r => !r.own && /Zephyr/u.test(r.name)), false);
+  // Different businesses in other trades stay rows.
+  const joe = { ...INPUT, name: "Joe's Diner", service: 'diners' };
+  const d = grade([answer("1. Moe's Diner\n2. Rob's Tacos", { competitors: ["Moe's Diner", "Rob's Tacos"] })], { input: joe });
+  assert.ok(rowOf(d, "Moe's Diner"));
+  assert.ok(shareOfVoice(d).rows.some(r => r.name === "Moe's Diner" && !r.own));
+  const bob = { ...INPUT, name: "Bob's Tacos", service: 'tacos' };
+  const t = grade([answer("1. Rob's Tacos", { competitors: ["Rob's Tacos"] })], { input: bob });
+  assert.ok(shareOfVoice(t).rows.some(r => r.name === "Rob's Tacos" && !r.own));
+});
+
+test('review5 A7: plainName strips the new marks, and the owner name is one plain line in the table, orb and JSON-LD', () => {
+  assert.equal(cleanLine('Ze\u180Ephyr\u206A Plumb\u206Fing\uFFF9\uFFFA\uFFFB'), 'Zephyr Plumbing');
+  const dirty = `Zephyr${BIDI} Plumbing${TAG}\u206B`;
+  const two = [answer('1. Ace Plumbing', { competitors: ['Ace Plumbing'] }), answer('1. Ridge Drains', { competitors: ['Ridge Drains'] })];
+  const g = grade(two, { input: { ...INPUT, name: dirty } });
+  const own = shareOfVoice(g).rows.find(r => r.own);
+  assert.equal(own.name, 'Zephyr Plumbing');
+  assert.equal(healthModel(g).name, 'Zephyr Plumbing');
+  const ld = jsonLdBlock({ name: dirty, city: 'Nashville', state: 'TN', service: 'plumbers' });
+  assert.ok(ld.includes('"name": "Zephyr Plumbing"') || ld.includes('"name":"Zephyr Plumbing"'), ld);
+  // The "Who AI named" table on the report holds the plain name only.
+  const html = reportPage(g, { leadGate: false });
+  const start = html.indexOf('<section class="grade-voice">');
+  const voice = html.slice(start, html.indexOf('</section>', start));
+  assert.ok(start !== -1 && voice.includes('Zephyr Plumbing'));
+  assert.equal(voice.includes(BIDI), false);
+  assert.equal(voice.includes(TAG), false);
 });
