@@ -1130,12 +1130,12 @@ export const fixPackTextFor = grade => fixPackText(fixPackFacts(grade));
 export const PACK_HELP = Object.freeze({
   gbp: 'Paste this into the Description box when you edit your Google Business Profile. Read it once first and fix any typo.',
   faq: 'Put these questions and answers on your website, on your home page or a page called FAQ. Paste them as plain text, one question with its answer under it. If someone built your site for you, send them this box. Read it once before you paste it, because it uses your own words.',
-  all: 'The same three pieces as above, in one box, with a label over each. Use this to send everything to your web person in one email. Do not paste this whole box into Google. Paste each part where its box says.',
+  all: "The same three pieces as above, in one box, with a label over each. Use this to send everything to your web person in one email. Don't paste this whole box into Google. Paste each part where its box says.",
 });
 /** The combined box's title. */
 export const PACK_ALL_TITLE = 'All three pieces together (to send to your web person)';
 /** The section's opening line. */
-export const PACK_INTRO = 'Ready-made text to paste: a description for your Google Business Profile, and questions and answers for your website. We wrote it only from what you typed and what we found on your website. We did not add anything else. Read each piece before you paste it. Changes can take days to weeks to show up.';
+export const PACK_INTRO = "Ready-made text to paste: a description for your Google Business Profile, and questions and answers for your website. We wrote it only from what you typed and what we found on your website. We didn't add anything else. Read each piece before you paste it. Changes can take days to weeks to show up.";
 /** The download link's words. */
 export const PACK_DOWNLOAD_TEXT = 'Download the fix pack as a text file to email to your web person';
 

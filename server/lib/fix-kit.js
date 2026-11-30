@@ -180,11 +180,11 @@ export const GBP_ALLOWS_PHONE = false;
 /** The fewest FAQ pairs worth pasting; with fewer the pack says what to add first (requirement 7). */
 export const FAQ_MIN_PAIRS = 2;
 /** Said instead of the FAQ and its hidden code when fewer than 2 pairs can be built. */
-export const FAQ_ADD_FIRST = 'We could not build your questions and answers yet, because we did not have enough facts. Add what you do and your phone number to your website, then run a new check.';
+export const FAQ_ADD_FIRST = "We couldn't build your questions and answers yet, because we didn't have enough facts. Add what you do and your phone number to your website, then run a new check.";
 /** The line above the hidden FAQ code (requirement 6). */
 export const FAQ_MARKUP_LINE = "This is a short block of code that visitors never see. It tells Google and AI assistants what the questions and answers on your page are. If you have a web person, send them this box. Otherwise paste it at the very bottom of the same page where you pasted the FAQ, in the page's HTML or custom code area. Only use it on a page that also shows these questions and answers to visitors.";
 /** Under the Google description when the owner's own words could not be used, and all four kinds were found. */
-export const GBP_ABOUT_LEFT_OUT = 'We did not use your own description here, because it has a web address, email, phone number or emoji, which do not belong in this box. We used what you do instead.';
+export const GBP_ABOUT_LEFT_OUT = "We didn't use your own description here, because it has a web address, email, phone number or emoji, which don't belong in this box. We used what you do instead.";
 /** Above the Google description when the owner's own words are used and hold sales words or capital-letter shouting. */
 export const GBP_OWN_WORDS_NOTE = 'Read this once before you paste it. It uses your own words, and Google may not accept sales words like "best" or promises about results.';
 /** The fixed questions, in order. Only the answers hold facts. */
@@ -202,7 +202,7 @@ export const PACK_HEADINGS = Object.freeze({
   markup: 'Hidden FAQ code for your website (for your web person)',
 });
 /** In the text download the code is bare JSON, so the file holds no HTML tags; this line says how to use it. */
-export const FAQ_JSON_TEXT_NOTE = 'This is code for your website. Give it to whoever looks after your website, to add to the same page as the questions and answers above. Visitors will not see it. Only use it on a page that also shows those questions and answers.';
+export const FAQ_JSON_TEXT_NOTE = "This is code for your website. Give it to whoever looks after your website, to add to the same page as the questions and answers above. Visitors won't see it. Only use it on a page that also shows those questions and answers.";
 /** In the text download (and the combined box) when the hidden FAQ code is left out for lack of a website. */
 export const FAQ_CODE_NO_WEBSITE = 'We left out the hidden FAQ code, because the check has no website for your business. Add your website to the check form and run a new check to get it.';
 
@@ -300,7 +300,7 @@ export function gbpLeftOutNote(found) {
   if (leftOut.length === 0) return '';
   const words = leftOut.map((k, i) => KIND_WORDS[k][i === 0 ? 0 : 1]);
   const list = words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`;
-  return `We did not use your own description here, because it has ${list}, which ${words.length === 1 ? 'does' : 'do'} not belong in this box. We used what you do instead.`;
+  return `We didn't use your own description here, because it has ${list}, which ${words.length === 1 ? "doesn't" : "don't"} belong in this box. We used what you do instead.`;
 }
 
 // Sales and promise words, and capital-letter shouting, in the owner's own words (code fix 2). They are kept as typed;

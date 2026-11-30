@@ -135,14 +135,14 @@ test('code 4 and reader 9: the left-out note says what was found', () => {
   assert.equal(gbpLeftOutNote(FULL), '');
   assert.equal(gbpLeftOutNote({ ...FULL, about: 'We fix roofs' }), '');
   assert.equal(gbpLeftOutNote({ ...FULL, about: 'Call 6155550100' }),
-    'We did not use your own description here, because it has a phone number, which does not belong in this box. We used what you do instead.');
+    "We didn't use your own description here, because it has a phone number, which doesn't belong in this box. We used what you do instead.");
   assert.equal(gbpLeftOutNote({ ...FULL, about: 'Email jo@acme.example' }),
-    'We did not use your own description here, because it has an email, which does not belong in this box. We used what you do instead.');
+    "We didn't use your own description here, because it has an email, which doesn't belong in this box. We used what you do instead.");
   assert.equal(gbpLeftOutNote({ ...FULL, about: 'See acme.com or call 6155550100' }),
-    'We did not use your own description here, because it has a web address or phone number, which do not belong in this box. We used what you do instead.');
+    "We didn't use your own description here, because it has a web address or phone number, which don't belong in this box. We used what you do instead.");
   // All four: the fixed sentence of the reader list.
   assert.equal(gbpLeftOutNote({ ...FULL, about: 'www.acme.com jo@acme.example 6155550100 \u{1F680}' }), GBP_ABOUT_LEFT_OUT);
-  assert.equal(GBP_ABOUT_LEFT_OUT, 'We did not use your own description here, because it has a web address, email, phone number or emoji, which do not belong in this box. We used what you do instead.');
+  assert.equal(GBP_ABOUT_LEFT_OUT, "We didn't use your own description here, because it has a web address, email, phone number or emoji, which don't belong in this box. We used what you do instead.");
   assert.equal(/google'?s? rules/iu.test(GBP_ABOUT_LEFT_OUT), false, 'no claim about Google\'s rules');
 });
 
@@ -241,7 +241,7 @@ test('reader 8: faqText says what to add first with fewer than 2 pairs', () => {
   assert.equal(one.length, 1);
   assert.equal(faqText(one), FAQ_ADD_FIRST);
   assert.equal(faqText([]), FAQ_ADD_FIRST);
-  assert.equal(FAQ_ADD_FIRST, 'We could not build your questions and answers yet, because we did not have enough facts. Add what you do and your phone number to your website, then run a new check.');
+  assert.equal(FAQ_ADD_FIRST, "We couldn't build your questions and answers yet, because we didn't have enough facts. Add what you do and your phone number to your website, then run a new check.");
 });
 
 test('banned words: none appear unless the owner typed them in their own words', () => {
@@ -367,15 +367,15 @@ test('reader 1: the hidden code\'s heading, and no "markup" or "JSON-LD" anywher
 
 test('reader 2 and 3: the lines above the hidden code (page) and in the text file', () => {
   assert.equal(FAQ_MARKUP_LINE, "This is a short block of code that visitors never see. It tells Google and AI assistants what the questions and answers on your page are. If you have a web person, send them this box. Otherwise paste it at the very bottom of the same page where you pasted the FAQ, in the page's HTML or custom code area. Only use it on a page that also shows these questions and answers to visitors.");
-  assert.equal(FAQ_JSON_TEXT_NOTE, 'This is code for your website. Give it to whoever looks after your website, to add to the same page as the questions and answers above. Visitors will not see it. Only use it on a page that also shows those questions and answers.');
+  assert.equal(FAQ_JSON_TEXT_NOTE, "This is code for your website. Give it to whoever looks after your website, to add to the same page as the questions and answers above. Visitors won't see it. Only use it on a page that also shows those questions and answers.");
 });
 
 test('reader 4, 5, 6, 7 and 12: the box help, the combined box, the intro and the download link', () => {
   assert.equal(PACK_HELP.faq, 'Put these questions and answers on your website, on your home page or a page called FAQ. Paste them as plain text, one question with its answer under it. If someone built your site for you, send them this box. Read it once before you paste it, because it uses your own words.');
   assert.equal(PACK_HELP.gbp, 'Paste this into the Description box when you edit your Google Business Profile. Read it once first and fix any typo.');
-  assert.equal(PACK_HELP.all, 'The same three pieces as above, in one box, with a label over each. Use this to send everything to your web person in one email. Do not paste this whole box into Google. Paste each part where its box says.');
+  assert.equal(PACK_HELP.all, "The same three pieces as above, in one box, with a label over each. Use this to send everything to your web person in one email. Don't paste this whole box into Google. Paste each part where its box says.");
   assert.equal(PACK_ALL_TITLE, 'All three pieces together (to send to your web person)');
-  assert.equal(PACK_INTRO, 'Ready-made text to paste: a description for your Google Business Profile, and questions and answers for your website. We wrote it only from what you typed and what we found on your website. We did not add anything else. Read each piece before you paste it. Changes can take days to weeks to show up.');
+  assert.equal(PACK_INTRO, "Ready-made text to paste: a description for your Google Business Profile, and questions and answers for your website. We wrote it only from what you typed and what we found on your website. We didn't add anything else. Read each piece before you paste it. Changes can take days to weeks to show up.");
   assert.equal(PACK_DOWNLOAD_TEXT, 'Download the fix pack as a text file to email to your web person');
 });
 
@@ -387,6 +387,34 @@ test('wording: the fixed text has no promise words, no dollar signs, no "tool" a
   assert.equal(PROMISE.test(fixed), false);
   assert.equal(BRITISH.test(fixed), false);
   assert.equal(TOOL.test(fixed), false);
+});
+
+test('wording 2026-11-29: contractions in plain sentences, never "did not", "could not", "do not", "does not" or "will not"', () => {
+  const UNCONTRACTED = /\b(?:did|could|do|does|will) not\b/iu;
+  const fixed = [
+    FAQ_ADD_FIRST, FAQ_MARKUP_LINE, GBP_ABOUT_LEFT_OUT, GBP_OWN_WORDS_NOTE, FAQ_JSON_TEXT_NOTE, FAQ_CODE_NO_WEBSITE,
+    PACK_INTRO, PACK_ALL_TITLE, PACK_DOWNLOAD_TEXT, ...Object.values(FAQ_QUESTIONS), ...Object.values(PACK_HEADINGS), ...Object.values(PACK_HELP),
+  ];
+  for (const line of fixed) assert.equal(UNCONTRACTED.test(line), false, line);
+  for (const about of ['Call 6155550100', 'See acme.com or call 6155550100', 'www.acme.com jo@acme.example 6155550100 \u{1F680}']) {
+    const note = gbpLeftOutNote({ ...FULL, about });
+    assert.equal(UNCONTRACTED.test(note), false, note);
+    assert.match(note, /^We didn't use your own description here, because it has .+, which (?:doesn't|don't) belong in this box\. We used what you do instead\.$/u);
+  }
+  assert.ok(PACK_INTRO.includes("We didn't add anything else."));
+  assert.ok(PACK_HELP.all.includes("Don't paste this whole box into Google."));
+  // The pack section of the page, with and without a left-out note and with the hidden code withheld.
+  const packSection = html => {
+    const at = html.indexOf('<section class="grade-kit grade-pack">');
+    return html.slice(at, html.indexOf('</section>', at));
+  };
+  for (const g of [storedGrade(), storedGrade({ about: 'See www.acme.example' }), storedGrade({ website: '' }, { website: '' })]) {
+    const pack = packSection(reportPage(g, { leadGate: false })).replace(/&#39;/gu, "'");
+    assert.ok(pack.length > 0);
+    assert.equal(UNCONTRACTED.test(pack), false);
+  }
+  assert.equal(UNCONTRACTED.test(fixPackText({ ...FULL, website: '' })), false);
+  assert.equal(UNCONTRACTED.test(fixPackText({ name: 'Acme Roofing', phone: '(615) 555-0100' })), false);
 });
 
 // ---- the report section ---------------------------------------------------------------------------------------
@@ -401,6 +429,8 @@ function storedGrade(input = {}, found = {}) {
   };
 }
 
+/** Text as the page shows it (escapeHtml writes ' as &#39; and " as &quot;). */
+const esc = s => s.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;').replace(/"/gu, '&quot;').replace(/'/gu, '&#39;');
 const preOf = (html, id) => new RegExp(`<pre id="${id}">([\\s\\S]*?)</pre>`, 'u').exec(html)?.[1];
 const packOf = html => html.slice(html.indexOf('<section class="grade-kit grade-pack">'), html.indexOf('</section>', html.indexOf('<section class="grade-kit grade-pack">')));
 
@@ -414,10 +444,10 @@ test('page: the full report has the four pack boxes, after the fix kit, with hid
   }
   assert.equal(preOf(html, 'pack-gbp'), `Acme Roofing offers roofers.${PLACE}`);
   const pack = packOf(html);
-  assert.ok(pack.includes(PACK_INTRO));
+  assert.ok(pack.includes(esc(PACK_INTRO)));
   assert.ok(pack.includes(PACK_HELP.gbp));
   assert.ok(pack.includes(PACK_HELP.faq));
-  assert.ok(pack.includes(PACK_HELP.all));
+  assert.ok(pack.includes(esc(PACK_HELP.all)));
   assert.ok(pack.includes(`<h3>${PACK_ALL_TITLE}</h3>`));
   assert.ok(pack.includes(`<h3>${PACK_HEADINGS.markup}</h3>`));
   assert.ok(pack.includes(FAQ_MARKUP_LINE.replace(/'/gu, '&#39;')));
@@ -467,9 +497,9 @@ test('page: the name and the owner\'s words are escaped', () => {
 
 test('code 4 (page): own words that cannot go in say what was found, under the box', () => {
   const html = reportPage(storedGrade({ about: 'See www.acme.example' }), { leadGate: false });
-  assert.ok(html.includes(gbpLeftOutNote({ about: 'See www.acme.example' })));
-  assert.ok(html.includes('because it has a web address, which does not belong in this box'));
-  assert.equal(reportPage(storedGrade({ about: 'We fix roofs' }), { leadGate: false }).includes('We did not use your own description'), false);
+  assert.ok(html.includes(esc(gbpLeftOutNote({ about: 'See www.acme.example' }))));
+  assert.ok(html.includes(esc("because it has a web address, which doesn't belong in this box")));
+  assert.equal(reportPage(storedGrade({ about: 'We fix roofs' }), { leadGate: false }).includes(esc("We didn't use your own description")), false);
 });
 
 test('code 2 (page): sales words get the read-first line above the Google box, and only then', () => {
