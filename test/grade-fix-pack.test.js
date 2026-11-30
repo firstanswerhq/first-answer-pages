@@ -363,7 +363,9 @@ test('code 6 and final read 4: with no website the hidden code is withheld every
   const noSite = { ...FULL, website: '' };
   assert.equal(faqCodeOffered(noSite), false);
   assert.equal(faqCodeOffered(FULL), true);
-  assert.equal(faqCodeOffered({ name: 'Acme Roofing', phone: '(615) 555-0100', website: 'https://acme.example/' }), true, 'pairs: reach and website');
+  // Final read item 33 removed the "Where can I find you online?" pair, so a phone and a website alone give 1 pair.
+  assert.equal(faqCodeOffered({ name: 'Acme Roofing', phone: '(615) 555-0100', website: 'https://acme.example/' }), false, 'one pair: reach');
+  assert.equal(faqCodeOffered({ name: 'Acme Roofing', phone: '(615) 555-0100', hours: ['Monday to Friday, 7:00 am to 6:00 pm'], website: 'https://acme.example/' }), true, 'pairs: reach and open');
   assert.equal(faqCodeOffered({ name: 'Acme Roofing', website: 'https://acme.example/' }), false, 'one pair only');
   for (const markup of ['json', 'script']) {
     const text = fixPackText(noSite, { markup });

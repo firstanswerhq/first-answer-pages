@@ -17,7 +17,7 @@ import { createAiBudget } from '../server/lib/ai-budget.js';
 import { createMockNotifier } from '../server/lib/notifier.js';
 import { createWatchService, WATCH_RUNS_NOTE, PENDING_READING_DAYS } from '../server/lib/watch-service.js';
 import {
-  watchBlock, watchPage, watchEmails, assistantLabel, offerText, pageOnlyOfferText, snapshotLine,
+  watchBlock, watchPage, watchEmails, assistantLabel, offerText, pageOnlyOfferText, snapshotLine, changeFirstLine,
   WATCH_PROMISE, WATCH_PAGE_ONLY_CHANGE, WATCH_PAGE_ONLY_TEXT, WATCH_OFFER_TEXT, SNAPSHOT_LINE, NAMED_TEXT, SAVE_ADDRESS_TEXT,
 } from '../server/lib/watch-html.js';
 import { newWatch, addReading } from '../server/lib/watch.js';
@@ -96,12 +96,14 @@ test('item 1: a repeat start sends nothing and makes nothing; only the route dec
 test('item 2: with email alerts the offer has the promise and the email line; without, neither', () => {
   const g = { id: 'gradeid000000000000001' };
   const on = watchBlock(g, { watch: { stamp: 's', emailOn: true } });
-  assert.ok(on.includes(WATCH_PROMISE));
+  // The promise has an apostrophe since final read item 14 ("We'll tell you"), escaped on the page.
+  assert.ok(on.includes(WATCH_PROMISE.replace(/'/gu, '&#39;')));
   assert.ok(on.includes(WATCH_OFFER_TEXT.replace(/'/gu, '&#39;')));
   assert.ok(on.includes("Add an email and we&#39;ll send it there too."));
 
   const off = watchBlock(g, { watch: { stamp: 's', emailOn: false } });
   assert.equal(off.includes('We will tell you'), false);
+  assert.equal(off.includes(WATCH_PROMISE.replace(/'/gu, '&#39;')), false);
   assert.equal(off.includes('We email you only if'), false);
   assert.equal(off.includes('email you'), false);
   assert.ok(off.includes(WATCH_PAGE_ONLY_CHANGE));
@@ -116,10 +118,11 @@ test('item 2 (route): with a notifier that sends no email the report\'s offer pr
   const block = report.slice(report.indexOf('<section class="grade-watch">'), report.indexOf('</section>', report.indexOf('<section class="grade-watch">')));
   assert.ok(block.includes(WATCH_PAGE_ONLY_CHANGE));
   assert.equal(block.includes('We will tell you'), false);
+  assert.equal(block.includes(WATCH_PROMISE.replace(/'/gu, '&#39;')), false);
   assert.equal(block.includes('We email you only if'), false);
   const withEmail = await startApp({ config: { notifierName: 'resend' } });
   const report2 = await (await fetch(`${withEmail.base}/grade/${withEmail.gradeId}`)).text();
-  assert.ok(report2.includes(WATCH_PROMISE));
+  assert.ok(report2.includes(WATCH_PROMISE.replace(/'/gu, '&#39;')));
 });
 
 // ---- item 3: the provider's real label ---------------------------------------------------------------------------
@@ -152,7 +155,9 @@ test('item 3: pages and emails use the given assistant label, never a hard-coded
     urls: { page: 'p', stop: 's', confirm: 'c' },
   });
   assert.equal(mail.subject, 'A change in what ChatGPT says about Zephyr Plumbing');
-  assert.ok(mail.text.startsWith('Last time we asked, ChatGPT named your business. This time it did not.'));
+  // The code's own line (final read item 19: "didn't"), with the label in it.
+  assert.ok(mail.text.startsWith(changeFirstLine('ChatGPT', 'stopped')));
+  assert.ok(changeFirstLine('ChatGPT', 'stopped').startsWith('Last time we asked, ChatGPT named your business.'));
   assert.ok(mail.text.includes('Businesses ChatGPT named this time: Rival Pipes'));
   assert.equal(mail.text.includes('Claude'), false);
   // Without a label the default stays Claude (the constants other tests use).

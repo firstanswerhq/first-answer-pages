@@ -19,7 +19,8 @@ export function serviceAreaFix(input) {
   // Final read item 16: never "and nearby areas"; "Serving {city}, {state}."
   const state = typeof input?.state === 'string' && input.state.trim() !== '' ? input.state.trim() : '';
   const where = city !== 'your city' && state ? `${city}, ${state}` : city;
-  const withExample = `Add a line to your home page that names the area you serve, like "Serving ${where}."`;
+  // The period stays outside the quote, as before item 16, so an 80-character city still drops the example.
+  const withExample = `Add a line to your home page that names the area you serve, like "Serving ${where}".`;
   return Array.from(withExample).length <= MAX_FIX ? withExample : 'Add a line to your home page that names the area you serve.';
 }
 

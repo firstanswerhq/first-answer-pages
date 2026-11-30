@@ -81,7 +81,8 @@ test('13.1: who AI named across the answers that came back; the checked business
   assert.deepEqual(none.rows.find(r => r.own), { name: 'Zephyr Plumbing', count: 0, own: true });
   // Batch 6 fix B item 6: the table shows from 2 answers (with 1 there is nothing to rank; see the one-answer test).
   const html = voiceSection(grade([answer({ competitors: ['Ridge <b>Plumbing</b>'] }), answer()]));
-  assert.match(html, /<h2>Who AI named, across 2 answers<\/h2>/);
+  // Final read item 21: the heading carries the jump link's id.
+  assert.match(html, /<h2 id="who-ai-named">Who AI named, across 2 answers<\/h2>/);
   assert.match(html, /<tr class="grade-voice-you"><td><strong>Zephyr Plumbing<\/strong> \(you\)<\/td><td>0 of 2<\/td><\/tr>/);
   assert.ok(html.includes('Ridge &lt;b&gt;Plumbing&lt;/b&gt;'), 'escaped');
   assert.equal(voiceSection(grade([])), '');
@@ -684,7 +685,7 @@ test('fix B item 6: with one answer there is no table, only a plain sentence', (
   const one = grade([answer({ competitors: ['Ridge Plumbing', 'Ace <b>Drains</b>'] })]);
   const html = voiceSection(one);
   assert.equal(html.includes('<table'), false);
-  assert.ok(html.includes('<h2>Who AI named, across 1 answer</h2>'));
+  assert.ok(html.includes('<h2 id="who-ai-named">Who AI named, across 1 answer</h2>'));
   // The names come in share-of-voice order (most answers first, then A to Z), escaped.
   assert.ok(html.includes("<p class=\"grade-voice-summary\">The one answer didn&#39;t name you, and named Ace &lt;b&gt;Drains&lt;/b&gt; and Ridge Plumbing.</p>"));
   assert.equal(oneAnswerLine([{ name: 'Zephyr', count: 1, own: true }]), 'The one answer named you.');

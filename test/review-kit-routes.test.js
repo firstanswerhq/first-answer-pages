@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 import { createApp } from '../server/app.js';
 import { setCookieHeader } from '../server/lib/grade-stamp.js';
-import { LINK_ERROR, NO_CARD_YET, SAVED_LINE, REMOVED_LINE } from '../server/lib/review-kit.js';
+import { LINK_ERROR, NO_CARD_YET, SAVED_LINE, REMOVED_LINE, REMOVED_TO_SITE_LINE } from '../server/lib/review-kit.js';
 import { REVIEW_KIT_HEADING, REVIEW_CARD_LINK_TEXT, REVIEW_CARD_ASK } from '../server/lib/grade-html.js';
 
 const REPO_DATA = fileURLToPath(new URL('../data/', import.meta.url));
@@ -61,6 +61,17 @@ const post = (env, body, headers = { cookie }) => fetch(`${env.base}/grade/${ID}
   method: 'POST', redirect: 'manual', headers, body: body instanceof URLSearchParams ? body : new URLSearchParams(body),
 });
 
+/** The one-time review-kit notice cookie a reply sets ("fap_rk=<id>.saved"), as a Cookie header piece, or ''. */
+function noticeCookie(res) {
+  const all = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [res.headers.get('set-cookie') ?? ''];
+  const hit = all.find(c => c.startsWith('fap_rk='));
+  return hit ? hit.split(';')[0] : '';
+}
+/** Opens the report with the unlock cookie, plus the notice cookie when given. */
+const openReport = (env, notice = '', query = '') => fetch(`${env.base}/grade/${ID}${query}`, {
+  headers: { cookie: notice ? `${cookie}; ${notice}` : cookie },
+});
+
 function assertPrivate(res) {
   assert.equal(res.headers.get('x-robots-tag'), 'noindex, nofollow');
   assert.equal(res.headers.get('cache-control'), 'no-store');
@@ -78,13 +89,20 @@ test('POST with a Google link stores the parsed address, says "Saved." and offer
   const res = await post(env, { reviewLink: ' HTTPS://G.page/r/Abc/review ' });
   assertPrivate(res);
   assert.equal(res.status, 303);
-  assert.equal(res.headers.get('location'), `/grade/${ID}?saved=1#review-kit`);
+  // Review 4 item 7: no marker in the address; a one-time cookie instead.
+  assert.equal(res.headers.get('location'), `/grade/${ID}#review-kit`);
   assert.equal((await env.ctx.grader.get(ID)).reviewLink, 'https://g.page/r/Abc/review');
-  const open = await (await fetch(`${env.base}/grade/${ID}?saved=1`, { headers: { cookie } })).text();
+  const notice = noticeCookie(res);
+  assert.equal(notice, `fap_rk=${ID}.saved`);
+  const first = await openReport(env, notice);
+  const open = await first.text();
   assert.ok(open.includes(esc(SAVED_LINE)));
   assert.ok(open.includes(`href="/grade/${ID}/review-card">${REVIEW_CARD_LINK_TEXT}</a>`));
   assert.ok(open.includes('https://g.page/r/Abc/review'));
-  assert.equal((await (await fetch(`${env.base}/grade/${ID}`, { headers: { cookie } })).text()).includes(esc(SAVED_LINE)), false);
+  // The report clears the cookie when it reads it.
+  const cleared = (first.headers.getSetCookie?.() ?? []).find(c => c.startsWith('fap_rk='));
+  assert.ok(cleared && /Max-Age=0/u.test(cleared));
+  assert.equal((await (await openReport(env)).text()).includes(esc(SAVED_LINE)), false);
 });
 
 test('POST with a refused link shows the plain error and stores nothing', async () => {
@@ -189,20 +207,54 @@ test('review2 1: a missing field, an empty body, reviewLink[]= and reviewLink[a]
 
 test('review2 2: "Saved." after a save, "Removed." after a removal, and neither from the address alone', async () => {
   const env = await startEnv();
-  const open = async query => (await (await fetch(`${env.base}/grade/${ID}${query}`, { headers: { cookie } })).text());
-  // No link stored: ?saved=1 shows nothing.
-  assert.equal((await open('?saved=1')).includes(esc(SAVED_LINE)), false);
+  const open = async (notice = '', query = '') => (await (await openReport(env, notice, query)).text());
+  // The address alone never shows a line (review 4 item 7).
+  assert.equal((await open('', '?saved=1')).includes(esc(SAVED_LINE)), false);
+  // No link stored: a notice cookie for "saved" shows nothing.
+  assert.equal((await open(`fap_rk=${ID}.saved`)).includes(esc(SAVED_LINE)), false);
   const save = await post(env, { reviewLink: GOOGLE });
-  assert.equal(save.headers.get('location'), `/grade/${ID}?saved=1#review-kit`);
-  assert.ok((await open('?saved=1')).includes(esc(SAVED_LINE)));
-  // A link stored: ?removed=1 shows nothing.
-  assert.equal((await open('?removed=1')).includes(esc(REMOVED_LINE)), false);
+  assert.equal(save.headers.get('location'), `/grade/${ID}#review-kit`);
+  assert.ok((await open(noticeCookie(save))).includes(esc(SAVED_LINE)));
+  assert.equal((await open('', '?saved=1')).includes(esc(SAVED_LINE)), false, 'opening the address later shows nothing');
+  // A link stored: a "removed" notice shows nothing.
+  assert.equal((await open(`fap_rk=${ID}.removed`)).includes(esc(REMOVED_LINE)), false);
   const remove = await post(env, { reviewLink: '' });
-  assert.equal(remove.headers.get('location'), `/grade/${ID}?removed=1#review-kit`);
-  const after = await open('?removed=1');
+  assert.equal(remove.headers.get('location'), `/grade/${ID}#review-kit`);
+  assert.equal(noticeCookie(remove), `fap_rk=${ID}.removed`);
+  const after = await open(noticeCookie(remove));
   assert.ok(after.includes(esc(REMOVED_LINE)));
   assert.equal(after.includes(esc(SAVED_LINE)), false);
+  assert.equal((await open('', '?removed=1')).includes(esc(REMOVED_LINE)), false);
   assert.equal(REMOVED_LINE, 'Removed. The messages below no longer have a link.');
+  // Another report's notice is ignored.
+  assert.equal((await open('fap_rk=otherAAAAAAAAAAAAAAAAA.removed')).includes(esc(REMOVED_LINE)), false);
+});
+
+test('review4 6: removing a pasted link when the website has one says the messages now use the website\'s link', async () => {
+  const site = 'https://www.google.com/maps/place/Acme+Roofing/@36.1,-86.7,15z';
+  const env = await startEnv({ grade: storedGrade({ reviewLink: GOOGLE, found: { phone: '', hours: [], address: '', website: 'https://acme.example/', reviewsLink: site } }) });
+  const remove = await post(env, { reviewLink: '' });
+  assert.equal(remove.status, 303);
+  const page = await (await openReport(env, noticeCookie(remove))).text();
+  assert.ok(page.includes(esc(REMOVED_TO_SITE_LINE)));
+  assert.equal(REMOVED_TO_SITE_LINE, 'Removed your pasted link. The messages below now use the review link from your website.');
+  assert.equal(page.includes(esc(REMOVED_LINE)), false, 'never "no longer have a link" while a link is in them');
+});
+
+test('review4 6: saving an empty box with nothing stored changes nothing, shows no line and is not counted', async () => {
+  const env = await startEnv();
+  for (let i = 0; i < 7; i += 1) {
+    const res = await post(env, { reviewLink: '  ' });
+    assert.equal(res.status, 303, `empty ${i + 1}`);
+    assert.equal(res.headers.get('location'), `/grade/${ID}#review-kit`);
+    assert.equal(noticeCookie(res), '', 'no notice');
+  }
+  assert.equal(Object.hasOwn(await env.ctx.grader.get(ID), 'reviewLink'), false);
+  // None of those counted: five saves still go through.
+  for (let i = 0; i < 5; i += 1) assert.equal((await post(env, { reviewLink: GOOGLE })).status, 303, `save ${i + 1}`);
+  const page = await (await openReport(env)).text();
+  assert.equal(page.includes(esc(REMOVED_LINE)), false);
+  assert.equal(page.includes(esc(SAVED_LINE)), false);
 });
 
 test('code 7: a body over the 8 KB limit gets a 413 and stores nothing', async () => {

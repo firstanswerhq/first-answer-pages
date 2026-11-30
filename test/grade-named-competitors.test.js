@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import fc from 'fast-check';
 
 import {
-  namedCompetitors, ownerChecksLine, cleanName, mergeKey, isCautious, cautionText,
+  namedCompetitors, ownerChecksLine, cleanName, mergeKey, isCautious, cautionText, isListableName, isOwnerName,
   NOTHING_TO_FIX, MAX_REASON_ROWS, NAME_MAX, ANSWER_STORE_MAX,
 } from '../server/lib/named-competitors.js';
 import * as nc from '../server/lib/named-competitors.js';
@@ -516,4 +516,72 @@ test('V207 house rule: the section never says "3 of 3 answers"', () => {
   const html = competitorReasons(g);
   assert.ok(html.includes('Named in all 3 answers.'));
   assert.equal(html.includes('in 3 of 3 answers'), false);
+});
+
+// ---- review 4 (2026-11-30) -------------------------------------------------------------------------------------------
+
+test('review4 1: a stored "name" that is answer text is never a row, here or in "Who AI named", and its answer gives no places', () => {
+  const bad = ['Roto-Rooter (Overpriced', 'Rooter-Man (Avoid', 'Ace Plumbing, Avoid', 'Ace Plumbing Lost Its License', 'Hidden Fees', 'Rude Staff', 'Top pick'];
+  for (const name of bad) {
+    assert.equal(isListableName(name), false, name);
+    const g = grade([answer(`1. Ridge Drains - Drain work.\n2. ${name}`, { competitors: ['Ridge Drains', name] })]);
+    assert.equal(namedCompetitors(g).rows.some(r => r.name === cleanName(name)), false, name);
+    assert.equal(shareOfVoice(g).rows.some(r => r.name === name), false, `table: ${name}`);
+    assert.equal(competitorReasons(g).includes(esc(name)), false, name);
+    assert.equal(rowOf(g, 'Ridge Drains').positionCount, 0, `no places from that answer: ${name}`);
+    assert.equal(rowOf(g, 'Ridge Drains').count, 1, 'the real name still counts');
+  }
+  for (const name of ['Benjamin Franklin Plumbing', 'Mr. Rooter of Nashville', "Joe's Pipes", 'B & B Plumbing', 'Warner Plumbing', 'Ace Plumbing (Downtown)']) {
+    assert.equal(isListableName(name), true, name);
+  }
+  assert.equal(isListableName('One Two Three Four Five Six Seven'), false, 'more than 6 words');
+  assert.equal(isListableName('top pick:'), false);
+  assert.equal(isListableName('TOP PICK'), false);
+  // A clean answer keeps its places.
+  const good = grade([answer('1. Ridge Drains - Drain work.\n2. Benjamin Franklin Plumbing', { competitors: ['Ridge Drains', 'Benjamin Franklin Plumbing'] })]);
+  assert.equal(rowOf(good, 'Ridge Drains').firstCount, 1);
+  assert.ok(shareOfVoice(good).rows.some(r => r.name === 'Benjamin Franklin Plumbing'));
+});
+
+test('review4 2: the new caution words, with HTML entities decoded first', () => {
+  for (const text of [
+    'Ace Plumbing is terrible.', 'Ace Plumbing has a bad review history.', 'Ace Plumbing is a rip-off.', 'A total ripoff.',
+    'Do not hire Ace Plumbing.', "Don't hire them.", 'Don&#39;t hire them.', 'Don&rsquo;t hire them.', 'Skip these two.',
+    'I recommend against Ace Plumbing.', 'I no longer recommend them.', "They aren't recommended.", 'Not-recommended list:',
+    'Use caution with Ace Plumbing.', 'Ace Plumbing is overpriced.', 'Ace Plumbing lost its license.', 'Ace &amp; Co: avoid.',
+  ]) {
+    assert.equal(isCautious(text), true, text);
+  }
+  assert.equal(cautionText('Don&#39;t hire &amp; avoid'), "Don't hire & avoid");
+  // Real names are not caution words.
+  for (const text of ['1. Warner Plumbing - Fast work.', '1. Scampi House - Good food.', '1. Ace Plumbing - Family plumbers.']) {
+    assert.equal(isCautious(text), false, text);
+  }
+});
+
+test('review4 3: a numbered list interrupted by a line that is not a list item ends there', () => {
+  const broken = grade([answer('1. Ace Plumbing - Leaks fixed.\nSome other names people mention.\n2. Ridge Drains - Drain work.', {
+    competitors: ['Ace Plumbing', 'Ridge Drains'],
+  })]);
+  assert.equal(rowOf(broken, 'Ridge Drains').positionCount, 0, 'the 2 after the break gives no place');
+  assert.equal(rowOf(broken, 'Ace Plumbing').positionCount, 0, 'one disagreement: no place for anyone');
+  // Blank lines, indented lines and bullets under an item keep the list going.
+  const kept = grade([answer('1. Ace Plumbing\n   Leaks fixed fast.\n\n   - Open late\n2. Ridge Drains\n- Drain work', {
+    competitors: ['Ace Plumbing', 'Ridge Drains'],
+  })]);
+  assert.equal(rowOf(kept, 'Ace Plumbing').firstCount, 1);
+  assert.equal(rowOf(kept, 'Ridge Drains').topThreeCount, 1);
+});
+
+test('review4 4: only the owner\'s own name is the owner; a competitor one letter away is still a row', () => {
+  const hiller = { ...INPUT, name: 'Hiller Plumbing' };
+  const g = grade([answer('1. Miller Plumbing - Leaks.\n2. Ace Plumbing', { competitors: ['Miller Plumbing', 'Ace Plumbing'] })], { input: hiller });
+  assert.ok(rowOf(g, 'Miller Plumbing'), 'Miller Plumbing is a row when the owner is Hiller Plumbing');
+  assert.ok(shareOfVoice(g).rows.some(r => r.name === 'Miller Plumbing' && !r.own));
+  assert.equal(isOwnerName('Miller Plumbing', 'Hiller Plumbing'), false);
+  assert.equal(isOwnerName('Zephyr Plumbng', 'Zephyr Plumbing'), true);
+  assert.equal(isOwnerName('Zephyr Plumbing LLC', 'Zephyr Plumbing'), true);
+  assert.equal(isOwnerName('Acme Roofing', 'Acme Rofing'), true, 'a typo with the same first word');
+  const z = grade([answer('1. Zephyr Plumbng\n2. Ace Plumbing', { competitors: ['Zephyr Plumbng', 'Ace Plumbing'] })]);
+  assert.equal(namedCompetitors(z).rows.some(r => /Zephyr/u.test(r.name)), false);
 });

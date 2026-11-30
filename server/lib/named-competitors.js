@@ -14,9 +14,12 @@
 
 import { answersOf } from './agency-report.js';
 import { normalizeForMatch } from './seance.js';
-import { listedNames } from './name-match.js';
 import { nameTokens, compareNames } from './health-compare.js';
 import { scoredResults } from './grader.js';
+import { plainText } from './text-clean.js';
+import { cautionText, hasCautionWord, isListableName } from './competitor-name.js';
+
+export { cautionText, isListableName };
 
 /** At most this many businesses are listed. */
 export const MAX_REASON_ROWS = 5;
@@ -30,11 +33,8 @@ const LINE_MAX = 400;
 const NOT_WEBSITE_CHECKS = new Set(['ai-named', 'google-profile']);
 
 const cp = s => Array.from(s);
-// Control characters become a space; invisible format characters (direction marks, zero-width, soft hyphen, the
-// Arabic letter mark U+061C, tag characters) are removed.
-const CONTROL = /\p{Cc}/gu;
-const FORMAT = /[\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF\u{E0000}-\u{E007F}]/gu;
-const plainText = s => String(s ?? '').replace(FORMAT, '').replace(CONTROL, ' ');
+// `plainText` (text-clean.js): control characters become a space; invisible format characters (direction marks,
+// zero-width, soft hyphen, the Arabic letter mark U+061C, tag characters) are removed.
 
 /** A name as shown: control and invisible characters removed, spaces collapsed, at most 80 code points. */
 export function cleanName(name) {
@@ -56,30 +56,9 @@ export function mergeKey(name) {
 
 // ---- the caution rule (review 2 item 2, review 3 item 3) ---------------------------------------------------------
 
-/**
- * An answer made ready for the caution test: invisible characters gone; curly, modifier and back-tick apostrophes
- * between letters turned into '; markdown marks (* _ ~ ` # > |) gone; every run of whitespace (no-break spaces and
- * line breaks included) one space.
- */
-export function cautionText(answer) {
-  return plainText(answer)
-    .replace(/(?<=\p{L})[\u2018\u2019\u02BC\u0060\u00B4](?=\p{L})/gu, "'")
-    .replace(/[*_~`#>|]+/gu, '')
-    .replace(/\s+/gu, ' ')
-    .trim();
-}
-
-/**
- * Words that may mean an answer is warning about a business, anywhere in the answer, as word stems (so "warn" also
- * catches "warned" and "warning", "complain" also "complaints"). An answer with any of them gives no place for any
- * business (it still counts toward "Named in N answers"): we never guess what the AI thought of a business.
- */
-const CAUTION = new RegExp(`\\b(?:${[
-  'avoid', 'not recommend', "wouldn'?t recommend", 'would not recommend', "don'?t recommend", 'do not recommend',
-  "can'?t recommend", 'cannot recommend', 'can not recommend', 'never recommend', "isn'?t recommended",
-  'not recommended', 'to skip', 'poor review', 'worst', 'warn', 'complain', 'stay away', 'steer clear', 'be careful',
-  'beware', 'scam', 'unlicensed', 'lawsuit',
-].join('|')})`, 'iu');
+// The caution words and the clean-up before the test (HTML entities decoded first, review 4 item 2) live in
+// competitor-name.js, so a stored name and an answer are tested by the same list. An answer with any of them gives no
+// place for any business (it still counts toward "Named in N answers"): we never guess what the AI thought of one.
 
 /**
  * True when an answer gives counts only: it holds a caution word (after `cautionText`), or it was cut at the storage
@@ -88,7 +67,7 @@ const CAUTION = new RegExp(`\\b(?:${[
 export function isCautious(answer) {
   const text = String(answer ?? '');
   if (cp(text).length >= ANSWER_STORE_MAX) return true;
-  return CAUTION.test(cautionText(text));
+  return hasCautionWord(text);
 }
 
 // ---- numbered lists (review 2 item 4; unchanged by review 3) -----------------------------------------------------
@@ -105,7 +84,8 @@ const isLeadIn = raw => !NUMBERED.test(raw) && !/^\s*[-*\u2022]/u.test(raw) && /
 
 /**
  * The numbered lines of an answer's first numbered list, as [number, normalized text]. A restart at a number that is
- * not the next one, a heading or a lead-in ends the list.
+ * not the next one, a heading or a lead-in ends the list. Review 4 item 3: so does any other line that is not part of
+ * a list item; only a blank line, a line indented under the item, or a bullet under it keeps the list going.
  */
 function firstNumberedList(answer) {
   const out = [];
@@ -118,7 +98,10 @@ function firstNumberedList(answer) {
       if (state === 'in') break;
       continue;
     }
-    if (!n) continue;
+    if (!n) {
+      if (state === 'in' && raw.trim() !== '' && !/^\s+\S/u.test(raw) && !/^\s*[-*\u2022]\s/u.test(raw)) break;
+      continue;
+    }
     const num = Number(n[1]);
     if (state === 'before') {
       if (num !== 1) continue;
@@ -155,6 +138,37 @@ function placesFor(a, names, ownKey) {
   return places;
 }
 
+// ---- the owner (review 4 item 4) -----------------------------------------------------------------------------------
+
+/**
+ * Words many businesses share ("Plumbing", "Roofing"), so a shared last word of this kind says nothing about whether
+ * two names are the same business ("Miller Plumbing" and "Hiller Plumbing" are not).
+ */
+const SHARED_WORDS = new Set([
+  'plumbing', 'plumbers', 'plumber', 'roofing', 'roofers', 'electric', 'electrical', 'electricians', 'cleaning',
+  'cleaners', 'services', 'service', 'repair', 'repairs', 'heating', 'cooling', 'air', 'hvac', 'drain', 'drains',
+  'landscaping', 'lawn', 'pest', 'painting', 'construction', 'contractors', 'group', 'solutions', 'pros', 'auto',
+  'salon', 'law', 'firm', 'windows', 'window', 'pools', 'concrete', 'restaurant', 'cafe', 'shop',
+]);
+
+/**
+ * True only for this business's own name: the grader's `compareNames` says "match", or says "close" and the two
+ * names share the same first word, or the same last word when that word is not a word many businesses share (after
+ * LLC, Inc and Co are taken out). "Zephyr Plumbng" is the owner "Zephyr Plumbing"; "Miller Plumbing" is not the owner
+ * "Hiller Plumbing", so it stays a row.
+ */
+export function isOwnerName(name, owner) {
+  if (mergeKey(name) !== '' && mergeKey(name) === mergeKey(owner)) return true;
+  const verdict = compareNames(name, owner);
+  if (verdict === 'match') return true;
+  if (verdict !== 'close') return false;
+  const a = nameTokens(mergeKey(name));
+  const b = nameTokens(mergeKey(owner));
+  if (a.length === 0 || b.length === 0) return false;
+  if (a[0] === b[0]) return true;
+  return a.at(-1) === b.at(-1) && !SHARED_WORDS.has(a.at(-1));
+}
+
 // ---- the facts --------------------------------------------------------------------------------------------------
 
 /**
@@ -168,25 +182,20 @@ export function namedCompetitors(grade) {
   const i = grade?.input ?? {};
   const owner = String(i.name ?? '');
   const ownKey = normalizeForMatch(cleanName(owner));
-  const business = { name: i.name, city: i.city, state: i.state, service: i.service, website: i.website };
+  const isOwner = name => isOwnerName(name, owner);
 
-  const ownKeys = new Set();
-  for (const a of answers) {
-    try {
-      for (const e of listedNames(a.answer, business)) if (e.own) ownKeys.add(mergeKey(e.name));
-    } catch { /* an answer that cannot be read flags nothing */ }
-  }
-  // Review 3 item 4: a name the grader's own comparison calls a match OR close to the owner's is never a row
-  // ("Zephyr Plumbng" for "Zephyr Plumbing").
-  const isOwner = name => ['match', 'close'].includes(compareNames(name, owner))
-    || mergeKey(name) === mergeKey(owner) || ownKeys.has(mergeKey(name));
-
-  // Per answer: its stored names (cleaned, owner left out, one per merge key) and its places (none when cautious).
+  // Per answer: its stored names (cleaned, owner left out, one per merge key) and its places (none when cautious, or
+  // when a stored name is answer text rather than a business name, review 4 item 1).
   const perAnswer = answers.map(a => {
     const names = [];
     const seen = new Set();
+    let unreadable = false;
     for (const raw of Array.isArray(a.competitors) ? a.competitors : []) {
       if (typeof raw !== 'string') continue;
+      if (!isListableName(raw)) {
+        unreadable = true;
+        continue;
+      }
       const name = cleanName(raw);
       const mk = mergeKey(name);
       const key = normalizeForMatch(name);
@@ -194,7 +203,7 @@ export function namedCompetitors(grade) {
       seen.add(mk);
       names.push({ name, mk, key });
     }
-    return { a, names, places: isCautious(a.answer) ? null : placesFor(a, names, ownKey) };
+    return { a, names, places: unreadable || isCautious(a.answer) ? null : placesFor(a, names, ownKey) };
   });
 
   const rows = new Map();

@@ -34,8 +34,20 @@ function plainPath(url) {
   return p.toLowerCase().replace(/\/{2,}/gu, '/');
 }
 
-/** A "Get directions" address: never a review page (review 2 item 3). */
-const isDirections = url => /^\/maps\/dir(?:\/|$)/u.test(plainPath(url));
+/**
+ * A "Get directions" address, a bare Maps page or a Maps search: never a review page (review 2 item 3; final read
+ * review 4 item 9: old-style directions with daddr= or saddr=, a bare /maps, and /maps/search/).
+ */
+function isDirections(url) {
+  const p = plainPath(url);
+  if (/^\/maps\/dir(?:\/|$)/u.test(p)) return true;
+  if (/^\/maps\/?$/u.test(p)) return true;
+  if (/^\/maps\/search(?:\/|$)/u.test(p)) return true;
+  if (/^\/maps(?:\/|$)/u.test(p)) {
+    for (const k of url.searchParams.keys()) if (['daddr', 'saddr'].includes(k.toLowerCase())) return true;
+  }
+  return false;
+}
 
 /**
  * A Google redirect address, on any host and in any letter case or encoding: never a review page. /url, /local_url
@@ -72,7 +84,8 @@ function checkedHref(text) {
   if (url.protocol !== 'https:' || url.username !== '' || url.password !== '' || url.port !== '') return '';
   if (isDirections(url) || isRedirect(url)) return '';
   const host = url.hostname.toLowerCase().replace(/^(?:www\.|m\.)/u, '');
-  if (host === 'search.google.com' && !plainPath(url).startsWith('/local/')) return '';
+  // On the path as it was written (still encoded), so "/local%2F..." is refused (review 4 item 9).
+  if (host === 'search.google.com' && !url.pathname.toLowerCase().startsWith('/local/')) return '';
   const href = url.href;
   return reviewsLinkHost(href) === 'google' ? href : '';
 }
@@ -129,6 +142,8 @@ export function isReviewShaped(href) {
   if (isRedirect(url)) return false;
   const host = url.hostname.toLowerCase().replace(/^(?:www\.|m\.)/u, '');
   const path = plainPath(url);
+  // search.google.com needs "/local/" as written, never an encoded "/local%2F" (review 4 item 9).
+  if (host === 'search.google.com' && !url.pathname.toLowerCase().startsWith('/local/')) return false;
   if (host === 'g.page' || host === 'maps.app.goo.gl') return true;
   if (path.includes('writereview') || paramNames(url).has('lrd')) return true;
   if ((host === 'google.com' || host === 'maps.google.com') && path.startsWith('/maps/place/')) return true;

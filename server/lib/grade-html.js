@@ -17,7 +17,7 @@ import { watchBlock, watchDay } from './watch-html.js';
 import { competitorReasons } from './named-competitors-html.js';
 import {
   reviewLinkFor, reviewTemplates, smsLengthWithoutName, fitsQr, INTRO_LINE, POLICY_LINE, NO_LINK_LINE, foundLinkLine,
-  otherSiteLine, SAVE_HELP, REMOVE_HELP, SAVED_LINE, REMOVED_LINE, PASTE_FOR_CARD, placeholderLine, COPY_LINE, TIP_WHAT_WENT_WRONG,
+  otherSiteLine, SAVE_HELP, REMOVE_HELP, SAVED_LINE, REMOVED_LINE, REMOVED_TO_SITE_LINE, PASTE_FOR_CARD, placeholderLine, COPY_LINE, TIP_WHAT_WENT_WRONG,
   CARD_TIPS, CARD_TIPS_HEADING, CARD_HOW, CARD_HELP, CARD_PRINT_HELP, TOO_LONG_LINE, NO_CARD_YET, plainName,
 } from './review-kit.js';
 import { qrSvg, QR_LABEL } from './qr.js';
@@ -193,7 +193,7 @@ export function gradeFormPage({
   const body = `<section class="grade-start">
   <h1>Can AI find your business?</h1>
   <p class="tagline">Get a free check in about a minute. We ask AI assistants to name the best businesses like yours in your city, and see if they name you. We also look at what AI can read on your website.</p>
-  ${prefilled === true && Object.keys(errors).length === 0 ? '<p class="notice" role="status">We filled this in from your last check. Change anything that\'s wrong, then tap Check my business.</p>' : ''}
+  ${prefilled === true && Object.keys(errors).length === 0 ? '<p class="notice" role="status">We filled this in from your last check. Change anything that\'s wrong, then press Check my business.</p>' : ''}
   ${errors.form ? `<p class="form-error" role="alert">${h(errors.form)}</p>` : ''}
   ${['name', 'city', 'state', 'service', 'about', 'website'].some(k => errors[k]) ? '<p class="form-error" role="alert">Please fix the problems below.</p>' : ''}
   <form class="rise-form" method="POST" action="/grade">
@@ -1263,7 +1263,10 @@ function reviewKit(grade, { linkError = '', linkValue, saved = false, removed = 
   const placeholders = placeholderLine(link !== '');
   // "Saved." only when the owner's link is really stored; "Removed." only when none is (review 2 item 2).
   const stored = typeof grade.reviewLink === 'string' && grade.reviewLink !== '';
-  const status = saved && source === 'owner' ? SAVED_LINE : removed && !stored ? REMOVED_LINE : '';
+  // Review 4 item 6: after a removal, say which link the messages use now (the website's), or that none is left.
+  const status = saved && source === 'owner' ? SAVED_LINE
+    : removed && !stored ? (source === 'site' ? REMOVED_TO_SITE_LINE : REMOVED_LINE)
+      : '';
   // The thank-you reply has no link in it, so its line never mentions ADD YOUR REVIEW LINK (review 2 item 5).
   const box = (id, title, help, text, hint = placeholders) => `<div class="kit-item">
       <h3>${h(title)}</h3>
@@ -1620,7 +1623,8 @@ export function questionLine(grade) {
   const label = grade?.aiMain?.label || (first ? providerLabel(first.provider) : 'Claude');
   const site = Boolean(i.website);
   if (asked && question) {
-    return `<p class="hint grade-asked">${h(`We asked ${label} "${question}"${site ? ' and checked your website for what AI reads.' : '.'}`)}</p>`;
+    // Inside a sentence: "the demo assistant", never "We asked The demo assistant" (V253).
+    return `<p class="hint grade-asked">${h(`We asked ${midSentence(label)} "${question}"${site ? ' and checked your website for what AI reads.' : '.'}`)}</p>`;
   }
   return site ? `<p class="hint grade-asked">${h('We checked your website for what AI reads.')}</p>` : '';
 }

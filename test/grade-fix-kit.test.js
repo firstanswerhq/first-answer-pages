@@ -71,7 +71,8 @@ test('examples: title shortening order, llms draft and robots lines', () => {
     'Acme Roofing And Exteriors Of Middle Tennessee | Nashville',
   );
   const summary = suggestedSummary({ name: 'Acme Roofing', service: 'Roofers', city: 'Nashville', state: 'TN', phone: '(615) 555-0100' });
-  assert.equal(summary, 'Acme Roofing: roofers in Nashville, TN. Call (615) 555-0100 today. Serving Nashville and nearby areas.');
+  // Final read item 16: never "and nearby areas".
+  assert.equal(summary, 'Acme Roofing: roofers in Nashville, TN. Call (615) 555-0100 today. Serving Nashville, TN.');
   const draft = llmsDraft({ name: 'Acme Roofing', service: 'Roofers', city: 'Nashville', state: 'TN', phone: '(615) 555-0100', hours: ['Mo-Fr 08:00-17:00'] });
   assert.match(draft, /^# Acme Roofing\n/);
   assert.match(draft, /- Hours: Mo-Fr 08:00-17:00/);

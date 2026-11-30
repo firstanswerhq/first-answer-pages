@@ -305,10 +305,13 @@ test('present when unlocked, absent when locked; four hidden Copy buttons', () =
     assert.ok(preOf(html, id) !== undefined, id);
     assert.ok(kit.includes(`<button type="button" class="copy-btn button" data-copy="${id}" hidden>Copy</button>`), id);
   }
-  assert.ok(html.indexOf('Words to paste: Google profile and FAQ') !== -1);
-  assert.ok(html.indexOf('Words to paste: Google profile and FAQ') < html.indexOf(REVIEW_KIT_HEADING));
+  // The headings themselves, not the "On this page" links at the top (final read item 21), which name both.
+  const packAt = html.indexOf('<h2 id="words-to-paste">Words to paste: Google profile and FAQ</h2>');
+  const kitAt = html.indexOf(`<h2>${REVIEW_KIT_HEADING}</h2>`);
+  assert.ok(packAt !== -1 && kitAt !== -1);
+  assert.ok(packAt < kitAt);
   // Final read item 23: "Want help?" after "Ask for reviews".
-  assert.ok(html.indexOf(REVIEW_KIT_HEADING) < html.indexOf('<h2>Want help?</h2>'));
+  assert.ok(kitAt < html.indexOf('<h2>Want help?</h2>'));
   assert.equal(reportPage(storedGrade({ reviewLink: GOOGLE })).includes(REVIEW_KIT_HEADING), false);
 });
 
@@ -483,4 +486,34 @@ test('review2 wording: the new lines follow the house rules', () => {
   const text = [REMOVED_LINE, CARD_PRINT_HELP, CARD_HELP].join('\n');
   assert.equal(PROMISE.test(text), false);
   assert.equal(/\btools?\b|\bpress\b/iu.test(text), false);
+});
+
+// ---- review 4 (2026-11-30) -------------------------------------------------------------------------------------
+
+test('review4 9: old-style directions, a bare /maps and /maps/search/ are refused; /local%2F is refused', () => {
+  for (const bad of [
+    'https://maps.google.com/maps?daddr=12+Main+St', 'https://www.google.com/maps?saddr=home&daddr=Acme',
+    'https://www.google.com/maps/?SADDR=x', 'https://www.google.com/maps', 'https://www.google.com/maps/',
+    'https://maps.google.com/maps', 'https://www.google.com/maps/search/Acme+Roofing', 'https://www.google.com/maps/search/',
+    'https://search.google.com/local%2Fwritereview?placeid=1', 'https://search.google.com/%6Cocal/writereview?placeid=1',
+  ]) {
+    assert.equal(reviewLinkHref(bad), '', bad);
+    assert.equal(isReviewShaped(bad), false, bad);
+  }
+  // Review links still pass.
+  for (const good of [GOOGLE, 'https://www.google.com/maps/place/Acme+Roofing/@36.1,-86.7,15z', 'https://search.google.com/local/writereview?placeid=ChIJ123']) {
+    assert.ok(reviewLinkHref(good), good);
+  }
+});
+
+test('review4 10: U+061C, the soft hyphen and tag characters go from the name in the messages and on the card', () => {
+  const name = 'Acme\u061C Roof\u00ADing\u{E0041}\u{E0042}';
+  const t = reviewTemplates({ name, link: GOOGLE });
+  for (const key of ['sms', 'smsLong', 'email', 'thanks']) {
+    assert.ok(t[key].includes('Acme Roofing'), key);
+    assert.equal(/[\u00AD\u061C]|[\u{E0000}-\u{E007F}]/u.test(t[key]), false, key);
+  }
+  const card = reviewCardPage(storedGrade({ reviewLink: GOOGLE, input: { name } }));
+  assert.ok(card.includes('<p class="review-card-name">Acme Roofing</p>'));
+  assert.equal(/[\u00AD\u061C]|[\u{E0000}-\u{E007F}]/u.test(card), false);
 });

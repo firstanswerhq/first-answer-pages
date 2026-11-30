@@ -63,6 +63,13 @@ export const BOOKMARK_TEXT = 'Bookmark this page. The link is in every email we 
 export const NO_EMAIL_TEXT = "You didn't add an email, so changes show on this page only.";
 /** Final read item 24: the watch page's way back to the report. */
 export const REPORT_LINK_TEXT = 'See what to fix on your report.';
+/**
+ * The change email's first line, with the assistant's label inside the sentence: "Last time we asked, Claude named
+ * your business. This time it didn't." (`change` is 'started' or 'stopped').
+ */
+export const changeFirstLine = (name, change) => (change === 'started'
+  ? `Last time we asked, ${midName(name)} didn't name your business. This time it did.`
+  : `Last time we asked, ${midName(name)} named your business. This time it didn't.`);
 /** Final read item 24: in the change email, after what changed. */
 export const CHANGE_CAN_HAPPEN = 'That can happen with no change on your side. Your watch page shows every month so far.';
 /** The stop page. */
@@ -346,9 +353,7 @@ export function watchEmails({ contactEmail = '', postalAddress = '', assistantNa
       const started = change === 'started';
       const names = (Array.isArray(reading?.competitors) ? reading.competitors : []).map(plainLine).filter(Boolean).slice(0, 5);
       const lines = [
-        started
-          ? `Last time we asked, ${who} didn't name your business. This time it did.`
-          : `Last time we asked, ${who} named your business. This time it didn't.`,
+        changeFirstLine(assistantName, change),
         `We asked: ${plainLine(question)}`,
       ];
       if (names.length > 0) lines.push(`Businesses ${who} named this time: ${names.join(', ')}`);

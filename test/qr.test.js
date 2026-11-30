@@ -400,6 +400,15 @@ test('qr-fixture 1: encode gives version 3, and with mask 2 the reference rows e
   assert.equal(got.version, 3);
   assert.equal(got.size, 29);
   if (got.mask === 2) assert.deepEqual(asRows(got.modules), REFERENCE.rows);
+  // Review 4 item 8: encode() picks another mask for this link, so the half above may not run. Build the matrix by
+  // hand for whichever mask encode() picked and require encode()'s modules to equal it. (Mask 2 against the
+  // independent reference rows is the hand-built test above, which always runs.)
+  const codewords = interleave(makeBlocks(bitStream(textBytes(REFERENCE.text), 3), 3));
+  const { modules, isFunction } = functionMatrix(3);
+  placeData(modules, isFunction, codewords);
+  applyMask(modules, isFunction, got.mask);
+  writeFormat(modules, formatBits(got.mask));
+  assert.deepEqual(asRows(got.modules), asRows(modules), `mask ${got.mask}`);
   // Whatever mask is chosen, the code reads back as the same text.
   assert.equal(decode(got.modules).text, REFERENCE.text);
 });

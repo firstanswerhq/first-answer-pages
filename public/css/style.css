@@ -3273,21 +3273,6 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .review-card-sheet { break-inside: avoid; page-break-inside: avoid; margin: 0 auto; border-color: #000; }
 }
 
-/* Step 1B (reviewer nit on 1A): the paper values of the health map's own tokens, so a printed report is light: white
-   panel and node fills, dark words and lines. Last in the file, after the `.health` tokens, so print uses these. */
-@media print {
-  .health {
-    --health-panel: #FFFFFF;
-    --health-node-fill: #FFFFFF;
-    --health-ink: #0F1B33;
-    --health-good: #2D6A4F;
-    --health-partly: #8A5300;
-    --health-missing: #9B2C2C;
-    --health-gray: #57534E;
-    --health-glow: #0C2C73;
-  }
-}
-
 /* Final read item 36: the three report inputs ("Email for alerts", "Your Google review link", "Prepared by") look like
    the /grade form's fields: full width on phones, at least 44px tall, the same padding, border and font. No new colors. */
 .grade-watch input[type="email"],
@@ -3335,3 +3320,19 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 
 /* Final read item 37: the watch table's short dates never break mid-word on a phone. */
 .watch-readings td:first-child { white-space: nowrap; }
+
+/* Step 1B (reviewer nit on 1A): the paper values of the health map's own tokens, so a printed report is light: white
+   panel and node fills, dark words and lines. Keep this the LAST block in the file (after the `.health` tokens and
+   every other print block), so print uses these; test/site-look-1b.test.js reads the last @media print block. */
+@media print {
+  .health {
+    --health-panel: #FFFFFF;
+    --health-node-fill: #FFFFFF;
+    --health-ink: #0F1B33;
+    --health-good: #2D6A4F;
+    --health-partly: #8A5300;
+    --health-missing: #9B2C2C;
+    --health-gray: #57534E;
+    --health-glow: #0C2C73;
+  }
+}

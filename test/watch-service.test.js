@@ -15,6 +15,7 @@ import { createMockNotifier } from '../server/lib/notifier.js';
 import {
   createWatchService, WATCH_BUDGET_FLOOR, WATCH_MAX_RETRIES, WATCH_RUNS_NOTE, defaultEmails, watchUrls, plainLine,
 } from '../server/lib/watch-service.js';
+import { changeFirstLine } from '../server/lib/watch-html.js';
 
 const START = Date.UTC(2026, 10, 18, 18, 0, 0); // noon in Chicago
 const DAY = 86400000;
@@ -320,7 +321,9 @@ test('runDue: a change confirmed by a second ask is kept and emailed', async () 
   const mail = env.notifier.owners.at(-1);
   assert.equal(mail.to, EMAIL);
   assert.equal(mail.subject, 'A change in what Claude says about Zephyr Plumbing');
-  assert.ok(mail.text.includes('Last time we asked, Claude named your business. This time it did not.'));
+  // The code's own line (final read item 19: "didn't").
+  assert.ok(mail.text.includes(changeFirstLine('Claude', 'stopped')));
+  assert.ok(mail.text.includes("Last time we asked, Claude named your business. This time it didn't."));
   assert.match(mail.text, /^We asked: Who are the best .+ in Nashville, TN\? Name your top 5\.$/mu);
   assert.ok(mail.text.includes('Businesses Claude named this time: Other Co, Rival Pipes'));
   assert.ok(mail.text.includes('Claude can answer differently each time you ask, so treat this as a snapshot, not a ranking.'));

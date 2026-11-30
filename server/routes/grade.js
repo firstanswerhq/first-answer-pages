@@ -86,6 +86,16 @@ export function createGradeRouter(ctx) {
     if (want.length !== got.length || !timingSafeEqual(want, got)) return [];
     return list.split('.').filter(id => ID_PATTERN.test(id));
   };
+  // The review kit's one-time "Saved." / "Removed." notice (review 4 item 7): a cookie for this report's path only,
+  // two minutes long, HttpOnly, cleared when the report reads it. It holds only the report id and one word.
+  const REVIEW_NOTICE_COOKIE = 'fap_rk';
+  const reviewNoticeCookie = (id, what, { clear = false } = {}) => `${REVIEW_NOTICE_COOKIE}=${clear ? '' : `${id}.${what}`}; Path=/grade/${id}; HttpOnly; SameSite=Lax; Max-Age=${clear ? 0 : 120}${production() ? '; Secure' : ''}`;
+  const reviewNoticeOf = (req, id) => {
+    const value = readCookie(req.headers.cookie, REVIEW_NOTICE_COOKIE);
+    if (typeof value !== 'string') return '';
+    const [cookieId, what] = value.split('.');
+    return cookieId === id && (what === 'saved' || what === 'removed') ? what : '';
+  };
   const mineCookie = ids => {
     const list = ids.filter(id => ID_PATTERN.test(id)).slice(0, MINE_MAX).join('.');
     return `${MINE_COOKIE}=${list}~${sign(list)}; Path=/grade; HttpOnly; SameSite=Lax; Max-Age=${90 * 24 * 60 * 60}${production() ? '; Secure' : ''}`;
@@ -314,10 +324,15 @@ export function createGradeRouter(ctx) {
       const opts = reportOptions(req, grade);
       const full = !opts.leadGate || opts.unlocked;
       // The review kit's "Saved." line right after a save (reader 14), and "Removed." after a removal, each only when
-      // the stored link agrees: ?saved=1 with no stored link, or ?removed=1 with one, shows nothing (review 2 item 2).
-      const hasLink = typeof grade.reviewLink === 'string' && grade.reviewLink !== '';
-      if (req.query.saved === '1' && hasLink) opts.reviewLinkSaved = true;
-      if (req.query.removed === '1' && !hasLink) opts.reviewLinkRemoved = true;
+      // the stored link agrees (review 2 item 2), and once only (review 4 item 7): the one-time cookie is read and
+      // cleared here; the address alone never shows either line.
+      const notice = reviewNoticeOf(req, grade.id);
+      if (notice) {
+        res.append('Set-Cookie', reviewNoticeCookie(grade.id, '', { clear: true }));
+        const hasLink = typeof grade.reviewLink === 'string' && grade.reviewLink !== '';
+        if (notice === 'saved' && hasLink) opts.reviewLinkSaved = true;
+        if (notice === 'removed' && !hasLink) opts.reviewLinkRemoved = true;
+      }
       // With the gate off (or an unlocked visitor whose questions never started), the first view starts the extra AI questions.
       // Not after the daily limit: the extra questions are never asked then (V162), so there is nothing to start (V169).
       if (full && !grade.extraAiStartedAt && grade.aiMain?.state !== 'limit') {
@@ -444,14 +459,19 @@ export function createGradeRouter(ctx) {
       // Not one string (missing, repeated, or a bracketed name such as reviewLink[]): refused.
       if (typeof value !== 'string') return refuse('');
       const empty = /^[ \t\r\n]*$/u.test(value);
+      // Review 4 item 6: an empty box with nothing stored changes nothing, shows no line and is not counted as a save.
+      const hadLink = typeof grade.reviewLink === 'string' && grade.reviewLink !== '';
+      if (empty && !hadLink) return res.redirect(303, `/grade/${grade.id}#review-kit`);
       // The raw text, before trimming, is checked (review 2 item 4).
       if (!empty && reviewLinkHref(value) === '') return refuse(cleanLine(value).slice(0, 1000));
       const limited = ctx.rateLimiter.consume(`grade-review-link:${req.ip}`, RULES['grade-unlock']);
       if (!limited.allowed) return tooMany(res, limited.retryAfterSeconds);
       const stored = await ctx.grader.setReviewLink(grade.id, empty ? '' : value);
       if (!stored.ok) return stored.reason === 'invalid' ? refuse(cleanLine(value).slice(0, 1000)) : notFound(res);
-      // The "Saved." or "Removed." line shows only when the report really has (or has no) link (review 2 item 2).
-      return res.redirect(303, `/grade/${grade.id}?${stored.removed ? 'removed' : 'saved'}=1#review-kit`);
+      // The "Saved." or "Removed." line shows once (review 4 item 7): a short-lived cookie that the report clears when
+      // it reads it, never a marker in the address. It still shows only when the stored link agrees (review 2 item 2).
+      res.append('Set-Cookie', reviewNoticeCookie(grade.id, stored.removed ? 'removed' : 'saved'));
+      return res.redirect(303, `/grade/${grade.id}#review-kit`);
     } catch (err) {
       return next(err);
     }

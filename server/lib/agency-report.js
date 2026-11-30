@@ -15,6 +15,7 @@
 import { normalizeForMatch } from './seance.js';
 import { registeredDomain, sameSite, pageKey, SHARED_DOMAINS } from './name-match.js';
 import { formatRunTime } from './seance-html.js';
+import { isListableName } from './competitor-name.js';
 
 /** The answers that came back with text: the same set for share of voice, sites, and the CSV (batch 4 Y4). */
 export const answersOf = grade => (Array.isArray(grade?.ai) ? grade.ai : [])
@@ -38,6 +39,9 @@ export function shareOfVoice(grade) {
       if (typeof raw !== 'string' || raw.trim() === '') continue;
       const key = normalizeForMatch(raw);
       if (!key) continue;
+      // Review 4 item 1: answer text that is not a business name ("Rooter-Man (Avoid", "Top pick") is never a row,
+      // here or in "The other businesses AI named" (the same test, competitor-name.js).
+      if (key !== ownKey && !isListableName(raw)) continue;
       const id = key === ownKey ? '\u0000own' : key;
       seen.add(id);
       if (!counts.has(id)) counts.set(id, { name: raw.trim(), count: 0, own: false });

@@ -204,15 +204,15 @@ test('F4: the service-area texts and fix never say an address is missing', () =>
 });
 
 test('F4: the fix uses the Grade\'s own city, "your city" when it is empty, and drops the example past 160 characters', () => {
-  // Final read item 16: never "and nearby areas"; "Serving {city}, {state}."
+  // Final read item 16: never "and nearby areas"; "Serving {city}, {state}", the period outside the quote as before.
   assert.equal(
     serviceAreaFix({ city: 'Tallahassee', state: 'FL' }),
-    'Add a line to your home page that names the area you serve, like "Serving Tallahassee, FL."',
+    'Add a line to your home page that names the area you serve, like "Serving Tallahassee, FL".',
   );
-  assert.equal(serviceAreaFix({ city: 'Tallahassee' }), 'Add a line to your home page that names the area you serve, like "Serving Tallahassee."');
+  assert.equal(serviceAreaFix({ city: 'Tallahassee' }), 'Add a line to your home page that names the area you serve, like "Serving Tallahassee".');
   assert.equal(checkById('address-shown', noStore).fix, serviceAreaFix(noStore));
   for (const city of ['', '   ', undefined, null]) {
-    assert.ok(serviceAreaFix({ city }).includes('"Serving your city."'), String(city));
+    assert.ok(serviceAreaFix({ city }).includes('"Serving your city"'), String(city));
     assert.equal(serviceAreaFix({ city }).includes('nearby'), false, String(city));
   }
   assert.ok(serviceAreaFix(undefined).includes('your city'));
@@ -225,7 +225,7 @@ test('F4: the fix uses the Grade\'s own city, "your city" when it is empty, and 
   for (let n = 1; n <= 80; n += 1) {
     const f = serviceAreaFix({ city: 'x'.repeat(n) });
     assert.ok(Array.from(f).length <= 160);
-    assert.ok(f.endsWith(`${'x'.repeat(n)}."`) || f === 'Add a line to your home page that names the area you serve.');
+    assert.ok(f.endsWith(`${'x'.repeat(n)}".`) || f === 'Add a line to your home page that names the area you serve.');
   }
 });
 
@@ -270,7 +270,7 @@ test('F4: the report rows and "Fix these first" use the service-area wording, es
   const html = reportPage(grade({ ...noStore, city: 'St. <Louis>' }, results), { leadGate: false });
   assert.ok(html.includes('Service area on the home page'));
   assert.equal(html.includes('Street address on the home page'), false);
-  assert.ok(html.includes('like &quot;Serving St. &lt;Louis&gt;, TN.&quot;'));
+  assert.ok(html.includes('like &quot;Serving St. &lt;Louis&gt;, TN&quot;.'));
   assert.equal(html.includes('Serving St. <Louis>'), false);
 
   const plain = reportPage(grade(site, [{ id: 'address-shown', result: 'fail', detail: 'We found no street address on your home page.' }]), { leadGate: false });

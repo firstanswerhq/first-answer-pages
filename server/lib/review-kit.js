@@ -14,6 +14,7 @@ import { reviewsLinkHost } from './listing-fields.js';
 import { foundOf } from './grader.js';
 import { reviewLinkHref, siteReviewLinkHref, isReviewShaped } from './review-link.js';
 import { textBytes, MAX_BYTES } from './qr.js';
+import { plainText } from './text-clean.js';
 
 /** Shown in the messages when no review link is known. */
 export const REVIEW_LINK_PLACEHOLDER = 'ADD YOUR REVIEW LINK';
@@ -36,6 +37,8 @@ export const SAVE_HELP = "Tap Save the link and we'll put it in every message be
 /** Final read item 26: under the box, once the "paste it and tap Save the link" words were said above it. */
 export const REMOVE_HELP = 'To remove it, clear the box and tap Save the link.';
 export const SAVED_LINE = 'Saved. Your link is now in the messages below.';
+/** Review 4 item 6: after a removal, when the messages now use the review link read from the website. */
+export const REMOVED_TO_SITE_LINE = 'Removed your pasted link. The messages below now use the review link from your website.';
 /** After a removal (review 2 item 2). */
 export const REMOVED_LINE = 'Removed. The messages below no longer have a link.';
 /** Reader 11. */
@@ -67,9 +70,11 @@ export const CARD_PRINT_HELP = `To print: ${PRINT_STEPS}`;
 export const TOO_LONG_LINE = 'Your link is too long to turn into a QR code, so this card shows the link only. The review link Google gives you is short. Paste that one on the report to get a code.';
 export const NO_CARD_YET = 'There\'s no card yet. Go back to the report and paste your Google review link under "Ask for reviews".';
 
-// One plain line: control characters, direction marks and line breaks removed (requirement 9).
-const plainValue = v => String(v ?? '')
-  .replace(/[\p{Cc}\u2028\u2029\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/gu, ' ')
+// One plain line (requirement 9): the same clean-up as named competitors (text-clean.js, review 4 item 10), so the
+// soft hyphen, U+061C, zero-width, direction and tag characters are removed; control characters and line breaks
+// become a space.
+const plainValue = v => plainText(v)
+  .replace(/[\u2028\u2029]/gu, ' ')
   .replace(/\s+/gu, ' ')
   .trim();
 /** The business name as one plain line, the same on the card as in the messages (review 2 item 8). */
