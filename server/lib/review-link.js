@@ -76,7 +76,8 @@ function isNotReviewPage(url) {
     for (const k of url.searchParams.keys()) if (['daddr', 'saddr'].includes(k.toLowerCase())) return true;
     if (bare) return true;
   }
-  return !(p.startsWith('/maps/place/') || p.includes('writereview'));
+  // Ship item 7: /maps/place/ needs a place name after it ("/maps/place/" or "/maps/place/@36.1,..." alone is refused).
+  return !(/^\/maps\/place\/[^/@\s]/u.test(p) || p.includes('writereview'));
 }
 
 /** The parameter names of the query and of the #fragment, lower-cased. */

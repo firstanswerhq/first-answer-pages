@@ -289,7 +289,8 @@ const NO_SITE = () => grade({ input: { ...INPUT, website: '' }, found: { website
 
 test('review5 C1: on a phone the health list collapses to its group headings, with a styled button at least 44px tall', async () => {
   const css = await readText('../public/css/style.css');
-  assert.ok(css.includes('.health-list.health-collapsed .health-group > :not(h3) { display: none; }'));
+  // Ship item 1: a group opened by a circle tap (.drill-expanded) is exempt from the collapse.
+  assert.ok(css.includes('.health-list.health-collapsed .health-group:not(.drill-expanded) > :not(h3) { display: none; }'));
   assert.equal(css.includes('.health-list.health-collapsed > :nth-child(n+3)'), false, 'the old rule hid groups, not rows');
   const rule = /\n\.health-show-all \{([^}]*)\}/u.exec(css)?.[1] ?? '';
   assert.ok(rule.includes('min-height: 2.75rem'), 'at least 44px tall');
@@ -429,4 +430,61 @@ test('review5 C11: the no-website fix-pack.txt uses the page heading for the FAQ
   const page = reportPage(NO_SITE(), { leadGate: false });
   if (page.includes('id="pack-faq"')) assert.ok(page.includes(`<h3>${PACK_FAQ_NO_WEBSITE_TITLE}</h3>`));
   assert.ok(fixPackTextFor(grade()).includes(`${PACK_HEADINGS.faq}\n`), 'with a website the old heading');
+});
+
+// ---- ship list (2026-11-30): the last must-fix items ----------------------------------------------------------------
+
+test('ship 1: a circle tap opens its group on a phone; collapsed by default; "Show all" opens everything', async () => {
+  const css = await readText('../public/css/style.css');
+  assert.ok(css.includes('.health-list.health-collapsed .health-group:not(.drill-expanded) > :not(h3) { display: none; }'));
+  // No collapse rule hides the rows of an opened group.
+  assert.equal(/\.health-collapsed \.health-group > :not\(h3\) \{ display: none/u.test(css), false);
+  for (const file of ['../public/js/health-interact.js', '../public/js/health-drill.js']) {
+    assert.ok((await readText(file)).includes("classList.add('drill-expanded')"), file);
+  }
+  const tools = await readText('../public/js/report-tools.js');
+  assert.ok(tools.includes("classList.add('health-collapsed')") && tools.includes("classList.remove('health-collapsed')"));
+});
+
+test('ship 2: every radius passed to arc() in the drill-down is clamped at 0', async () => {
+  const js = await readText('../public/js/health-interact.js');
+  const calls = [...js.matchAll(/\.arc\(([^;]*)\);/gu)].map(m => m[1]);
+  assert.ok(calls.length >= 6);
+  for (const args of calls) assert.match(args, /^[^,]+, [^,]+, Math\.max\(0, /u, args);
+  assert.equal(js.includes('sr - 1, 0'), false);
+});
+
+test('ship 3: an open circle shows its name and state once, with the small dots clear of its words', async () => {
+  const js = await readText('../public/js/health-interact.js');
+  // The canvas never writes a circle's name or state over the drawing's own words.
+  assert.equal(/fillText\(node\.(?:name|label)/u.test(js), false);
+  // It follows the drawing on screen: the wide one (1000 units, nodes at 280) or the phone one (700 from 150, at 253).
+  assert.ok(js.includes("full: { view: 1000, off: 0, rMain: 280, rNode: 86, inward: false }"));
+  assert.ok(js.includes("phone: { view: 700, off: 150, rMain: 253, rNode: 96, inward: true }"));
+  assert.ok(js.includes(".health-svg-phone"));
+  // The ring sits past the circle, its pulse and its glow rings, plus the dot.
+  assert.ok(js.includes('const clear = rNode * 1.06 + 3 * 8 * scale + rSub + 4 * scale;'));
+  // The same numbers as the server drawing.
+  const map = await readText('../server/lib/health-map.js');
+  assert.ok(map.includes('full: { view: 1000, minShownPx: 530, rMain: 280, rNode: 86,'));
+  assert.ok(map.includes('phone: { view: 700, minShownPx: 323, rMain: 253, rNode: 96,'));
+});
+
+test('ship 4 and 5: the count above an answer\'s names is the listed names; a misspelled owner is never listed', () => {
+  const g = grade({ named: [false, false] });
+  const typo = "Marisol's Home Cleanin";
+  const withJunk = { ...g, ai: g.ai.map(a => ({ ...a, competitors: ['Sparkle Maids', 'Hidden Fees', typo, 'Top pick', 'Tidy Home Co'] })) };
+  const html = reportPage(withJunk, { leadGate: false });
+  assert.ok(html.includes('It named these 2 businesses, not yours.'));
+  assert.equal(html.includes('these 5 businesses'), false);
+  assert.equal(html.includes(`<li>${esc(typo)}</li>`), false, 'not "another business"');
+  assert.ok(html.includes('<li>Sparkle Maids</li>') && html.includes('<li>Tidy Home Co</li>'));
+  const one = { ...g, ai: g.ai.map(a => ({ ...a, competitors: ['Sparkle Maids', 'Hidden Fees'] })) };
+  assert.ok(reportPage(one, { leadGate: false }).includes('It named this business, not yours.'));
+});
+
+test('ship 6: "It\'s {score} now." after a new check', async () => {
+  const src = await readText('../server/lib/grade-html.js');
+  assert.ok(src.includes('Your score was ${grade.previousScore} before. It&#39;s ${s.score} now.'));
+  assert.equal(src.includes('It is ${s.score} now.'), false);
 });

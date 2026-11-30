@@ -3303,8 +3303,9 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 /* Final read item 21, review 5 item C1: on a phone the script starts the health list collapsed to its group headings
    only (each heading says the group's status), with a "Show all" button styled like the report's other buttons and at
    least 44px tall. Without the script nothing is collapsed. */
-.health-list.health-collapsed .health-group > :not(h3) { display: none; }
-.health-list.health-collapsed .health-group { padding-bottom: 0.25rem; }
+/* Ship item 1: a group opened by tapping its circle (.drill-expanded) is never collapsed. */
+.health-list.health-collapsed .health-group:not(.drill-expanded) > :not(h3) { display: none; }
+.health-list.health-collapsed .health-group:not(.drill-expanded) { padding-bottom: 0.25rem; }
 .health-show-all {
   display: inline-block; margin-top: 0.75rem; min-height: 2.75rem; padding: 0.55rem 1.1rem;
   border: 2px solid var(--color-primary); border-radius: var(--radius); background: transparent;

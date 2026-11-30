@@ -3,8 +3,6 @@ const motion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: r
 const FAST = motion && motion.matches;
 const COLORS = { good:'#4ADE80', partly:'#FBBF24', missing:'#F87171', not_checked:'#94A3B8', info:'#67E8F9' };
 const BG_DARK = 'rgba(11,16,32,0.92)';
-const TEXT_LIGHT = '#E2E8F0';
-const TEXT_DIM = '#94A3B8';
 
 function extractModel(section) {
   const groups = section.querySelectorAll('.health-group[data-main-id]');
@@ -43,30 +41,53 @@ function polar(cx, cy, r, deg) {
   return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
 }
 
-function nodePositions(mains, w, h) {
-  const scale = Math.min(w, h) / 1000;
-  const cx = w / 2;
-  const cy = h / 2;
-  const rMain = 280 * scale;
-  const rNode = 86 * scale;
-  const rSubAt = 150 * scale;
+// Ship item 3: the canvas uses the geometry of the drawing that is on screen (server/lib/health-map.js MAP_SIZES:
+// the wide drawing is 1000 units with nodes at 280; the phone drawing shows 700 units from 150 with nodes at 253), so
+// its circles sit exactly on the drawing's circles and never over their words.
+const GEOMETRY = {
+  full: { view: 1000, off: 0, rMain: 280, rNode: 86, inward: false },
+  phone: { view: 700, off: 150, rMain: 253, rNode: 96, inward: true },
+};
+const MID = 500;
+
+function nodePositions(mains, w, h, kind = 'full') {
+  const g = GEOMETRY[kind] || GEOMETRY.full;
+  const scale = Math.min(w, h) / g.view;
+  // The drawing keeps its shape and sits in the middle of the box (xMidYMid meet).
+  const ox = (w - g.view * scale) / 2;
+  const oy = (h - g.view * scale) / 2;
+  const cx = ox + (MID - g.off) * scale;
+  const cy = oy + (MID - g.off) * scale;
+  const rMain = g.rMain * scale;
+  const rNode = g.rNode * scale;
   const rSub = 18 * scale;
   const n = mains.length;
   const nodes = [];
   for (let i = 0; i < n; i++) {
     const deg = -90 + (i * 360) / n;
     const [x, y] = polar(cx, cy, rMain, deg);
+    // On the phone drawing there is no room outside the circles, so the small dots open toward the middle.
+    const ringDeg = g.inward ? deg + 180 : deg;
     const subs = mains[i].subs;
     const spread = subs.length > 1 ? Math.min(150, 9 * (subs.length - 1)) : 0;
     const subNodes = [];
     for (let k = 0; k < subs.length; k++) {
-      const a = subs.length > 1 ? deg - spread / 2 + (k * spread) / (subs.length - 1) : deg;
-      const [sx, sy] = polar(x, y, rSubAt, a);
+      const a = subs.length > 1 ? ringDeg - spread / 2 + (k * spread) / (subs.length - 1) : ringDeg;
+      const [sx, sy] = polar(x, y, ringRadius(rNode, rSub, scale, 1), a);
       subNodes.push({ x: sx, y: sy, r: rSub, angle: a, ...subs[k] });
     }
-    nodes.push({ x, y, r: rNode, deg, subNodes, ...mains[i] });
+    nodes.push({ x, y, r: rNode, deg, ringDeg, subNodes, ...mains[i] });
   }
   return { nodes, cx, cy, scale, rMain, rNode };
+}
+
+/**
+ * Ship item 3: how far the small dots sit from a circle's middle. Always past the circle, its pulse (6%) and its three
+ * glow rings (8 units each), plus the dot itself, so a dot never covers the circle's name or state.
+ */
+function ringRadius(rNode, rSub, scale, t) {
+  const clear = rNode * 1.06 + 3 * 8 * scale + rSub + 4 * scale;
+  return Math.max((100 + 50 * t) * scale, clear);
 }
 
 function initInteract() {
@@ -110,6 +131,24 @@ function initInteract() {
   let cachedLayout = null;
   let cachedW = 0;
   let cachedH = 0;
+  let cachedKind = '';
+
+  /** Which drawing is on screen: the phone drawing when it is shown, else the wide one (ship item 3). */
+  function drawingKind() {
+    const phone = artHost.querySelector('.health-svg-phone');
+    return phone && window.getComputedStyle(phone).display !== 'none' ? 'phone' : 'full';
+  }
+
+  function layoutFor(w, h) {
+    const kind = drawingKind();
+    if (!cachedLayout || w !== cachedW || h !== cachedH || kind !== cachedKind) {
+      cachedLayout = nodePositions(model.mains, w, h, kind);
+      cachedW = w;
+      cachedH = h;
+      cachedKind = kind;
+    }
+    return cachedLayout;
+  }
 
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -140,13 +179,8 @@ function initInteract() {
     subOrbitAngle += 0.012;
 
     if (animT < 0.01 && targetT === 0) return;
-    if (w !== cachedW || h !== cachedH) {
-      cachedLayout = nodePositions(model.mains, w, h);
-      cachedW = w;
-      cachedH = h;
-    }
-    const layout = cachedLayout;
-    const { nodes, cx, cy, scale } = layout;
+    const layout = layoutFor(w, h);
+    const { nodes, scale } = layout;
 
     for (const node of nodes) {
       const isActive = activeMain && node.id === activeMain.id;
@@ -177,16 +211,11 @@ function initInteract() {
   function drawNodeCircle(ctx, node, scale, active) {
     const color = COLORS[node.status] || COLORS.not_checked;
     ctx.beginPath();
-    ctx.arc(node.x, node.y, node.r, 0, Math.PI * 2);
+    ctx.arc(node.x, node.y, Math.max(0, node.r), 0, Math.PI * 2);
     ctx.strokeStyle = color;
     ctx.lineWidth = 2 * scale;
     ctx.stroke();
-
-    ctx.fillStyle = TEXT_DIM;
-    ctx.font = `${Math.round(14 * scale)}px system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(node.name, node.x, node.y);
+    // Ship item 3: no second name here; the drawing under the canvas already shows it.
   }
 
   function drawActiveNode(ctx, node, scale, t) {
@@ -196,7 +225,7 @@ function initInteract() {
 
     for (let i = 3; i > 0; i--) {
       ctx.beginPath();
-      ctx.arc(node.x, node.y, r + i * 8 * scale * t, 0, Math.PI * 2);
+      ctx.arc(node.x, node.y, Math.max(0, r + i * 8 * scale * t), 0, Math.PI * 2);
       ctx.strokeStyle = color;
       ctx.globalAlpha = 0.08 * t * (4 - i) / 3;
       ctx.lineWidth = 3 * scale;
@@ -205,26 +234,13 @@ function initInteract() {
     ctx.globalAlpha = 1;
 
     ctx.beginPath();
-    ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
+    ctx.arc(node.x, node.y, Math.max(0, r), 0, Math.PI * 2);
     ctx.strokeStyle = color;
     ctx.lineWidth = 3 * scale * t;
     ctx.stroke();
 
-    ctx.beginPath();
-    ctx.arc(node.x, node.y, r - 2, 0, Math.PI * 2);
-    ctx.fillStyle = BG_DARK;
-    ctx.globalAlpha = 0.7 * t;
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = TEXT_LIGHT;
-    ctx.font = `bold ${Math.round(16 * scale)}px system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(node.name, node.x, node.y - 8 * scale);
-
-    ctx.fillStyle = color;
-    ctx.font = `${Math.round(13 * scale)}px system-ui, sans-serif`;
-    ctx.fillText(node.label, node.x, node.y + 14 * scale);
+    // Ship item 3: the open circle's name and state are drawn ONCE, by the drawing under the canvas. The canvas draws
+    // only the ring around it, never a dark fill or a second (smaller) name and state over the drawing's words.
   }
 
   function drawSubNodes(ctx, node, scale, t) {
@@ -232,13 +248,15 @@ function initInteract() {
     if (!subs || !subs.length) return;
 
     const spread = subs.length > 1 ? Math.min(150, 9 * (subs.length - 1)) : 0;
-    const rOrbit = (100 + 50 * t) * scale;
+    // Ship item 3: the ring always sits clear of the circle and its words, and opens toward the middle on a phone.
+    const rOrbit = ringRadius(node.r, subs[0].r, scale, t);
+    const ringDeg = typeof node.ringDeg === 'number' ? node.ringDeg : node.deg;
 
     for (let k = 0; k < subs.length; k++) {
       const sub = subs[k];
       const baseAngle = subs.length > 1
-        ? node.deg - spread / 2 + (k * spread) / (subs.length - 1)
-        : node.deg;
+        ? ringDeg - spread / 2 + (k * spread) / (subs.length - 1)
+        : ringDeg;
       const angle = baseAngle + Math.sin(subOrbitAngle + k * 0.7) * 3;
       const [sx, sy] = polar(node.x, node.y, rOrbit, angle);
       sub._drawX = sx;
@@ -265,13 +283,13 @@ function initInteract() {
       const sr = sub.r * t * subPulse;
 
       ctx.beginPath();
-      ctx.arc(sx, sy, sr + 4 * scale, 0, Math.PI * 2);
+      ctx.arc(sx, sy, Math.max(0, sr + 4 * scale), 0, Math.PI * 2);
       ctx.fillStyle = color;
       ctx.globalAlpha = (isActiveSub ? 0.2 : 0.08) * t;
       ctx.fill();
       ctx.globalAlpha = 1;
       ctx.beginPath();
-      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.arc(sx, sy, Math.max(0, sr), 0, Math.PI * 2);
       ctx.strokeStyle = color;
       ctx.lineWidth = (isActiveSub ? 2.5 : 1.5) * scale;
       if (isActiveSub) {
@@ -280,7 +298,8 @@ function initInteract() {
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(sx, sy, sr - 1, 0, Math.PI * 2);
+      // Ship item 2: on the first frame `sr` is about 0, and a negative radius makes arc() throw.
+      ctx.arc(sx, sy, Math.max(0, sr - 1), 0, Math.PI * 2);
       ctx.fillStyle = BG_DARK;
       ctx.globalAlpha = 0.8 * t;
       ctx.fill();
@@ -296,7 +315,7 @@ function initInteract() {
 
   function getNodeAt(px, py) {
     const { w, h } = resize();
-    if (w !== cachedW || h !== cachedH) { cachedLayout = nodePositions(model.mains, w, h); cachedW = w; cachedH = h; }
+    layoutFor(w, h);
     for (const node of cachedLayout.nodes) {
       const dx = px - node.x, dy = py - node.y;
       if (dx * dx + dy * dy <= node.r * node.r) return { type: 'main', node };

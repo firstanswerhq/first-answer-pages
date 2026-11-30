@@ -347,3 +347,11 @@ test('review5 B2: a notice cookie that this server did not sign shows nothing', 
   const mac = signed.split('.').pop();
   assert.equal((await open(`fap_rk=${ID}.removed.${mac}`)).includes(esc(REMOVED_LINE)), false);
 });
+
+test('ship 7: pasting https://www.google.com/maps/place/ with no place gets the usual refused-link message', async () => {
+  const env = await startEnv();
+  const res = await post(env, { reviewLink: 'https://www.google.com/maps/place/' });
+  assert.equal(res.status, 422);
+  assert.ok((await res.text()).includes(esc(LINK_ERROR)));
+  assert.equal(Object.hasOwn(await env.ctx.grader.get(ID), 'reviewLink'), false);
+});

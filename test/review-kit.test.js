@@ -538,3 +538,17 @@ test('review5 B1: daddr/saddr on maps.google.com, the bare host, a map position,
     assert.equal(isReviewShaped(good), true, good);
   }
 });
+
+// ---- ship list (2026-11-30) -----------------------------------------------------------------------------------------
+
+test('ship 7: a /maps/place/ link needs a place name after it', () => {
+  for (const bad of ['https://www.google.com/maps/place/', 'https://www.google.com/maps/place', 'https://www.google.com/maps/place/@36.1,-86.7,15z',
+    'https://www.google.com/maps/place//', 'https://maps.google.com/maps/place/']) {
+    assert.equal(reviewLinkHref(bad), '', bad);
+    assert.equal(isReviewShaped(bad), false, bad);
+  }
+  for (const good of ['https://www.google.com/maps/place/Acme+Roofing', 'https://www.google.com/maps/place/Acme+Roofing/@36.1,-86.7,15z']) {
+    assert.ok(reviewLinkHref(good), good);
+    assert.equal(isReviewShaped(good), true, good);
+  }
+});

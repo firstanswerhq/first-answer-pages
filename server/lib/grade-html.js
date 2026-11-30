@@ -15,7 +15,7 @@
 import { layout, escapeHtml as h } from './html.js';
 import { watchBlock, watchDay } from './watch-html.js';
 import { competitorReasons } from './named-competitors-html.js';
-import { listName } from './competitor-name.js';
+import { listName, isOwnerName } from './competitor-name.js';
 import {
   reviewLinkFor, reviewTemplates, smsLengthWithoutName, fitsQr, INTRO_LINE, POLICY_LINE, NO_LINK_LINE, NO_LINK_NO_SITE_LINE, foundLinkLine,
   otherSiteLine, SAVE_HELP, REMOVE_HELP, SAVED_LINE, REMOVED_LINE, REMOVED_TO_SITE_LINE, PASTE_FOR_CARD, placeholderLine, COPY_LINE, TIP_WHAT_WENT_WRONG,
@@ -364,9 +364,22 @@ function outcome(a, input) {
     }
     return 'It named your business in its answer.';
   }
-  const n = Array.isArray(a.competitors) ? a.competitors.length : 0;
-  if (n > 0) return `It named ${n === 1 ? 'this 1 business' : `these ${n} businesses`}, not yours.`;
+  // Ship item 4: the count is of the names actually listed under this sentence, after the name helper.
+  const n = otherNames(a, input).length;
+  if (n > 0) return `It named ${n === 1 ? 'this business' : `these ${n} businesses`}, not yours.`;
   return "It didn't name your business.";
+}
+
+/**
+ * The other businesses an answer named, as listed under it: every stored name through `listName` (review 5 item A1),
+ * without a near-misspelling of the owner's own name (ship item 5, the same rule as review 5 item A6).
+ */
+function otherNames(a, input) {
+  const owner = String(input?.name ?? '');
+  return (Array.isArray(a?.competitors) ? a.competitors : [])
+    .filter(raw => typeof raw === 'string' && !(owner.trim() !== '' && isOwnerName(raw, owner)))
+    .map(raw => listName(raw))
+    .filter(Boolean);
 }
 
 /** Final read item 35: the date only ("November 24, 2026"), with no time and no time zone letters. */
@@ -452,7 +465,8 @@ function competitorList(a, input) {
   // Review 5 item A1: every other business's name goes through the one helper the "Who AI named" table and "The other
   // businesses AI named" use (`listName`): answer text such as "Rooter-Man (Avoid" or "Top pick" is left out, and
   // direction and tag characters are taken out. The owner's own name is one plain line too (item A7).
-  const list = (Array.isArray(a.competitors) ? a.competitors : []).map(listName).filter(Boolean);
+  // Ship item 5: a near-misspelling of the owner's name ("Zephyr Plumbng") is never "another business" here either.
+  const list = otherNames(a, input);
   // The numbered rows are the main list only, as the AI ranked it; names from a later list are listed plainly below.
   const lists = mainList(a, input);
   if (lists) {
@@ -1493,7 +1507,7 @@ export function reportPage(storedGrade, opts = {}) {
   // Shown only when the results include reviews-visible, so scores are never compared across the change in points.
   const hasReviewsCheck = resultsOf(grade).some(r => r && r.id === 'reviews-visible');
   const prev = Number.isInteger(grade.previousScore) && scored && grade.recheckedAt && !partial && hasReviewsCheck
-    ? `<p class="grade-prev">Your score was ${grade.previousScore} before. It is ${s.score} now.</p>`
+    ? `<p class="grade-prev">Your score was ${grade.previousScore} before. It&#39;s ${s.score} now.</p>`
     : '';
 
   const top = `<div class="grade-top">
