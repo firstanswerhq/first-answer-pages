@@ -1,0 +1,7 @@
+# Monthly watch: third review findings (2026-11-29)
+
+1. Bug (server/lib/watch-service.js, the line `at: kept && reading.named === kept.named ? kept.at : iso(now)`): when the kept pending answer had already expired and a fresh ask was made, the new pending answer must get today's date, not the old one. Only reuse `kept.at` when the kept answer was actually used. Test: a pending answer older than 7 days, then a capped confirm, then the next day: the pending answer is not thrown away again and no ask is wasted.
+2. When a run makes the first ask and then hits the cap, count that ask in the run summary (`asked`).
+3. The assistant name on demo or unknown providers: use the same label the report uses (providerLabel in server/lib/grader.js, "The demo assistant") so the two never drift, and so sentences read right ("we ask the demo assistant the same question").
+4. Wording: remove the stale header comment in watch-html.js that says the assistant is always "Claude". In page-only mode the watch page must not say "If you gave an email, the link is in every message too." With email on but the email box left empty, do not say "We email you only if..."; say "If the answer changes, it will show on your watch page."
+5. Page-only watches: show one plain line on the page shown right after start: "Save this page's address. It is the only way back to your monthly check." Test it is present only when no email was given.
