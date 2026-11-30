@@ -1,15 +1,14 @@
 /**
- * named-competitors.js: "What AI said about the businesses it named" (addon-named-competitors, with the code and wording
- * fixes of 2026-11-29). The facts under the "Who AI named" table, from the stored answers only. Pure: no I/O, no AI
- * call, no fetch, nothing stored, nothing logged.
+ * named-competitors.js: "What AI said about the businesses it named" (addon-named-competitors, with the fixes of
+ * 2026-11-29 and the second review of 2026-11-30). The facts under the "Who AI named" table, from the stored answers
+ * only. Pure: no I/O, no AI call, no fetch, nothing stored, nothing logged.
  *
- * The rule behind every choice here: never show, in quotation marks, words the AI did not write, and never say anything
- * about another business that the stored answer does not support. When unsure, show no quote and no place.
+ * The rule behind every choice here: this section makes no statement about what the AI thought of a business. It
+ * gives counts, a place when the AI numbered its list and our stored list agrees, and a quote only when we are sure
+ * the line is about that business. When unsure, it shows less.
  *
- *  - namedCompetitors(grade): up to 5 other businesses AI named (never the owner; LLC, Inc, Co, a trailing 's and
- *    punctuation do not make a new row), with how many answers named them, their places in numbered lists (from the
- *    stored list), how many of the answers that left the owner out named them, whether an answer warned against them,
- *    and the AI's own line about them when one can be quoted unchanged.
+ *  - namedCompetitors(grade): up to 5 other businesses AI named (never the owner; LLC, L.L.C., PLLC, Inc, Co, a
+ *    trailing 's and punctuation do not make a new row), with their counts, places and quotes.
  *  - ownerChecksLine(grade, { agency }): the one sentence about the owner's own website checks.
  */
 
@@ -27,24 +26,37 @@ export const WORDS_MAX = 160;
 export const WORDS_MIN = 3;
 /** A name is shown at most this many code points long. */
 export const NAME_MAX = 80;
-/** A line is searched only this far (speed, code fix 9). */
+/** Answers are stored cut at this many code points (a quote from the last line of such an answer ends with "..."). */
+export const ANSWER_STORE_MAX = 4000;
+/** A line is searched only this far (speed). */
 const LINE_MAX = 400;
-/** Checks that are not about the owner's own website (code fix 7). */
+/** Checks that are not about the owner's own website. */
 const NOT_WEBSITE_CHECKS = new Set(['ai-named', 'google-profile']);
 
 const cp = s => Array.from(s);
 const len = s => cp(s).length;
-const CONTROL = /[\p{Cc}\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/gu;
+// Control characters become a space; invisible format characters (direction marks, zero-width, soft hyphen, the
+// Arabic letter mark U+061C, tag characters) are removed (review 2 item 6).
+const CONTROL = /\p{Cc}/gu;
+const FORMAT = /[\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF\u{E0000}-\u{E007F}]/gu;
+const plainText = s => String(s ?? '').replace(FORMAT, '').replace(CONTROL, ' ');
 
-/** A name as shown: control and direction characters removed, spaces collapsed, at most 80 code points. */
+/** A name as shown: control and invisible characters removed, spaces collapsed, at most 80 code points. */
 export function cleanName(name) {
-  const plain = String(name ?? '').replace(CONTROL, ' ').replace(/\s+/gu, ' ').trim();
+  const plain = plainText(name).replace(/\s+/gu, ' ').trim();
   return cp(plain).slice(0, NAME_MAX).join('').trim();
 }
 
-/** The key that merges "Ace Plumbing", "Ace Plumbing LLC", "Ace Plumbing, Inc." and "Ace's Plumbing" into one row. */
+/**
+ * The key that merges "Ace Plumbing", "Ace Plumbing LLC", "Ace Plumbing L.L.C.", "Ace Plumbing PLLC",
+ * "Ace Plumbing, Inc." and "Ace's Plumbing" into one row.
+ */
 export function mergeKey(name) {
-  return nameTokens(String(name ?? '').replace(/['\u2019]s\b/giu, '')).join(' ');
+  const text = plainText(name)
+    .replace(/['\u2019]s\b/giu, '')
+    .replace(/\bP\.?\s?L\.?\s?L\.?\s?C\b\.?/giu, ' LLC ')
+    .replace(/\bL\.\s?L\.\s?C\b\.?/giu, ' LLC ');
+  return nameTokens(text).join(' ');
 }
 
 /**
@@ -60,9 +72,19 @@ export function cutAtWord(s, max) {
   return { text: (i > 0 ? head.slice(0, i) : head).trim(), cut: true };
 }
 
-// ---- the AI's words ----------------------------------------------------------------------------------------------
+// ---- the caution rule (review 2 item 2) ------------------------------------------------------------------------
 
-// A web address needs http(s)://, www. or a known ending; a phone number needs a real phone shape (code fix 1).
+/**
+ * Words that may mean an answer is warning about a business, anywhere in the answer, as word stems. An answer with
+ * any of them gives no place and no quote for any business (it still counts toward "Named in N answers"): we never
+ * guess what the AI thought of a business.
+ */
+const CAUTION = /\b(?:avoid|not recommend|wouldn['\u2019]?t recommend|would not recommend|don['\u2019]?t recommend|do not recommend|warning|complaint|stay away|steer clear|be careful|beware|scam|unlicensed|lawsuit)/iu;
+export const isCautious = answer => CAUTION.test(String(answer ?? ''));
+
+// ---- the AI's words -----------------------------------------------------------------------------------------------
+
+// A web address needs http(s)://, www. or a known ending; a phone number needs a real phone shape.
 const URL_RE = /\bhttps?:\/\/\S*|\bwww\.\S+|\b[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.(?:com|net|org|io|co|us|biz|info)\b(?:\/\S*)?/iu;
 const EMAIL_RE = /[^\s@]+@[^\s@]+\.[^\s@]+/u;
 const PHONE_RE = /(?<!\d)(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/u;
@@ -73,19 +95,18 @@ const isContactToken = t => {
 };
 
 /**
- * The AI's words made ready to quote, unchanged: markdown marks, control characters and cited-source marks go (they
- * are not words); a web address, email or phone number at the very end is cut off (and the quote marked as cut); one
- * anywhere else means no quote at all, because a quote must never have words taken out of its middle (code fix 1).
+ * The AI's words made ready to quote, unchanged: markdown marks, control and invisible characters and cited-source
+ * marks go (they are not words); single *, _ and ~~ marks at the edges go; a web address, email or phone number at the
+ * very end is cut off (and the quote marked as cut); one anywhere else means no quote at all, because a quote must
+ * never have words taken out of its middle.
  * @returns {{ text: string, cut: boolean } | null}
  */
 export function cleanQuote(text) {
-  let t = String(text ?? '').replace(CONTROL, ' ');
-  // Markdown: links keep their words, bold and code marks go, cited-source marks like [1] go.
+  let t = plainText(text);
   if (/!\[[^\]]*\]\([^)]*\)/u.test(t)) return null;
   t = t.replace(/\[([^\]]+)\]\([^)]*\)/gu, '$1').replace(/\*\*|__|`+/gu, '').replace(/\[\s*\d{1,3}\s*\]/gu, ' ');
   t = t.replace(/\s+/gu, ' ').trim();
   let cut = false;
-  // A trailing contact detail: the last words, one at a time.
   for (;;) {
     const phoneAtEnd = /(?:^|\s)(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}[.,;:!?)]*$/u.exec(t);
     if (phoneAtEnd) {
@@ -104,7 +125,9 @@ export function cleanQuote(text) {
   }
   if (cut) t = t.replace(/[\s,;:(\-\u2013\u2014]+$/u, '').trim();
   if (holdsContact(t)) return null;
-  t = t.replace(/^[\s\-\u2013\u2014:;,]+/u, '').trim();
+  // Leading separators, and single emphasis marks at the edges (review 2 item 6).
+  t = t.replace(/^[\s\-\u2013\u2014:;,]+/u, '');
+  for (let k = 0; k < 4; k += 1) t = t.replace(/^(?:~~|[*_])+|(?:~~|[*_])+(?=[.,;:!?]*$)/gu, '').trim();
   if (t.split(/\s+/u).filter(w => /[\p{L}\p{N}]/u.test(w)).length < WORDS_MIN) return null;
   if (len(t) > WORDS_MAX - 3) {
     const short = cutAtWord(t, WORDS_MAX - 3);
@@ -116,8 +139,9 @@ export function cleanQuote(text) {
 // A leading list mark ("1." "2)" "-" "*" "•"), heading marks, bold marks and a linked name ("[Ace](https://...)").
 const LIST_MARK = /^\s*(?:#{1,6}\s*)?(?:\*\*)?\s*(?:\d{1,3}[.)]|[-*\u2022\u2023\u25E6])\s*/u;
 const NUMBERED = /^\s*(?:#{1,6}\s*)?(?:\*\*)?\s*(\d{1,3})[.)]\s+/u;
-const prepLine = line => String(line ?? '').slice(0, LINE_MAX).replace(CONTROL, ' ')
+const prepLine = line => plainText(String(line ?? '').slice(0, LINE_MAX))
   .replace(LIST_MARK, '').replace(/^\[([^\]]+)\]\([^)]*\)/u, '$1').replace(/\*\*|__/gu, '').trim();
+const startsWithName = (text, key) => text === key || text.startsWith(`${key} `);
 
 /** Separators that may follow the name: spaced dashes, an unspaced em or en dash, a colon, an opening bracket. */
 const SEPARATORS = [' - ', ' \u2013 ', ' \u2014 ', '\u2014', '\u2013', ':', '('];
@@ -126,75 +150,81 @@ const restAfterSep = s => {
   const m = /^\s*(?:-|\u2013|\u2014|:)\s*/u.exec(s);
   return m ? s.slice(m[0].length) : null;
 };
+const wordCount = s => s.split(/\s+/u).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
 
-/** A line that holds a description of the name above it: indented, or plain text that does not start a new item. */
-function descriptionLine(raw) {
+/**
+ * The line right under a name may describe it only when it is indented under the name or starts with a dash or a
+ * bullet, and does not name another listed business. A blank line, a heading, a numbered line or a sentence at the left
+ * margin ends the search (review 2 item 3).
+ */
+function descriptionLine(raw, otherKeys) {
   if (/^\s*$/u.test(raw) || /^\s*#/u.test(raw) || NUMBERED.test(raw)) return null;
-  if (/^\S/u.test(raw) && /^[-*\u2022]/u.test(raw)) return null; // a new bullet at the left edge is a new item
-  return prepLine(raw);
+  const indented = /^\s+\S/u.test(raw);
+  const bulleted = /^\s*[-*\u2022]\s/u.test(raw);
+  if (!indented && !bulleted) return null;
+  const text = prepLine(raw);
+  const norm = normalizeForMatch(text);
+  if (otherKeys.some(k => startsWithName(norm, k))) return null;
+  return text;
 }
 
 /**
- * The AI's own words about one business in one answer: `{ kind: 'quote', text, cut }` when a line about it can be
- * quoted unchanged; `{ kind: 'bare' }` when its line is the name alone and nothing describes it; null otherwise (only
- * prose, or words that cannot be quoted safely: then no line is shown at all).
+ * The AI's own words about one business in one answer, or null. The words come from the name's own line after a
+ * separator (a dash, a colon, or bracket text of 3 or more words), or from the line directly under it when that line
+ * is indented or bulleted (see `descriptionLine`). Nothing else is ever quoted.
  * @param {string} answer
  * @param {string} key the business's normalized name (`normalizeForMatch`)
+ * @param {{ otherKeys?: string[], truncated?: boolean }} [opts] the other listed names (their lines end the search),
+ *   and whether the stored answer was cut at the storage limit (a quote from its last line is then marked as cut)
+ * @returns {{ text: string, cut: boolean } | null}
  */
-export function wordsInAnswer(answer, key) {
+export function wordsInAnswer(answer, key, { otherKeys = [], truncated = false } = {}) {
   if (typeof answer !== 'string' || !key) return null;
   const lines = answer.split(/\r?\n/u);
-  let bare = false;
+  const others = otherKeys.filter(k => k && k !== key);
   for (let li = 0; li < lines.length; li += 1) {
     const line = prepLine(lines[li]);
-    const norm = normalizeForMatch(line.slice(0, key.length * 3 + 20));
-    if (!(norm === key || norm.startsWith(`${key} `) || normalizeForMatch(line) === key)) continue;
+    const head = normalizeForMatch(line.slice(0, key.length * 3 + 20));
+    if (!startsWithName(head, key) && normalizeForMatch(line) !== key) continue;
     let text = null;
-    let ended = false;
-    // Find the separator right after the name. Stop as soon as the text before it is longer than the name.
-    for (let i = 1; i < line.length && !ended; i += 1) {
+    let fromLine = li;
+    let found = false;
+    for (let i = 1; i < line.length && !found; i += 1) {
       const sep = sepAt(line, i);
       if (!sep) continue;
       const prefix = normalizeForMatch(line.slice(0, i));
       if (prefix.length > key.length) break;
       if (prefix !== key) continue;
-      ended = true;
+      found = true;
       const after = line.slice(i + sep.length);
       if (sep === '(') {
         const close = after.indexOf(')');
         if (close === -1) break;
         const inside = after.slice(0, close);
         const next = restAfterSep(after.slice(close + 1));
-        // "Ace Plumbing (Downtown) - text": a short bracket, then the words after the next separator.
         if (next !== null && next.trim() !== '') text = next;
-        else if (after.slice(close + 1).trim() === '') text = inside;
-      } else {
+        else if (after.slice(close + 1).trim() === '' && wordCount(inside) >= WORDS_MIN) text = inside;
+      } else if (after.trim() !== '') {
         text = after;
       }
     }
-    if (text === null && normalizeForMatch(line) === key) {
-      // The name alone on its line: a description on the next line, or the next indented bullet.
-      const next = li + 1 < lines.length ? descriptionLine(lines[li + 1]) : null;
-      if (next) text = next;
-      else {
-        bare = true;
-        continue;
+    // The name alone on its line (or followed only by a separator): the directly following line, when it qualifies.
+    if (text === null && normalizeForMatch(line.replace(/[:\-\u2013\u2014(]+\s*$/u, '')) === key && li + 1 < lines.length) {
+      const next = descriptionLine(lines[li + 1], others);
+      if (next) {
+        text = next;
+        fromLine = li + 1;
       }
     }
-    if (text === null || text.trim() === '') {
-      if (text !== null && normalizeForMatch(line.replace(/[:\-\u2013\u2014(]+\s*$/u, '')) === key) {
-        const next = li + 1 < lines.length ? descriptionLine(lines[li + 1]) : null;
-        if (next) text = next;
-        else {
-          bare = true;
-          continue;
-        }
-      } else continue;
-    }
+    if (text === null) continue;
     const quote = cleanQuote(text);
-    if (quote) return { kind: 'quote', ...quote };
+    if (!quote) continue;
+    // A quote from the last line of an answer cut at the storage limit may itself be cut (review 2 item 5).
+    const lastLine = lines.map((l, k) => (l.trim() === '' ? -1 : k)).filter(k => k !== -1).at(-1);
+    if (truncated && fromLine === lastLine) return { text: quote.text, cut: true };
+    return quote;
   }
-  return bare ? { kind: 'bare' } : null;
+  return null;
 }
 
 /** Answers in the order quotes are looked for: the main assistant's, then its extra questions, then second opinions. */
@@ -205,50 +235,69 @@ function quoteOrder(answers) {
   return [...main, ...extra, ...second];
 }
 
-// ---- warnings and numbered lists ---------------------------------------------------------------------------------
+// ---- numbered lists (review 2 item 4) ------------------------------------------------------------------------------
 
-const WARN_WORDS = /\b(?:avoid|not recommend|don['\u2019]?t recommend|stay away|complaints?|be careful|warning|caution|beware)\b/iu;
 const isHeading = raw => /^\s*#{1,6}\s/u.test(raw) || /^\s*\*\*[^*]+\*\*:?\s*$/u.test(raw);
 const isLeadIn = raw => !NUMBERED.test(raw) && !/^\s*[-*\u2022]/u.test(raw) && /:\s*$/u.test(raw.trim());
 
 /**
- * One pass over an answer's lines: the normalized names on the lines of its first numbered list (a restart at 1, a
- * heading or a lead-in ends it), and the normalized text of every line that sits under a warning heading or lead-in, or
- * that warns itself.
+ * The numbered lines of an answer's first numbered list, as [number, normalized text]. A restart at a number that is
+ * not the next one, a heading or a lead-in ends the list.
  */
-function readAnswer(answer) {
-  const lines = String(answer ?? '').split(/\r?\n/u).map(l => l.slice(0, LINE_MAX));
-  const firstList = [];
-  const warned = [];
-  let listState = 'before'; // 'before' | 'in' | 'done'
+function firstNumberedList(answer) {
+  const out = [];
+  let state = 'before';
   let last = 0;
-  let warn = false;
-  for (const raw of lines) {
-    if (isHeading(raw) || isLeadIn(raw)) {
-      warn = WARN_WORDS.test(raw);
-      if (listState === 'in') listState = 'done';
+  for (const raw0 of String(answer ?? '').split(/\r?\n/u)) {
+    const raw = raw0.slice(0, LINE_MAX);
+    const n = NUMBERED.exec(raw);
+    if (!n && (isHeading(raw) || isLeadIn(raw))) {
+      if (state === 'in') break;
       continue;
     }
-    const n = NUMBERED.exec(raw);
-    const text = normalizeForMatch(prepLine(raw));
-    if (n && listState !== 'done') {
-      const num = Number(n[1]);
-      if (listState === 'before' && num === 1) { listState = 'in'; last = 1; firstList.push(text); }
-      else if (listState === 'in' && num === last + 1) { last = num; firstList.push(text); }
-      else if (listState === 'in') listState = 'done';
-    }
-    if (text && (warn || WARN_WORDS.test(raw))) warned.push(text);
+    if (!n) continue;
+    const num = Number(n[1]);
+    if (state === 'before') {
+      if (num !== 1) continue;
+      state = 'in';
+    } else if (num !== last + 1) break;
+    last = num;
+    out.push([num, normalizeForMatch(prepLine(raw))]);
   }
-  return { firstList, warned };
+  return out;
 }
-const startsWithName = (text, key) => text === key || text.startsWith(`${key} `);
+
+/**
+ * The place (0-based) of each stored competitor in one answer, or null when the answer gives no places: it is not a
+ * numbered list, or one of its stored names sits at a different number in the text than in the stored list (with
+ * the owner's stored place counted in).
+ */
+function placesFor(a, names, ownKey) {
+  const list = firstNumberedList(a.answer);
+  if (list.length === 0) return null;
+  const numberOf = key => list.find(([, text]) => startsWithName(text, key))?.[0];
+  const ownAt = a.named === true && Number.isInteger(a.position) && a.position >= 1 ? a.position - 1 : Infinity;
+  const places = new Map();
+  for (let idx = 0; idx < names.length; idx += 1) {
+    const { key } = names[idx];
+    const place = idx + (ownAt <= idx ? 1 : 0);
+    const number = numberOf(key);
+    if (number === undefined || number !== place + 1) return null;
+    places.set(key, place);
+  }
+  if (Number.isFinite(ownAt) && ownKey) {
+    const ownNumber = numberOf(ownKey);
+    if (ownNumber !== undefined && ownNumber !== ownAt + 1) return null;
+  }
+  return places;
+}
 
 // ---- the facts --------------------------------------------------------------------------------------------------
 
 /**
  * @returns {{ total: number, missed: number, rows: Array<{ name: string, count: number, total: number,
- *   firstCount: number, topThreeCount: number, positionCount: number, missedCount: number, warned: boolean,
- *   bare: boolean, words: { provider: string, label: string, text: string, cut: boolean } | null }> }}
+ *   firstCount: number, topThreeCount: number, positionCount: number, missedCount: number,
+ *   words: { provider: string, label: string, text: string, cut: boolean } | null }> }}
  */
 export function namedCompetitors(grade) {
   const answers = answersOf(grade);
@@ -256,9 +305,9 @@ export function namedCompetitors(grade) {
   const missed = answers.filter(a => a.named !== true).length;
   const i = grade?.input ?? {};
   const owner = String(i.name ?? '');
+  const ownKey = normalizeForMatch(cleanName(owner));
   const business = { name: i.name, city: i.city, state: i.state, service: i.service, website: i.website };
 
-  // The owner, as the grader's name matching sees it: the `own` flag of listedNames, and the same name comparison.
   const ownKeys = new Set();
   for (const a of answers) {
     try {
@@ -267,69 +316,70 @@ export function namedCompetitors(grade) {
   }
   const isOwner = name => compareNames(name, owner) === 'match' || mergeKey(name) === mergeKey(owner) || ownKeys.has(mergeKey(name));
 
-  const rows = new Map();
-  for (const a of answers) {
-    const read = readAnswer(a.answer);
-    const numbered = read.firstList.length > 0;
-    const ownAt = a.named === true && Number.isInteger(a.position) && a.position >= 1 ? a.position - 1 : Infinity;
+  // Per answer: its stored names (cleaned, owner left out, one per merge key), whether it is cautious, and its places.
+  const perAnswer = answers.map(a => {
+    const names = [];
     const seen = new Set();
-    (Array.isArray(a.competitors) ? a.competitors : []).forEach((raw, idx) => {
-      if (typeof raw !== 'string') return;
+    for (const raw of Array.isArray(a.competitors) ? a.competitors : []) {
+      if (typeof raw !== 'string') continue;
       const name = cleanName(raw);
       const mk = mergeKey(name);
       const key = normalizeForMatch(name);
-      if (!mk || !key || isOwner(name) || seen.has(mk)) return;
+      if (!mk || !key || isOwner(name) || seen.has(mk)) continue;
       seen.add(mk);
+      names.push({ name, mk, key });
+    }
+    const cautious = isCautious(a.answer);
+    return { a, names, cautious, places: cautious ? null : placesFor(a, names, ownKey) };
+  });
+
+  const rows = new Map();
+  for (const p of perAnswer) {
+    for (const { name, mk, key } of p.names) {
       let row = rows.get(mk);
       if (!row) {
-        row = { name, keys: new Set(), count: 0, firstCount: 0, topThreeCount: 0, positionCount: 0, missedCount: 0, warned: false, best: Infinity, order: rows.size };
+        row = { name, keys: new Set(), count: 0, firstCount: 0, topThreeCount: 0, positionCount: 0, missedCount: 0, best: Infinity, order: rows.size };
         rows.set(mk, row);
       }
       row.keys.add(key);
       row.count += 1;
-      if (a.named !== true) row.missedCount += 1;
-      if (read.warned.some(t => startsWithName(t, key))) row.warned = true;
-      // A place only from a numbered first list, and from the stored list (after the name checker's drops), with the
-      // owner's own stored place counted in (code fixes 5 and 6).
-      if (numbered && read.firstList.some(t => startsWithName(t, key))) {
-        const place = idx + (ownAt <= idx ? 1 : 0);
+      if (p.a.named !== true) row.missedCount += 1;
+      const place = p.places?.get(key);
+      if (place !== undefined) {
         row.positionCount += 1;
         if (place === 0) row.firstCount += 1;
         if (place <= 2) row.topThreeCount += 1;
         row.best = Math.min(row.best, place);
       }
-    });
+    }
   }
 
   const shown = [...rows.values()]
     .sort((x, y) => y.count - x.count || x.best - y.best || x.order - y.order)
     .slice(0, MAX_REASON_ROWS);
-  const ordered = quoteOrder(answers);
+  // Quotes only from answers that are not cautious, and only for the rows shown.
+  const quotable = quoteOrder(answers).map(a => perAnswer.find(p => p.a === a)).filter(p => p && !p.cautious);
   return {
     total,
     missed,
     rows: shown.map(r => {
-      // A business an answer warned against: the count only, no place, no quote (code fix 4).
-      if (r.warned) {
-        return { name: r.name, count: r.count, total, firstCount: 0, topThreeCount: 0, positionCount: 0, missedCount: r.missedCount, warned: true, bare: false, words: null };
-      }
-      // Quotes only for the rows shown (code fix 9).
       let words = null;
-      let bare = false;
-      for (const a of ordered) {
+      for (const p of quotable) {
+        const otherKeys = [...p.names.map(n => n.key), ownKey];
+        const truncated = len(p.a.answer) >= ANSWER_STORE_MAX;
         for (const key of r.keys) {
-          const found = wordsInAnswer(a.answer, key);
-          if (found?.kind === 'quote') {
-            words = { provider: String(a.provider ?? ''), label: providerLabel(a.provider), text: found.text, cut: found.cut };
+          if (!p.names.some(n => n.key === key)) continue;
+          const found = wordsInAnswer(p.a.answer, key, { otherKeys, truncated });
+          if (found) {
+            words = { provider: String(p.a.provider ?? ''), label: providerLabel(p.a.provider), text: found.text, cut: found.cut };
             break;
           }
-          if (found?.kind === 'bare') bare = true;
         }
         if (words) break;
       }
       return {
         name: r.name, count: r.count, total, firstCount: r.firstCount, topThreeCount: r.topThreeCount,
-        positionCount: r.positionCount, missedCount: r.missedCount, warned: false, bare: !words && bare, words,
+        positionCount: r.positionCount, missedCount: r.missedCount, words,
       };
     }),
   };

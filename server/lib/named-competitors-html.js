@@ -15,10 +15,8 @@ export const REASONS_HEADING = 'What AI said about the businesses it named';
 export const REASONS_INTRO = "This is what the AI assistants said when we asked. It's a snapshot, not a ranking, and it's not our opinion of these businesses. Ask again another day and the names can change.";
 /** Once, under the list, when any quote is shown (reader 6). */
 export const OWN_WORDS_LINE = "The lines in quotes are the AI's own words, not ours. We didn't check whether they're true, and AI can get things wrong.";
-/** A business whose line is its name alone (reader 7). */
-export const NO_REASON = "The AI named this business but didn't say anything about it.";
-/** A business an answer warned against (code fix 4; contractions, house rule). */
-export const WARNED_LINE = "The AI mentioned this business but didn't recommend it.";
+// Review 2 (2026-11-30) item 1: the section makes no statement about what the AI thought of a business, so the
+// "didn't say anything about it" and "didn't recommend it" lines are gone. A row with no quote shows its counts only.
 
 /** "both answers", "all 3 answers", "the 1 answer we got", or "2 answers". */
 function answersPhrase(n, total) {
@@ -47,7 +45,7 @@ export function missedLine(missedCount, missed) {
 /** The plain facts of one row, from the stored answers only. */
 export function reasonFacts(row, missed) {
   const facts = [countLine(row.count, row.total)];
-  if (!row.warned && row.positionCount > 0) {
+  if (row.positionCount > 0) {
     if (row.firstCount > 0) facts.push(`Listed first in ${answersPhrase(row.firstCount, row.total)}.`);
     const secondOrThird = row.topThreeCount - row.firstCount;
     if (secondOrThird > 0) facts.push(`Listed second or third in ${answersPhrase(secondOrThird, row.total)}.`);
@@ -67,11 +65,11 @@ export function competitorReasons(grade, { agency = false } = {}) {
   const anyQuote = rows.some(r => r.words);
   const items = rows.map(r => {
     const facts = reasonFacts(r, missed).map(f => `<li>${h(f)}</li>`);
-    if (r.warned) facts.push(`<li>${h(WARNED_LINE)}</li>`);
-    else if (r.words) {
-      // A quote cut at the length limit ends with "..." before the closing quote mark (reader 9).
+    if (r.words) {
+      // A quote cut at the length limit, or from the cut end of a stored answer, ends with "..." before the closing
+      // quote mark.
       facts.push(`<li class="grade-reasons-quote">${h(`${r.words.label} wrote: "${r.words.text}${r.words.cut ? '...' : ''}"`)}</li>`);
-    } else if (r.bare) facts.push(`<li>${h(NO_REASON)}</li>`);
+    }
     return `<li><strong>${h(r.name)}</strong>
         <ul>
           ${facts.join('\n          ')}

@@ -42,6 +42,6 @@
 
 ## Risks
 - The AI's words can be wrong or out of date. They are quoted, labeled, never rephrased, and never used for a score.
-- A name that appears with a different spelling in two answers counts as two rows, as it does in the table today.
-- Answers cut at 4,000 code points may lose a line; the row then says "The answer gave no reason."
+- A name that differs only by LLC, L.L.C., PLLC, Inc, Co, a trailing 's or punctuation is merged into one row; other spellings count as two rows, as in the table.
+- Answers cut at 4,000 code points may lose a line. A quote taken from the last line of such an answer ends with "..."; a row with no quote shows its counts only, with no sentence about what the AI said (review 2, 2026-11-30).
 - Showing a rival's name next to a quote is the AI's text about a business, not our claim. The "not checked" line stays next to it on every page.
