@@ -835,36 +835,7 @@ const PHONE_IN_TEXT = /\(?\d{3}\)?[\s.\-\u2013]+\d{3}[\s.\-\u2013]\d{4}/g;
 
 // ---- what the scan found on the website ---------------------------------------------------
 
-// What follows a street in running text: an optional suite, then ", City, ST".
-const PLACE_AFTER_STREET = /^(?:\s*,?\s*(?:Ste|Suite|Unit|Apt|Bldg|Building|#)\.?\s*[\w-]+)?\s*,\s*([A-Za-z][A-Za-z .'-]{1,40}?)\s*,\s*([A-Za-z]{2})\b/;
-
-/**
- * Is an address read from the website for another place than the one the owner typed? A business with several
- * locations (or a franchise's head office) often labels one address for the whole site, and that address must never
- * be offered as this owner's. True when the address's state was read and is not the typed state, or when its city was
- * read and is not the typed city. An address with no state and no city to read is kept, as before.
- */
-function otherPlace({ city, region }, input) {
-  const state = normalizeState(String(region ?? '').trim());
-  if (US_STATE_CODES.has(state) && state !== String(input?.state ?? '').toUpperCase()) return true;
-  const there = normalizeForMatch(String(city ?? ''));
-  return there !== '' && there !== normalizeForMatch(String(input?.city ?? ''));
-}
-
-/** The city and state of a business label's address: its own fields, else the end of its one line ("…, City, ST 30318"). */
-function labelPlace(address) {
-  if (address?.city || address?.region) return { city: address.city, region: address.region };
-  const m = /,\s*([A-Za-z][A-Za-z .'-]{1,40}?)\s*,\s*([A-Za-z]{2})\.?(?:\s+\d{5}(?:-\d{4})?)?\s*(?:,\s*(?:USA?|United States))?\s*$/.exec(String(address?.text ?? ''));
-  return m ? { city: m[1], region: m[2] } : { city: '', region: '' };
-}
-
-/**
- * Phone, hours and address from the page: the business label first, then tap-to-call links, then the text. An address
- * for another city or state than the owner typed counts as not found (`otherPlace`), and a business label with such an
- * address doesn't give its phone number either; a phone found elsewhere on the page is still used. This is the one
- * place the rule lives: the listing preview, the claim, the fix kit and the fix pack all read `found`. The Checks and
- * the score read the page's facts, not this, so they are unchanged.
- */
+/** Phone, hours and address from the page: the business label first, then tap-to-call links, then the text. */
 function foundFromFacts(facts, input) {
   const found = { phone: '', hours: [], address: '', website: typedWebsite(input), reviewsLink: '' };
   if (!facts) return found;
@@ -872,9 +843,7 @@ function foundFromFacts(facts, input) {
   const business = facts.jsonLd?.business ?? null;
   const text = String(facts.text ?? '').slice(0, MAX_TEXT_FOR_PATTERNS);
 
-  const labelElsewhere = Boolean(business?.address) && otherPlace(labelPlace(business.address), input);
-
-  found.phone = labelElsewhere ? '' : normalizePhone(business?.telephone ?? '');
+  found.phone = normalizePhone(business?.telephone ?? '');
   if (!found.phone) {
     for (const href of facts.telLinks ?? []) {
       found.phone = normalizePhone(String(href).replace(/^tel:/i, ''));
@@ -902,15 +871,7 @@ function foundFromFacts(facts, input) {
     }
   }
 
-  if (labelElsewhere) {
-    found.address = '';
-  } else if (business?.address?.text) {
-    found.address = business.address.text;
-  } else {
-    const street = STREET_PATTERN.exec(text);
-    const after = street ? PLACE_AFTER_STREET.exec(text.slice(street.index + street[0].length, street.index + street[0].length + 90)) : null;
-    found.address = street && !(after && otherPlace({ city: after[1], region: after[2] }, input)) ? street[0] : '';
-  }
+  found.address = business?.address?.text || (STREET_PATTERN.exec(text)?.[0] ?? '');
   return found;
 }
 
