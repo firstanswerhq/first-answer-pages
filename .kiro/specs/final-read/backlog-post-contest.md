@@ -10,3 +10,13 @@ From the final verification on 2026-11-30. None of these block shipping.
 - Two of the 10 older failing tests fail because 47 hidden "Check again" forms are in the no-website report's HTML. Never visible, but worth removing.
 - Named competitors: quotes about other businesses as their own spec.
 - WhatsApp link on listings as an optional add-on.
+
+## From the live judge test and its review (2026-11-30, evening)
+
+- Two locations of one franchise block each other under the 7-day rule (mrrooter.com/nashville/ then mrrooter.com/memphis/). A different typed page and city should be a different business.
+- Address reading: running text such as "12 Main St, Nashville, or call" drops the address because "or" and "in" read as states. Safe (the owner sees "Add your street address") but worth fixing.
+- City spellings and suburbs: "St. Louis" vs "Saint Louis", or a label in Antioch for a business typed as Nashville, drop the owner's own address from the listing preview.
+- Four posts at the same instant for one business from four addresses can each start a check (same as before). The rate limits and the daily cap bound it.
+- A name ending in punctuation gives "Yum!: plumbers in Nashville, TN."
+- "Who AI named": near-duplicate names stay separate rows ("Merridee's Breadbasket" / "Meridee's Breadbasket", "Perenn" / "Perenn Bakery").
+- Phone health map: when a circle is open, its ring of small dots sits toward the middle and brushes the neighboring circles.
