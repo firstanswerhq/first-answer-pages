@@ -43,7 +43,7 @@ import {
 import { DEFAULT_SITE_NAME } from './config.js';
 import {
   providerLabel, freeQuestion, extraQuestions, stepNames, foundOf, isSecondOpinion, schemaHours, readableHours, isPartialScore,
-  HOME_UNREADABLE, WEBSITE_UNREACHED, freeAnswersOf, scoredResults, AI_LIMIT_REACHED, AI_FAILED,
+  HOME_UNREADABLE, WEBSITE_UNREACHED, freeAnswersOf, scoredResults, AI_LIMIT_REACHED, AI_FAILED, typedWebsite,
 } from './grader.js';
 
 const ROBOTS_META = '<meta name="robots" content="noindex, nofollow">';
@@ -714,7 +714,7 @@ function previewCard(grade) {
     // A business that goes to its customers shows its area, never an address, even when the page has one.
     ? `<p>Serves the ${h(i.city)} area</p>`
     : `<p>Address: ${address}</p>`}
-    <p>Website: ${i.website ? h(i.website) : blank('Add your website')}</p>
+    <p>Website: ${i.website ? h(typedWebsite(i)) : blank('Add your website')}</p>
   </div>`;
 }
 
@@ -1102,7 +1102,7 @@ function fixKit(grade, contactEmail, { offer = true } = {}) {
   const found = foundOf(grade);
   const kit = {
     name: i.name, service: i.service, city: i.city, state: i.state,
-    phone: found.phone ?? '', website: i.website ?? '', address: found.address ?? '', hours: readableHours(found.hours),
+    phone: found.phone ?? '', website: typedWebsite(i), address: found.address ?? '', hours: readableHours(found.hours),
   };
   // The business label wants schema.org's own hours format; free text like "Monday to Friday, 8 am to 5 pm" is left out of it.
   const labelKit = { ...kit, hours: schemaHours(found.hours), noStorefront: i.noStorefront === true, sameAs: profileLinks(grade) };
@@ -1160,7 +1160,7 @@ export function fixPackFacts(grade) {
   const noStorefront = i.noStorefront === true;
   return {
     name: i.name, service: i.service, city: i.city, state: i.state, about: i.about ?? '',
-    phone: found.phone ?? '', website: i.website ?? '', address: noStorefront ? '' : (found.address ?? ''),
+    phone: found.phone ?? '', website: typedWebsite(i), address: noStorefront ? '' : (found.address ?? ''),
     hours: readableHours(found.hours), noStorefront, sameAs: profileLinks(grade),
   };
 }

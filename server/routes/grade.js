@@ -28,7 +28,7 @@ import { canonicalUrl } from '../lib/base-url.js';
 import {
   signFormStamp, checkFormStamp, setCookieHeader, claimCookieHeader, readClaimedDraftId, hasValidCookie,
 } from '../lib/grade-stamp.js';
-import { normalizeGradeInput, freeQuestion, recheckIsRunning } from '../lib/grader.js';
+import { normalizeGradeInput, freeQuestion, recheckIsRunning, typedWebsite } from '../lib/grader.js';
 import { normalizeEmail, normalizePhone } from '../lib/listing-fields.js';
 import {
   gradeFormPage, scanPage, reportPage, failedPage, aboutPage, googleLivePage, messagePage, notFoundPage, repeatCheckPage,
@@ -170,7 +170,8 @@ export function createGradeRouter(ctx) {
         // Only a finished check fills the form (done, or failed): a Grade still running gives the plain form (V168).
         if (i && typeof i === 'object' && (earlier.status === 'done' || earlier.status === 'failed')) {
           values = {
-            name: i.name, city: i.city, state: i.state, service: i.service, website: i.website ?? '', about: i.about ?? '',
+            // The website as it was typed: a page on the business's own domain is filled in again, not only the home page.
+            name: i.name, city: i.city, state: i.state, service: i.service, website: typedWebsite(i), about: i.about ?? '',
             noStorefront: i.noStorefront === true,
           };
         }

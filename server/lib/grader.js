@@ -96,6 +96,8 @@ const BIDI = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
 const cleanText = v => String(v ?? '').replace(BIDI, '').replace(/\p{Cc}/gu, ' ').replace(/\s+/g, ' ').trim();
 const codePoints = s => Array.from(s).length;
 
+const MAX_TYPED_PAGE = 300; // the longest typed page address that is kept (the same limit as a listing's website)
+
 const MESSAGES = Object.freeze({
   name: 'Type your business name (up to 120 characters).',
   city: 'Type your city (up to 80 characters).',
@@ -118,14 +120,47 @@ function readWebsiteInput(text) {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return { error: MESSAGES.website };
   if (url.username || url.password || !url.hostname.includes('.')) return { error: MESSAGES.website };
   // On a shared host (a Facebook page) the page typed on the form says which business it is, so it is kept beside the
-  // home page the check reads (high-tech-look 11.1, batch 3 X5). An own domain keeps only its home page, as before.
-  // The check still reads the same home page as before.
+  // home page the check reads (high-tech-look 11.1, batch 3 X5). On a shared host the check still reads the host's
+  // home page, as before.
   const path = url.pathname.replace(/\/+$/, '');
   const id = /\/profile\.php$/i.test(path) && url.searchParams.get('id') ? `?id=${encodeURIComponent(url.searchParams.get('id'))}` : '';
   const shared = SHARED_DOMAINS.has(registeredDomain(`${url.protocol}//${url.host}/`));
-  const page = shared && path !== '' ? `${url.protocol}//${url.host}${path}${id}` : null;
+  // On the business's own domain a typed page (a franchise's location page, example.com/nashville/) is kept too, and
+  // is the page the check reads (see `typedPage`): the same scheme and host with the typed path, and never the query
+  // string or the "#" part. A page address over 300 characters is not kept, so the home page is read as before.
+  const own = `${url.protocol}//${url.host}${url.pathname}`;
+  let page = null;
+  if (shared && path !== '') page = `${url.protocol}//${url.host}${path}${id}`;
+  else if (!shared && path !== '' && own.length <= MAX_TYPED_PAGE) page = own;
   return { value: `${url.protocol}//${url.host}/`, ...(page ? { page } : {}) };
 }
+
+/**
+ * The page the owner typed on the business's own domain (`https://example.com/nashville/`), or '' when only the home
+ * page was typed, on a shared host (a Facebook page is never read), or when the stored page is not on the website's
+ * own host. The check reads this page for everything it reads from a page; robots.txt, the sitemap, llms.txt and the
+ * security certificate still belong to the host. It can only ever name the host of `input.website`.
+ * @param {{ website?: string|null, websitePage?: string }} input
+ * @returns {string}
+ */
+export function typedPage(input) {
+  const website = String(input?.website ?? '');
+  const page = input?.websitePage;
+  if (website === '' || typeof page !== 'string' || page === '' || page.length > MAX_TYPED_PAGE) return '';
+  try {
+    const root = new URL(website);
+    const typed = new URL(page);
+    if (typed.protocol !== root.protocol || typed.host !== root.host || typed.username || typed.password) return '';
+    if (SHARED_DOMAINS.has(registeredDomain(`${root.protocol}//${root.host}/`))) return '';
+    if (typed.pathname.replace(/\/+$/, '') === '') return '';
+    return `${typed.protocol}//${typed.host}${typed.pathname}`;
+  } catch {
+    return '';
+  }
+}
+
+/** The website as the owner typed it: their page on their own domain, else the home page ('' with no website). */
+export const typedWebsite = input => typedPage(input) || String(input?.website ?? '');
 
 /**
  * Clean and check the grade form. Direction-flipping marks and control
@@ -209,11 +244,15 @@ function hostKey(website) {
   }
 }
 
-/** The key two Grades share when they are about the same business. */
-function reuseKey(input) {
+/**
+ * The key two Grades share when they are about the same business. A page typed on the business's own domain is part
+ * of it, so example.com/nashville/ and example.com/ are different websites; a home page's key is as before.
+ */
+export function reuseKey(input) {
+  const page = typedPage(input);
   return [
     normalizeForMatch(input.name), normalizeForMatch(input.city), String(input.state).toLowerCase(),
-    normalizeForMatch(input.service), registeredDomain(input.website) || '-',
+    normalizeForMatch(input.service), registeredDomain(input.website) || '-', ...(page ? [pageKey(page)] : []),
   ].join('|');
 }
 
@@ -798,7 +837,7 @@ const PHONE_IN_TEXT = /\(?\d{3}\)?[\s.\-\u2013]+\d{3}[\s.\-\u2013]\d{4}/g;
 
 /** Phone, hours and address from the page: the business label first, then tap-to-call links, then the text. */
 function foundFromFacts(facts, input) {
-  const found = { phone: '', hours: [], address: '', website: input.website || '', reviewsLink: '' };
+  const found = { phone: '', hours: [], address: '', website: typedWebsite(input), reviewsLink: '' };
   if (!facts) return found;
   found.reviewsLink = bestReviewsLink(facts.reviewLinks);
   const business = facts.jsonLd?.business ?? null;
@@ -1420,21 +1459,30 @@ export function createGrader({
     let failure;
     let t = clock.now();
     // "Website is reachable" (high-tech-look 12.1), from this same request: no extra call.
-    let alive = { reached: false, https: /^https:/i.test(String(input.website ?? '')) };
-    try {
-      const res = await within(budget, safeFetcher.fetchText(input.website, { strictSize: true }));
-      alive = {
-        reached: true,
-        https: /^https:/i.test(String(res.finalUrl ?? input.website ?? '')),
-        certValidTo: typeof res.certValidTo === 'string' ? res.certValidTo : null,
-      };
-      if (res.status < 200 || res.status >= 300 || !looksLikeHtml(res)) failure = HOME_UNREADABLE;
-      else home = res;
-    } catch (err) {
-      failure = failureFor(err);
-      if (err?.dns === 'not_found') alive.dnsNotFound = true;
-      if (err?.dns === 'www_only') alive.wwwOnly = true;
-      if (err?.tls === 'expired') alive.certExpired = true;
+    let alive;
+    // The page the owner typed on their own domain (a location page) is read first. When it can't be read (not found,
+    // not a web page, unreachable), the home page is read instead and everything is as before. Both are on the same
+    // host and go through the same safe fetcher with the same limits.
+    const page = typedPage(input);
+    for (const address of page ? [page, input.website] : [input.website]) {
+      failure = undefined;
+      alive = { reached: false, https: /^https:/i.test(String(input.website ?? '')) };
+      try {
+        const res = await within(budget, safeFetcher.fetchText(address, { strictSize: true }));
+        alive = {
+          reached: true,
+          https: /^https:/i.test(String(res.finalUrl ?? input.website ?? '')),
+          certValidTo: typeof res.certValidTo === 'string' ? res.certValidTo : null,
+        };
+        if (res.status < 200 || res.status >= 300 || !looksLikeHtml(res)) failure = HOME_UNREADABLE;
+        else home = res;
+      } catch (err) {
+        failure = failureFor(err);
+        if (err?.dns === 'not_found') alive.dnsNotFound = true;
+        if (err?.dns === 'www_only') alive.wwwOnly = true;
+        if (err?.tls === 'expired') alive.certExpired = true;
+      }
+      if (home || budget.expired) break;
     }
     await step(0, home ? 'done' : 'failed', home ? 'Reached your website' : (failure ?? WEBSITE_UNREACHED), clock.now() - t);
 
@@ -2148,7 +2196,7 @@ export function createGrader({
         reviewsLink: typeof found.reviewsLink === 'string' ? found.reviewsLink : '',
         // The website the owner typed on the check, as a clean https address (validateFields checks it once more);
         // empty when none was given or it cannot be a listing website. Nothing is fetched.
-        website: normalizeWebsite(claimWebsite(input.website)),
+        website: normalizeWebsite(claimWebsite(typedWebsite(input))),
       }, categories);
       const created = await draftStore.create({
         fields: checked.fields, missingFields: checked.missingFields, provider: 'grader',
