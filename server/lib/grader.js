@@ -297,7 +297,7 @@ const TAKES_ES = new Set(['church', 'wash', 'coach']);
 // "grocery" is not on it (V124): it gets "stores" by its own rule (V129), "grocery stores".
 const TAKES_IES = new Set([
   'company', 'agency', 'bakery', 'brewery', 'winery', 'notary', 'pharmacy', 'nursery', 'laundry',
-  'distillery', 'creamery',
+  'distillery', 'creamery', 'gallery', 'dispensary', // polish 2 fix F
 ]);
 
 /** Last words that take "s". A fixed list: there is no general "-er", "-or" or "-ian" rule (V114). */
@@ -309,6 +309,9 @@ const TAKES_S = new Set([
   'daycare', 'preschool', 'boutique', 'barbershop', 'place', 'truck', 'home', 'school', 'park', 'diner', 'pub',
   'mover', 'caterer', 'office', 'center', 'garage', 'dealership', 'cpa', 'dj',
   'deli', 'steakhouse', // V129. "grill" and "house" are not here: V133 and V132 give them their own rules.
+  // Polish 2 fix F: one-word places, so a bookstore's question reads "used bookstores", not "used bookstore businesses".
+  'bookstore', 'bookshop', 'bookseller', 'market', 'supermarket', 'pizzeria', 'bistro', 'tavern', 'lounge',
+  'laundromat', 'kennel', 'museum', 'theater', 'dealer', 'pawnshop', 'nightclub',
 ]);
 
 /** "house" is made plural only after one of these words ("steak houses"); any other "… house" is a business (V132). */

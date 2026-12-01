@@ -126,10 +126,11 @@ test('the four messages carry the name and the link, and [CUSTOMER NAME] as the 
   for (const key of ['sms', 'smsLong', 'email']) assert.match(t[key], /honest review/u, key);
 });
 
-test('reader 16: "helps other people nearby choose who to hire"', () => {
+test('reader 16, polish 2 fix F: "helps other people nearby choose where to go or who to call" (any local business)', () => {
   const t = reviewTemplates({ name: 'Acme Roofing', link: GOOGLE });
-  assert.ok(t.smsLong.includes('helps other people nearby choose who to hire'));
-  assert.ok(t.email.includes('helps other people nearby choose who to hire'));
+  assert.ok(t.smsLong.includes('helps other people nearby choose where to go or who to call'));
+  assert.equal(/\bhire\b/u.test(`${t.sms} ${t.smsLong} ${t.email} ${t.thanks}`), false);
+  assert.ok(t.email.includes('helps other people nearby choose where to go or who to call'));
   for (const key of ['sms', 'smsLong', 'email', 'thanks']) assert.equal(/nearby decide/u.test(t[key]), false, key);
 });
 
@@ -175,7 +176,7 @@ test('a hostile name and link are one plain line in the messages', () => {
 test('reader 7: the reworded tips, each shown once, under "Tips for you (these don\'t print)"', () => {
   assert.equal(TIP_WHAT_WENT_WRONG, "Let customers know it's fine to mention anything that went wrong and how you fixed it. What they write is up to them.");
   // Final read item 32: "What they write is up to them." once, not in two tips in a row.
-  assert.equal(TIP_NAME_THE_JOB, "It's fine to remind a customer which job you did for them. Reviews that name the job help people and AI assistants understand what you do.");
+  assert.equal(TIP_NAME_THE_JOB, "It's fine to remind a customer what you did for them or what they bought. Reviews that say what it was help people and AI assistants understand what you do.");
   assert.equal(CARD_TIPS.join(' ').split('What they write is up to them.').length - 1, 1);
   assert.equal(TIP_ANSWER_CALMLY, 'Answer every bad review calmly, and say what you did about it.');
   assert.equal(CARD_TIPS_HEADING, "Tips for you (these don't print)");
@@ -455,8 +456,8 @@ test('review2 6: a site link with a non-ASCII letter is used, percent-encoded; a
 });
 
 test('review2 7 and 11: the too-long card still shows the print steps; the card page says "use Ctrl+P"', () => {
-  assert.equal(CARD_PRINT_HELP, 'To print: on a computer use Ctrl+P (Windows) or Command+P (Mac); on a phone tap Share, then Print. Hand the card over with the invoice or leave it with the customer when the job is done.');
-  assert.equal(CARD_HELP, "Test it first: open your phone's camera, point it at the square, and tap the link that pops up. It should open your Google review page. Then print: on a computer use Ctrl+P (Windows) or Command+P (Mac); on a phone tap Share, then Print. Hand the card over with the invoice or leave it with the customer when the job is done.");
+  assert.equal(CARD_PRINT_HELP, 'To print: on a computer use Ctrl+P (Windows) or Command+P (Mac); on a phone tap Share, then Print. Hand the card over with the receipt or invoice, or leave it with the customer before they go.');
+  assert.equal(CARD_HELP, "Test it first: open your phone's camera, point it at the square, and tap the link that pops up. It should open your Google review page. Then print: on a computer use Ctrl+P (Windows) or Command+P (Mac); on a phone tap Share, then Print. Hand the card over with the receipt or invoice, or leave it with the customer before they go.");
   const long = reviewCardPage(storedGrade({ reviewLink: LONG }));
   assert.ok(long.includes(esc(TOO_LONG_LINE)));
   assert.ok(long.includes(esc(CARD_PRINT_HELP)));

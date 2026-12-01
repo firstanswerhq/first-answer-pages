@@ -56,7 +56,8 @@ export const COPY_LINE = 'Tap Copy, or select the text and copy it.';
 /** Coaching tips (Moltbook Q11 and Q12 answers, reworded in the 2026-11-29 reader pass). Each is shown once. */
 export const TIP_WHAT_WENT_WRONG = "Let customers know it's fine to mention anything that went wrong and how you fixed it. What they write is up to them.";
 // Final read item 32: "What they write is up to them." once, in the tip before this one.
-export const TIP_NAME_THE_JOB = "It's fine to remind a customer which job you did for them. Reviews that name the job help people and AI assistants understand what you do.";
+// Polish 2 fix F: any local business, not only a trade ("which job you did" read wrong for a bookstore).
+export const TIP_NAME_THE_JOB = "It's fine to remind a customer what you did for them or what they bought. Reviews that say what it was help people and AI assistants understand what you do.";
 export const TIP_ANSWER_CALMLY = 'Answer every bad review calmly, and say what you did about it.';
 /** The tips the printable card page carries (on screen only). */
 export const CARD_TIPS = Object.freeze([TIP_WHAT_WENT_WRONG, TIP_NAME_THE_JOB, TIP_ANSWER_CALMLY]);
@@ -65,7 +66,7 @@ export const CARD_TIPS_HEADING = "Tips for you (these don't print)";
 /** The card (reader 1, 4, 5, 12). */
 export const CARD_HOW = "Point your phone's camera at the square below and tap the link. It opens our Google review page, where you can leave an honest review.";
 // Review 2 item 11: "use Ctrl+P", never "press". Item 7: the print steps also show on a card with no code.
-const PRINT_STEPS = 'on a computer use Ctrl+P (Windows) or Command+P (Mac); on a phone tap Share, then Print. Hand the card over with the invoice or leave it with the customer when the job is done.';
+const PRINT_STEPS = 'on a computer use Ctrl+P (Windows) or Command+P (Mac); on a phone tap Share, then Print. Hand the card over with the receipt or invoice, or leave it with the customer before they go.';
 export const CARD_HELP = `Test it first: open your phone's camera, point it at the square, and tap the link that pops up. It should open your Google review page. Then print: ${PRINT_STEPS}`;
 /** The print steps on a card with the link only (no "test the square" sentence). */
 export const CARD_PRINT_HELP = `To print: ${PRINT_STEPS}`;
@@ -132,7 +133,7 @@ export function reviewTemplates({ name, link = '' } = {}) {
   const biz = plainValue(name);
   const url = plainValue(link) || REVIEW_LINK_PLACEHOLDER;
   const sms = `Hi ${CUSTOMER_PLACEHOLDER}, thanks for choosing ${biz}. Would you leave us an honest review? ${url}`;
-  const smsLong = `Hi ${CUSTOMER_PLACEHOLDER}, this is ${biz}. Thank you for your business. We read every review, and an honest review helps other people nearby choose who to hire. If you have a minute, you can leave one here: ${url}`;
+  const smsLong = `Hi ${CUSTOMER_PLACEHOLDER}, this is ${biz}. Thank you for your business. We read every review, and an honest review helps other people nearby choose where to go or who to call. If you have a minute, you can leave one here: ${url}`;
   const emailSubject = `How did we do? A quick request from ${biz}`;
   const emailBody = [
     `Hi ${CUSTOMER_PLACEHOLDER},`,
@@ -141,7 +142,7 @@ export function reviewTemplates({ name, link = '' } = {}) {
     'If you have a minute, please leave an honest review here:',
     url,
     '',
-    'Every review helps us do better and helps other people nearby choose who to hire.',
+    'Every review helps us do better and helps other people nearby choose where to go or who to call.',
     '',
     'Thank you,',
     biz,

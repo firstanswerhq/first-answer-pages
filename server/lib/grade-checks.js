@@ -128,7 +128,7 @@ export const CHECKS = Object.freeze([
     label: 'Call or book button on the home page',
     passText: 'Your home page has a call or book button.',
     failText: 'We found no call or book button or link.',
-    fix: 'Add a clear button such as "Call now" or "Get a free estimate" near the top of your home page.',
+    fix: 'Add a clear button such as "Call now" or "Call or visit us" near the top of your home page.',
   },
   {
     id: 'reviews-visible', group: 'customer_basics', points: 3,
