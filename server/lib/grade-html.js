@@ -643,10 +643,16 @@ function aiFree(grade, { googleLive, requester, now, secondPending = [] }) {
     }
   }
 
-  // A second opinion that ran out of its 45 seconds is said so; the report never waited for it.
+  // An assistant is in exactly one state: still answering, or out of time. The two lists are kept differently:
+  // `secondMissed` is per question and stays on the Grade, while `secondPending` is per assistant across every question
+  // being asked now. So an assistant that ran out of time on this question is listed in both while it answers a later
+  // one (the extra questions). While it is still answering, only that is said; "didn't answer in time" shows once
+  // nothing of its is pending. The report never waited for a second opinion (each has 45 seconds).
   const askedPrompt = first?.prompt ?? prompt;
-  const missed = (Array.isArray(grade.secondMissed) ? grade.secondMissed : []).filter(m => m && m.prompt === askedPrompt);
-  for (const m of missed) parts.push(`<p class="hint">${h(providerLabel(m.provider))} didn't answer in time.</p>`);
+  const pending = new Set(secondPending);
+  const missed = (Array.isArray(grade.secondMissed) ? grade.secondMissed : [])
+    .filter(m => m && m.prompt === askedPrompt && !pending.has(m.provider));
+  for (const provider of new Set(missed.map(m => m.provider))) parts.push(`<p class="hint">${h(providerLabel(provider))} didn't answer in time.</p>`);
   // The script (and the no-script refresh) reloads the page while this note shows; it goes away when they arrive.
   const waitingOn = [...new Set(secondPending.map(providerLabel))];
   if (waitingOn.length > 0) {
@@ -1806,15 +1812,21 @@ export function voiceSection(grade) {
 
 /**
  * Final read item 29: under the table, how the score counts, so "2 of 4" in the table and "1 of 2" in the score don't
- * look like a contradiction: "Your score counts only the first question, asked 2 times: 1 of 2." '' with no answer to
- * the first question.
+ * look like a contradiction: "Your score counts only the first question, asked 2 times: 1 of 2." Asked once, it names
+ * the assistant: "Your score counts only the first question, asked once: Claude named you." '' with no answer to the
+ * first question.
  */
 export function scoreCountsLine(grade) {
   const free = freeAnswersOf(aiOf(grade));
   const n = free.length;
   if (n === 0) return '';
   const x = free.filter(a => a.named === true).length;
-  return `Your score counts only the first question, asked ${n === 1 ? 'once' : `${n} times`}: ${allOrCount(x, n)}.`;
+  // Asked once, "1 of 1" reads badly, so the one answer is said in words: "Claude named you." or "Claude didn't name you."
+  if (n === 1) {
+    const label = grade.aiMain?.label ?? providerLabel(free[0].provider);
+    return `Your score counts only the first question, asked once: ${label} ${x === 1 ? 'named you' : "didn't name you"}.`;
+  }
+  return `Your score counts only the first question, asked ${n} times: ${allOrCount(x, n)}.`;
 }
 
 /** 13.2: "Sites AI used to answer", only from the sources stored on the answers. */
