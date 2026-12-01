@@ -15,7 +15,7 @@
 import { layout, escapeHtml as h } from './html.js';
 import { watchBlock, watchDay } from './watch-html.js';
 import { competitorReasons } from './named-competitors-html.js';
-import { listName, isOwnerName, mergedNames } from './competitor-name.js';
+import { listName, isOwnerName, mergedNames, groupNames } from './competitor-name.js';
 import {
   reviewLinkFor, reviewTemplates, smsLengthWithoutName, fitsQr, INTRO_LINE, POLICY_LINE, NO_LINK_LINE, NO_LINK_NO_SITE_LINE, foundLinkLine,
   otherSiteLine, SAVE_HELP, REMOVE_HELP, SAVED_LINE, REMOVED_LINE, REMOVED_TO_SITE_LINE, PASTE_FOR_CARD, placeholderLine, COPY_LINE, TIP_WHAT_WENT_WRONG,
@@ -346,6 +346,11 @@ function mainList(a, input) {
     // Polish 2 fixes A, C and D: the rows are the names as shown. Every other business's name goes through the one
     // name helper (`listName`: no answer text, no street address), and the business itself is one row, the first
     // one, even when the answer wrote its name twice ("Hyde Brothers", then "Hyde Brothers Booksellers").
+    // Review of polish 2: two spellings of one other business ("The Bookmark", "Bookmark") are one row here too, at
+    // the first one's place, by the same rule as the "Who AI named" table.
+    const others = main.filter(e => !e.own && ok(e)).map(e => listName(e.name)).filter(Boolean);
+    const groups = groupNames([others], { city: input?.city, state: input?.state, service: input?.service });
+    const seen = new Set();
     let ownSeen = false;
     const rows = [];
     for (const e of main) {
@@ -354,7 +359,10 @@ function mainList(a, input) {
         ownSeen = true;
       } else if (ok(e)) {
         const name = listName(e.name);
-        if (name) rows.push({ own: false, name });
+        const id = name ? groups.idOf(name) : undefined;
+        if (!name || seen.has(id)) continue;
+        seen.add(id);
+        rows.push({ own: false, name });
       }
     }
     return { rows, position: rows.findIndex(e => e.own) + 1, also: also.filter(n => ok(n)) };
@@ -410,7 +418,7 @@ function otherNames(a, input) {
   return mergedNames((Array.isArray(a?.competitors) ? a.competitors : [])
     .filter(raw => typeof raw === 'string' && !(owner.trim() !== '' && isOwnerName(raw, owner, ctx)))
     .map(raw => listName(raw))
-    .filter(Boolean));
+    .filter(Boolean), ctx);
 }
 
 /** Final read item 35: the date only ("November 24, 2026"), with no time and no time zone letters. */

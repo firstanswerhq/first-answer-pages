@@ -8,7 +8,7 @@
 
 import { plainName } from './text-clean.js';
 import { nameTokens } from './health-compare.js';
-import { ownerPrefixMatch } from './name-match.js';
+import { ownerPrefixMatch, isPlaceWord } from './name-match.js';
 
 const NAMED_ENTITIES = Object.freeze({
   amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ', rsquo: '\u2019', lsquo: '\u2018', ldquo: '\u201C',
@@ -89,17 +89,29 @@ function nameText(name) {
 }
 
 /**
- * A street address, never a business (polish 2 fix C): a street number, one or more words, then a street word that
- * ends the name or is followed by a comma, a unit, a compass letter or a number ("900 Library Plaza, Fort Wayne",
- * "123 N Main St", "4500 Harding Pike Suite 200"). "615 Plumbing", "5 Brothers Exterior Cleaning", "1st Choice
- * Roofing" and "24 Hour Plumbing" are names.
+ * A street address, never a business (polish 2 fix C and its review): a street number, one to four words, then a
+ * street word, and one sign that it is an address: a comma, a unit, a compass letter or a number after it
+ * ("900 Library Plaza, Fort Wayne", "4500 Harding Pike Suite 200"); a city and a state after it ("123 Main Street
+ * Nashville TN"); or, when the street word ends the name, a number of 4 or more digits ("4500 Harding Pike"), a
+ * compass word after the number ("123 N Main Street") or a street word that is rarely a name ("77 Sunset Dr").
+ * "100 Oaks Plaza", "5 Star Drive", "615 Plumbing", "1st Choice Roofing" and "24 Hour Plumbing" are names.
  */
-const STREET_WORDS = 'st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|way|hwy|highway|plaza|pkwy|parkway|suite|ste';
-const STREET_ADDRESS = new RegExp(
-  `^#?\\d{1,6}[a-z]?\\s+(?:[\\p{L}\\p{N}.'-]+\\s+){1,4}?(?:${STREET_WORDS})\\b\\.?(?=\\s*$|\\s*,|\\s+#|\\s+\\d|\\s+(?:suite|ste|unit|apt|n|s|e|w|ne|nw|se|sw)\\b)`, 'iu');
+const STREET_STRONG = 'st|street|ave|avenue|rd|road|blvd|boulevard|dr|ln|lane|hwy|highway|pkwy|parkway|pike|pk|trl|ct|cir|pl|ste';
+const STREET_WEAK = 'drive|way|plaza|suite|trail|court|circle|place|terrace';
+const STREET_SHAPE = new RegExp(
+  `^#?(\\d{1,6})[a-z]?\\s+((?:[\\p{L}\\p{N}.'-]+\\s+){1,4}?)(${STREET_STRONG}|${STREET_WEAK})\\b\\.?(.*)$`, 'iu');
+const STRONG_WORD = new RegExp(`^(?:${STREET_STRONG})$`, 'iu');
 
 /** True when a name reads as a street address ("900 Library Plaza, Fort Wayne"). */
-export const isStreetAddress = name => STREET_ADDRESS.test(nameText(name));
+export function isStreetAddress(name) {
+  const m = STREET_SHAPE.exec(nameText(name));
+  if (!m) return false;
+  const [, number, middle, word, rest] = m;
+  if (/^\s*(?:,|#|\d)|^\s+(?:suite|ste|unit|apt|n|s|e|w|ne|nw|se|sw)\b/iu.test(rest)) return true;
+  if (/^(?:\s+[\p{L}.]+){1,3},?\s+[A-Z]{2}(?:\s+\d{5})?\s*$/u.test(rest)) return true;
+  if (rest.trim() !== '') return false;
+  return number.length >= 4 || STRONG_WORD.test(word) || /^(?:n|s|e|w|north|south|east|west)\.?\s/iu.test(middle);
+}
 
 /**
  * True when a stored name reads as a business name we may list (review 4 item 1, review 5 items A2 to A4):
@@ -115,7 +127,7 @@ export const isStreetAddress = name => STREET_ADDRESS.test(nameText(name));
 export function isListableName(name) {
   const text = nameText(name);
   if (text === '' || !/\p{L}/u.test(text)) return false;
-  if (STREET_ADDRESS.test(text)) return false;
+  if (isStreetAddress(text)) return false;
   const count = ch => text.split(ch).length - 1;
   if (count('(') > count(')') || count('[') > count(']')) return false;
   const words = text.split(' ').filter(w => /[\p{L}\p{N}]/u.test(w));
@@ -210,41 +222,81 @@ export function isOwnerName(name, owner, ctx = {}) {
 
 /** One trailing word of these does not make another business ("Perenn" and "Perenn Bakery"). */
 const GENERIC_TAIL = new Set(['bakery', 'plumbing', 'books', 'cafe', 'restaurant', 'salon', 'services', 'service']);
-/** The one-letter rule joins two other businesses only when the shorter key has at least this many characters. */
-const ONE_LETTER_MIN = 6;
+/** The one-letter rule joins two other businesses only through a word of at least this many characters. */
+const ONE_LETTER_MIN = 7;
+const digitsOf = key => key.replace(/\D/gu, '');
+
+/** The short key when two keys differ only by one trailing generic word ("perenn", "perenn bakery"), else ''. */
+function tailShort(a, b) {
+  const [short, long] = a.length < b.length ? [a, b] : [b, a];
+  return long.startsWith(`${short} `) && GENERIC_TAIL.has(long.slice(short.length + 1)) ? short : '';
+}
 
 /**
- * True when two names of OTHER businesses are one business (polish 2 fix B): equal merge keys (so punctuation, curly
- * or straight apostrophes, "&" or "and", a leading "the" and LLC, Inc, Co do not matter); one letter missing, doubled
- * or two neighbors swapped, never a substitution ("Merridee's Breadbasket" and "Meridee's Breadbasket"); or one
- * trailing generic word ("Perenn" and "Perenn Bakery"). Never the owner's prefix rule: "Miller Plumbing" and "Miller
- * Plumbing and Heating" stay two businesses.
+ * True when two names of OTHER businesses are one business (polish 2 fix B, tightened by its review):
+ *  - equal merge keys (so punctuation, curly or straight apostrophes, "&" or "and", a leading "the" and LLC, Inc, Co
+ *    do not matter);
+ *  - the same words but one, and that one word (7 characters or more) has one letter missing, doubled or two
+ *    neighbors swapped, never a substitution, with the same digits in both names ("Merridee's Breadbasket" and
+ *    "Meridee's Breadbasket"; never "Dan Roofing" and "Dana Roofing", "Studio 1" and "Studio 11");
+ *  - one trailing generic word ("Perenn" and "Perenn Bakery"), unless the short name is one word that names a place
+ *    ("Nashville" and "Nashville Plumbing", "Germantown" and "Germantown Cafe"; `ctx` adds the check's own city and
+ *    state). Two names that each end in a different generic word ("Joe's Cafe", "Joe's Restaurant") stay two.
+ * Never the owner's prefix rule: "Miller Plumbing" and "Miller Plumbing and Heating" stay two businesses.
  */
-export function sameBusiness(x, y) {
+export function sameBusiness(x, y, ctx = {}) {
   const a = mergeKey(x);
   const b = mergeKey(y);
   if (a === '' || b === '') return false;
   if (a === b) return true;
-  if (Math.min(Array.from(a).length, Array.from(b).length) >= ONE_LETTER_MIN && oneLetterApart(a, b)) return true;
-  const [short, long] = a.length < b.length ? [a, b] : [b, a];
-  return long.startsWith(`${short} `) && GENERIC_TAIL.has(long.slice(short.length + 1));
+  const wa = a.split(' ');
+  const wb = b.split(' ');
+  if (wa.length === wb.length && digitsOf(a) === digitsOf(b)) {
+    const diff = wa.map((w, i) => i).filter(i => wa[i] !== wb[i]);
+    if (diff.length === 1) {
+      const [p, q] = [wa[diff[0]], wb[diff[0]]];
+      if (Math.min(Array.from(p).length, Array.from(q).length) >= ONE_LETTER_MIN && oneLetterApart(p, q)) return true;
+    }
+  }
+  const short = tailShort(a, b);
+  return short !== '' && (short.includes(' ') || !isPlaceWord(short, ctx));
 }
 
 /**
  * The names of every answer put into groups of one business each (polish 2 fix B), for the "Who AI named" table, "The
  * other businesses AI named" and each answer's own list. `lists` holds one array of shown names per answer.
  * `idOf(name)` is the group of a name; `label(id)` is the spelling the most answers used (ties: the longer one).
+ * A name joins a group only when it is the same business as EVERY name in it, so nothing merges through a third
+ * name. A one-word name that could be the short form of two different names ("Franklin" beside "Franklin Bakery"
+ * and "Franklin Cafe") is the short form of neither.
  */
-export function groupNames(lists) {
+export function groupNames(lists, ctx = {}) {
   const groups = [];
   const ids = new Map();
+  const every = [...new Set((Array.isArray(lists) ? lists : []).flatMap(l => (Array.isArray(l) ? l : []))
+    .filter(n => typeof n === 'string' && n !== ''))];
+  // One-word short forms with more than one longer name.
+  const longer = new Map();
+  for (const x of every) {
+    for (const y of every) {
+      const [a, b] = [mergeKey(x), mergeKey(y)];
+      const short = tailShort(a, b);
+      if (short === '' || short.includes(' ') || short !== a) continue;
+      longer.set(short, (longer.get(short) ?? new Set()).add(b));
+    }
+  }
+  const same = (x, y) => {
+    if (!sameBusiness(x, y, ctx)) return false;
+    const short = tailShort(mergeKey(x), mergeKey(y));
+    return !(short !== '' && (longer.get(short)?.size ?? 0) > 1);
+  };
   for (const list of Array.isArray(lists) ? lists : []) {
     const here = new Set();
     for (const name of Array.isArray(list) ? list : []) {
       if (typeof name !== 'string' || name === '') continue;
       let id = ids.get(name);
       if (id === undefined) {
-        id = groups.findIndex(g => g.names.some(n => sameBusiness(n, name)));
+        id = groups.findIndex(g => g.names.every(n => same(n, name)));
         if (id === -1) id = groups.push({ names: [], uses: new Map() }) - 1;
         groups[id].names.push(name);
         ids.set(name, id);
@@ -269,8 +321,8 @@ export function groupNames(lists) {
 }
 
 /** One answer's names with the same business listed once, under its longer spelling, in the answer's order. */
-export function mergedNames(names) {
-  const groups = groupNames([names]);
+export function mergedNames(names, ctx = {}) {
+  const groups = groupNames([names], ctx);
   const seen = new Set();
   const out = [];
   for (const name of names) {

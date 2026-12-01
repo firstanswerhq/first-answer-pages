@@ -165,7 +165,7 @@ export function namedCompetitors(grade) {
   });
   // Polish 2 fix B: two spellings of one business ("Bookmark", "The Bookmark"; "Perenn", "Perenn Bakery") are one row,
   // counted once per answer, under the spelling the most answers used. The same groups as the "Who AI named" table.
-  const groups = groupNames(stored.map(s => s.names.map(n => n.name)));
+  const groups = groupNames(stored.map(s => s.names.map(n => n.name)), { city: i.city, state: i.state, service: i.service });
   // One name per business in each answer, and its places (none when cautious or unreadable).
   const perAnswer = stored.map(({ a, names: every, unreadable }) => {
     const names = [];

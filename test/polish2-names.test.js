@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import {
   isOwnerName, isListableName, isStreetAddress, listName, sameBusiness, groupNames, mergedNames,
 } from '../server/lib/competitor-name.js';
-import { analyzeAnswer, splitLists, ownerPrefixMatch } from '../server/lib/name-match.js';
+import { analyzeAnswer, splitLists, ownerPrefixMatch, isPlaceWord } from '../server/lib/name-match.js';
 import { shareOfVoice } from '../server/lib/agency-report.js';
 import { namedCompetitors } from '../server/lib/named-competitors.js';
 import { reportPage, printPage, reportCsvFor } from '../server/lib/grade-html.js';
@@ -74,10 +74,12 @@ const HYDE_STORED = () => grade([
 
 test('polish2 A: the owner prefix rule is whole words, at least 2, after "the" and company words are taken out', () => {
   assert.equal(isOwnerName('Hyde Brothers', 'Hyde Brothers Booksellers'), true);
-  assert.equal(isOwnerName('Hyde Brothers Booksellers', 'Hyde Brothers'), true);
+  // Only the answer's name may be the shorter one: a longer name is the reader's own rule, as before this branch.
+  assert.equal(isOwnerName('Hyde Brothers Booksellers', 'Hyde Brothers'), false);
   assert.equal(isOwnerName('The Hyde Brothers, LLC', 'Hyde Brothers Booksellers Inc.'), true);
   assert.equal(isOwnerName('The Bookmark', 'Bookmark'), true);
-  assert.equal(isOwnerName('Miller Plumbing', 'Miller Plumbing and Heating of Dallas'), true);
+  // The owner's name may add one word, or words that start with "of", "at" or "in"; nothing else.
+  assert.equal(isOwnerName('Miller Plumbing', 'Miller Plumbing and Heating of Dallas'), false);
   // One word is never enough, and a part of a word is not a word.
   assert.equal(isOwnerName('Hyde', 'Hyde Brothers Booksellers'), false);
   assert.equal(isOwnerName('Hyde Bro', 'Hyde Brothers Booksellers'), false);
@@ -86,10 +88,56 @@ test('polish2 A: the owner prefix rule is whole words, at least 2, after "the" a
   // The city and the service alone never make the owner.
   const ctx = { city: 'Nashville', state: 'TN', service: 'plumbing' };
   assert.equal(isOwnerName('Nashville Plumbing', 'Nashville Plumbing Kings', ctx), false);
-  assert.equal(ownerPrefixMatch('Zephyr Plumbing', 'Zephyr Plumbing and Drain', ctx), true);
+  assert.equal(ownerPrefixMatch('Zephyr Plumbing', 'Zephyr Plumbing Kings', ctx), true);
   // The rules of review 5 item A6 are unchanged.
   assert.equal(isOwnerName('Zephyr Plumbng', 'Zephyr Plumbing'), true);
   assert.equal(isOwnerName('Miller Plumbing', 'Hiller Plumbing'), false);
+});
+
+const NASHVILLE = { city: 'Nashville', state: 'TN' };
+/** Review must-fix 1: [what the answer wrote, the owner's name]. A neighborhood or a parent brand is not the owner. */
+const NOT_THE_OWNER = [
+  ['Green Hills', 'Green Hills Family Dentistry'],
+  ['South Nashville', 'South Nashville Dental'],
+  ['12 South', '12 South Taproom'],
+  ['State Farm', 'State Farm - Jim Bob Agency'],
+  ['Keller Williams', 'Keller Williams Realty Green Hills'],
+  ['The Home Depot', 'Home Depot Pro'],
+  ['Smith Plumbing', 'Smith Plumbing Supply'],
+  ['Green Hills', 'Green Hills Dental'],
+];
+const STILL_THE_OWNER = [
+  ['Hyde Brothers', 'Hyde Brothers Booksellers'],
+  ['Mr. Rooter Plumbing', 'Mr. Rooter Plumbing of South Nashville'],
+  ['Ace Hardware', 'Ace Hardware of Franklin'],
+];
+
+for (const [written, owner] of NOT_THE_OWNER) {
+  test(`review 1: "${written}" in an answer is not the owner "${owner}"`, () => {
+    assert.equal(ownerPrefixMatch(written, owner, NASHVILLE), false);
+    assert.equal(isOwnerName(written, owner, NASHVILLE), false);
+    const business = { name: owner, ...NASHVILLE, service: 'local business' };
+    const read = analyzeAnswer(`1. ${written} - A well known name in town.\n2. Other Place Co - Also good.`, business);
+    assert.equal(read.named, false, 'the answer did not name the owner');
+    assert.equal(read.position, null);
+    assert.ok(read.competitors.includes(written.replace(/^The /u, '')) || read.competitors.includes(written));
+  });
+}
+
+for (const [written, owner] of STILL_THE_OWNER) {
+  test(`review 1: "${written}" in an answer is still the owner "${owner}"`, () => {
+    assert.equal(ownerPrefixMatch(written, owner, NASHVILLE), true);
+    assert.equal(isOwnerName(written, owner, NASHVILLE), true);
+    const read = analyzeAnswer(`1. Other Place Co - Good.\n2. ${written} - A local favorite.`, { name: owner, ...NASHVILLE, service: 'local business' });
+    assert.equal(read.named, true);
+    assert.equal(read.position, 2);
+  });
+}
+
+test('review 1: place words are the check\'s city and state, directions, neighborhood words, states and town endings', () => {
+  for (const w of ['South', 'hills', 'Downtown', 'Tennessee', 'Germantown', 'Nashville', 'Pittsburgh']) assert.equal(isPlaceWord(w), true, w);
+  assert.equal(isPlaceWord('Franklin', { city: 'Franklin' }), true);
+  for (const w of ['Franklin', 'Perenn', 'Hyde', 'Ace', 'Rooter', 'Brothers']) assert.equal(isPlaceWord(w), false, w);
 });
 
 test('polish2 A: an answer that wrote the short name named the owner, at the short name\'s place', () => {
@@ -148,6 +196,58 @@ test('polish2 B: two spellings of one other business are the same business; the 
   assert.equal(sameBusiness('Half Price Books', 'Half Price Records'), false);
 });
 
+test('review 2: a place is not the short form of a business, and two generic endings are two businesses', () => {
+  assert.equal(sameBusiness('Germantown', 'Germantown Cafe'), false);
+  assert.equal(sameBusiness('Nashville', 'Nashville Plumbing'), false);
+  assert.equal(sameBusiness('Franklin', 'Franklin Bakery', { city: 'Franklin', state: 'TN' }), false);
+  assert.equal(sameBusiness('Tennessee', 'Tennessee Salon'), false);
+  assert.equal(sameBusiness('Franklin Bakery', 'Franklin Cafe'), false);
+  assert.equal(sameBusiness("Joe's Cafe", "Joe's Restaurant"), false);
+  assert.equal(sameBusiness('Perenn', 'Perenn Bakery'), true);
+  assert.equal(sameBusiness('Hattie B', 'Hattie B Restaurant'), true);
+  // Nothing merges through a third name, with or without knowing the city.
+  assert.deepEqual(mergedNames(['Franklin', 'Franklin Bakery', 'Franklin Cafe']), ['Franklin', 'Franklin Bakery', 'Franklin Cafe']);
+  assert.deepEqual(mergedNames(['Franklin Bakery', 'Franklin', 'Franklin Cafe'], { city: 'Franklin' }), ['Franklin Bakery', 'Franklin', 'Franklin Cafe']);
+  assert.deepEqual(mergedNames(['Perenn', 'Perenn Bakery', 'Perenn Cafe']), ['Perenn', 'Perenn Bakery', 'Perenn Cafe']);
+  assert.deepEqual(mergedNames(['Perenn', 'Half Price Books', 'Perenn Bakery']), ['Perenn Bakery', 'Half Price Books']);
+  const g = grade([
+    answer('x', 'anthropic', { named: false, position: null, total: 3, competitors: ['Franklin', 'Franklin Bakery', 'Franklin Cafe'] }),
+    answer('y', 'gemini', { secondOpinion: true, named: false, position: null, total: 2, competitors: ['Franklin Cafe', 'Germantown'] }),
+    answer('z', 'perplexity', { secondOpinion: true, named: false, position: null, total: 2, competitors: ['Germantown Cafe', 'Franklin Bakery'] }),
+  ]);
+  const rows = Object.fromEntries(shareOfVoice(g).rows.filter(r => !r.own).map(r => [r.name, r.count]));
+  assert.deepEqual(rows, { Franklin: 1, 'Franklin Bakery': 2, 'Franklin Cafe': 2, Germantown: 1, 'Germantown Cafe': 1 });
+  assert.deepEqual(Object.fromEntries(namedCompetitors(g).rows.map(r => [r.name, r.count])), rows);
+});
+
+test('review 2: the one-letter rule needs the same digits and one long word that differs', () => {
+  for (const [a, b] of [
+    ['Studio 1', 'Studio 11'], ['Route 66 Diner', 'Route 6 Diner'], ['Salon 21', 'Salon 12'],
+    ['Dan Roofing', 'Dana Roofing'], ['Jon Smith', 'John Smith'], ['Angles', 'Angels Salon'], ['Angles Salon', 'Angels Salon'],
+    ['Trial Lawyers', 'Trail Lawyers'], ['Stone', 'Stoner Plumbing'], ['Stone Plumbing', 'Stoner Plumbing'],
+  ]) {
+    assert.equal(sameBusiness(a, b), false, `${a} / ${b}`);
+    assert.deepEqual(mergedNames([a, b]), [a, b]);
+  }
+  assert.equal(sameBusiness("Merridee's Breadbasket", "Meridee's Breadbasket"), true);
+  assert.equal(sameBusiness('Ace Drain Service', 'Ace Drain Services'), true);
+  assert.equal(sameBusiness('Breadbasket 21', 'Breadbaskett 21'), true);
+});
+
+test('review 4: an answer\'s own numbered list shows two spellings of one business as one row', () => {
+  const body = [
+    '1. The Bookmark - Used and rare books.',
+    '2. Hyde Brothers Booksellers - A local favorite.',
+    '3. Bookmark - Listed a second time.',
+    '4. Half Price Books - A big chain store.',
+  ].join('\n');
+  const html = reportPage(grade([answer(body, 'anthropic')]), { unlocked: true, leadGate: false, now: START });
+  const list = /<ol class="grade-competitors">(.*?)<\/ol>/su.exec(html)[1];
+  assert.equal(list.match(/<li/gu).length, 3);
+  assert.equal((list.match(/Bookmark/gu) ?? []).length, 1);
+  assert.ok(text(html).includes('It listed 3 businesses, and yours was 2nd.'));
+});
+
 test('polish2 B: the most used spelling is shown; a tie shows the longer one; one answer counts once', () => {
   const groups = groupNames([['Perenn', 'Half Price Books'], ['Perenn'], ['Perenn Bakery', 'Perenn']]);
   assert.equal(groups.idOf('Perenn'), groups.idOf('Perenn Bakery'));
@@ -180,8 +280,10 @@ test('polish2 B: "Who AI named" and "The other businesses AI named" merge the ro
 
 test('polish2 C: a street address is never a business name; names that start with a number stay', () => {
   for (const address of [
-    '900 Library Plaza, Fort Wayne', '900 Library Plaza', '1428 Wells St', '1428 Wells St.', '123 N Main Street',
+    '900 Library Plaza, Fort Wayne', '1428 Wells St', '1428 Wells St.', '123 N Main Street',
     '3420 N. Anthony Blvd', '4500 Harding Pike Suite 200', '77 Sunset Dr, Dallas', '12 Old Mill Rd #4', '2100 West End Ave, Nashville, TN',
+    // Review item 3.
+    '4500 Harding Pike', '123 Main Street Nashville TN', '77 Sunset Dr', '210 Elm Ct', '18 Harbor Trail, Mystic', '5 Star Drive, Suite 4',
   ]) {
     assert.equal(isStreetAddress(address), true, address);
     assert.equal(isListableName(address), false, address);
@@ -190,6 +292,8 @@ test('polish2 C: a street address is never a business name; names that start wit
   for (const name of [
     '615 Plumbing', '100 Percent Plumbing', '5 Brothers Exterior Cleaning', '1st Choice Roofing', '24 Hour Plumbing',
     '2nd Street Books', '5 Way Plumbing', 'Main Street Books', 'Half Price Books', '8th Avenue Antiques', '3 Rivers Co-op',
+    // Review item 3: a number, a word that is not a street name, and a street word that can be part of a name.
+    '100 Oaks Plaza', '4 Star Auto Plaza', '3 Rivers Plaza', '5 Star Drive', '4 Paws Place', '100 Main Street Deli',
   ]) {
     assert.equal(isStreetAddress(name), false, name);
     assert.equal(isListableName(name), true, name);

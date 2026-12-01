@@ -169,3 +169,10 @@ test('polish2 J: "Page not found" offers the directory and the free check', asyn
   assert.ok(offHtml.includes('<a href="/">Back to the directory</a>'));
   assert.equal(offHtml.includes('href="/grade"'), false);
 });
+
+test('review 5: the "all for today" and "all for this report" page titles use a contraction', async () => {
+  const routes = await readText('../server/routes/grade.js');
+  assert.ok(routes.includes('messagePage("That\'s all for today",'));
+  assert.ok(routes.includes('"That\'s all for this report"'));
+  assert.equal(/That is all for/u.test(routes), false);
+});

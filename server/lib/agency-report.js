@@ -59,7 +59,7 @@ export function shareOfVoice(grade) {
   });
   // Polish 2 fix B: two spellings of one business ("Bookmark", "The Bookmark") are one row, counted once per answer,
   // under the spelling the most answers used.
-  const groups = groupNames(perAnswer.map(p => p.names));
+  const groups = groupNames(perAnswer.map(p => p.names), ctx);
   const counts = new Map();
   counts.set('\u0000own', { name: ownName, count: 0, own: true });
   for (const p of perAnswer) {

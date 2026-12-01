@@ -507,19 +507,60 @@ export function coreName(name, ctx = {}) {
   return core.length >= 2 || s.length >= 6 ? s : '';
 }
 
+/** Direction and neighborhood words: with the city and state, the words that name a place, not a business. */
+const PLACE_WORDS = new Set([
+  'north', 'south', 'east', 'west', 'downtown', 'midtown', 'uptown', 'hills', 'heights', 'village', 'park', 'square',
+  'center', 'valley', 'lake', 'river', 'county',
+]);
+/** As the LAST word of a short name these make it a neighborhood ("Green Hills", "Oak Park"), whatever comes first. */
+const PLACE_ENDINGS = new Set(['hills', 'heights', 'village', 'park', 'square', 'center', 'valley', 'lake', 'river', 'county']);
+/** One-word US states. */
+const STATE_WORDS = new Set((
+  'alabama alaska arizona arkansas california colorado connecticut delaware florida georgia hawaii idaho illinois '
+  + 'indiana iowa kansas kentucky louisiana maine maryland massachusetts michigan minnesota mississippi missouri '
+  + 'montana nebraska nevada ohio oklahoma oregon pennsylvania tennessee texas utah vermont virginia washington '
+  + 'wisconsin wyoming').split(' '));
+/** Endings that make one word read as a town ("Germantown", "Nashville", "Pittsburgh"). */
+const TOWN_ENDING = /(?:town|ville|burg|burgh|boro|borough|field|wood|land|port|ford|dale|view|side|haven|shire)$/u;
+/** One more word of these after the owner's name is another business ("Smith Plumbing Supply", "Home Depot Pro"). */
+const OTHER_BUSINESS_TAIL = new Set([
+  'pro', 'pros', 'supply', 'supplies', 'rental', 'rentals', 'parts', 'outlet', 'warehouse', 'academy', 'school',
+  'institute', 'foundation', 'express', 'plus',
+]);
+
 /**
- * The whole-word prefix rule for the OWNER's own name only (polish 2 fix A): after `baseWords` (lower case, no
- * punctuation, no leading "the", no trailing LLC, Inc, Co, Company, Corp, Ltd), one name's words are the first words
- * of the other's and the shorter has at least 2 words that are not all trade, generic or place words. "Hyde Brothers"
- * is "Hyde Brothers Booksellers"; "Nashville Plumbing" is not "Nashville Plumbing Kings" in Nashville. Never used
- * between two other businesses.
+ * True when one normalized word names a place: a direction or neighborhood word, a US state, a word of the check's
+ * own city or state, or a word with a town ending ("Germantown", "Nashville").
  */
-export function ownerPrefixMatch(a, b, ctx = {}) {
-  const x = baseWords(a);
-  const y = baseWords(b);
-  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
-  if (short.length < 2 || !short.every((w, i) => long[i] === w)) return false;
-  return !allGeneric(short, contextSets(ctx));
+export function isPlaceWord(word, ctx = {}) {
+  const w = normalizeForMatch(word);
+  if (w === '' || w.includes(' ')) return false;
+  return PLACE_WORDS.has(w) || STATE_WORDS.has(w) || contextSets(ctx).place.has(w) || (w.length >= 7 && TOWN_ENDING.test(w));
+}
+
+/**
+ * The whole-word prefix rule for the OWNER's own name only (polish 2 fix A, tightened by its review): `name` (from an
+ * answer) is the owner's name with its last words left off. After `baseWords` (lower case, no punctuation, no leading
+ * "the", no trailing LLC, Inc, Co, Company, Corp, Ltd), all of this holds:
+ *  - the name has at least 2 words and they are the first words of the owner's;
+ *  - what the owner's name adds is ONE word, or starts with "of", "at" or "in" ("Hyde Brothers" for "Hyde Brothers
+ *    Booksellers", "Ace Hardware" for "Ace Hardware of Franklin"); never a word that makes another business
+ *    ("Smith Plumbing" is not "Smith Plumbing Supply", "The Home Depot" is not "Home Depot Pro");
+ *  - the name is not a place or a parent brand: it has a word that is not generic, a trade or service word, a place
+ *    word or a number, and it does not end in a neighborhood word ("Green Hills", "South Nashville", "12 South").
+ * A name LONGER than the owner's is never matched here: that direction is the reader's own rule, unchanged.
+ */
+export function ownerPrefixMatch(name, owner, ctx = {}) {
+  const short = baseWords(name);
+  const long = baseWords(owner);
+  if (short.length < 2 || short.length > long.length || !short.every((w, i) => long[i] === w)) return false;
+  const rest = long.slice(short.length);
+  if (rest.length === 0) return true;
+  if (!(rest.length === 1 || ['of', 'at', 'in'].includes(rest[0]))) return false;
+  if (rest.length === 1 && OTHER_BUSINESS_TAIL.has(rest[0])) return false;
+  if (PLACE_ENDINGS.has(short[short.length - 1])) return false;
+  const sets = contextSets(ctx);
+  return short.some(w => !(GENERIC.has(w) || isTradeWord(w, sets) || isPlaceWord(w, ctx) || /^\d+$/u.test(w)));
 }
 
 /** The registered domain of a website ("example.co.uk"), or null. */
