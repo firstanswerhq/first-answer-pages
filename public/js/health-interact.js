@@ -41,9 +41,7 @@ function polar(cx, cy, r, deg) {
   return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
 }
 
-// Ship item 3: the canvas uses the geometry of the drawing that is on screen (server/lib/health-map.js MAP_SIZES:
-// the wide drawing is 1000 units with nodes at 280; the phone drawing shows 700 units from 150 with nodes at 253), so
-// its circles sit exactly on the drawing's circles and never over their words.
+// The geometry of the drawing on screen (MAP_SIZES in server/lib/health-map.js).
 const GEOMETRY = {
   full: { view: 1000, off: 0, rMain: 280, rNode: 86, inward: false },
   phone: { view: 700, off: 150, rMain: 253, rNode: 96, inward: true },
@@ -53,7 +51,7 @@ const MID = 500;
 function nodePositions(mains, w, h, kind = 'full') {
   const g = GEOMETRY[kind] || GEOMETRY.full;
   const scale = Math.min(w, h) / g.view;
-  // The drawing keeps its shape and sits in the middle of the box (xMidYMid meet).
+  // xMidYMid meet
   const ox = (w - g.view * scale) / 2;
   const oy = (h - g.view * scale) / 2;
   const cx = ox + (MID - g.off) * scale;
@@ -66,7 +64,7 @@ function nodePositions(mains, w, h, kind = 'full') {
   for (let i = 0; i < n; i++) {
     const deg = -90 + (i * 360) / n;
     const [x, y] = polar(cx, cy, rMain, deg);
-    // On the phone drawing there is no room outside the circles, so the small dots open toward the middle.
+    // Phone: the dots open inward.
     const ringDeg = g.inward ? deg + 180 : deg;
     const subs = mains[i].subs;
     const spread = subs.length > 1 ? Math.min(150, 9 * (subs.length - 1)) : 0;
@@ -81,10 +79,7 @@ function nodePositions(mains, w, h, kind = 'full') {
   return { nodes, cx, cy, scale, rMain, rNode };
 }
 
-/**
- * Ship item 3: how far the small dots sit from a circle's middle. Always past the circle, its pulse (6%) and its three
- * glow rings (8 units each), plus the dot itself, so a dot never covers the circle's name or state.
- */
+// The dots sit past the circle, its pulse and its glow rings.
 function ringRadius(rNode, rSub, scale, t) {
   const clear = rNode * 1.06 + 3 * 8 * scale + rSub + 4 * scale;
   return Math.max((100 + 50 * t) * scale, clear);
@@ -133,7 +128,7 @@ function initInteract() {
   let cachedH = 0;
   let cachedKind = '';
 
-  /** Which drawing is on screen: the phone drawing when it is shown, else the wide one (ship item 3). */
+  // Phone or wide drawing.
   function drawingKind() {
     const phone = artHost.querySelector('.health-svg-phone');
     return phone && window.getComputedStyle(phone).display !== 'none' ? 'phone' : 'full';
@@ -164,7 +159,7 @@ function initInteract() {
 
   function draw(now) {
     frameId = requestAnimationFrame(draw);
-    if (now - lastTime < 66) return; // 15fps cap (easy on slower machines)
+    if (now - lastTime < 66) return; // 15fps cap
     lastTime = now;
 
     const { w, h, dpr } = resize();
@@ -202,9 +197,7 @@ function initInteract() {
       }
     }
 
-    // If nothing is active but animT is decaying, draw the idle highlight hints
     if (!activeMain && animT < 0.01) {
-      // Subtle glow hints on hover-able nodes
     }
   }
 
@@ -215,7 +208,6 @@ function initInteract() {
     ctx.strokeStyle = color;
     ctx.lineWidth = 2 * scale;
     ctx.stroke();
-    // Ship item 3: no second name here; the drawing under the canvas already shows it.
   }
 
   function drawActiveNode(ctx, node, scale, t) {
@@ -238,9 +230,6 @@ function initInteract() {
     ctx.strokeStyle = color;
     ctx.lineWidth = 3 * scale * t;
     ctx.stroke();
-
-    // Ship item 3: the open circle's name and state are drawn ONCE, by the drawing under the canvas. The canvas draws
-    // only the ring around it, never a dark fill or a second (smaller) name and state over the drawing's words.
   }
 
   function drawSubNodes(ctx, node, scale, t) {
@@ -248,7 +237,6 @@ function initInteract() {
     if (!subs || !subs.length) return;
 
     const spread = subs.length > 1 ? Math.min(150, 9 * (subs.length - 1)) : 0;
-    // Ship item 3: the ring always sits clear of the circle and its words, and opens toward the middle on a phone.
     const rOrbit = ringRadius(node.r, subs[0].r, scale, t);
     const ringDeg = typeof node.ringDeg === 'number' ? node.ringDeg : node.deg;
 
@@ -298,7 +286,7 @@ function initInteract() {
       ctx.stroke();
 
       ctx.beginPath();
-      // Ship item 2: on the first frame `sr` is about 0, and a negative radius makes arc() throw.
+      // never negative
       ctx.arc(sx, sy, Math.max(0, sr - 1), 0, Math.PI * 2);
       ctx.fillStyle = BG_DARK;
       ctx.globalAlpha = 0.8 * t;

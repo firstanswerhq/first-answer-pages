@@ -234,7 +234,8 @@ test('item 25: the health fixes point at the new sections', () => {
 test('item 29: under the table, how the score counts the first question', () => {
   const g = grade({ named: [true, false] });
   assert.equal(scoreCountsLine(g), 'Your score counts only the first question, asked 2 times: 1 of 2.');
-  assert.equal(scoreCountsLine(grade({ named: [true] })), 'Your score counts only the first question, asked once: 1 of 1.');
+  // Judge fixes part 1 item 4: asked once, the line says what the scored assistant did.
+  assert.equal(scoreCountsLine(grade({ named: [true] })), 'Your score counts only the first question, asked once: Claude named you.');
   assert.equal(scoreCountsLine(grade({ named: [] })), '');
   const html = reportPage(g, { leadGate: false });
   const voice = /<section class="grade-voice">[\s\S]*?<\/section>/u.exec(html)[0];

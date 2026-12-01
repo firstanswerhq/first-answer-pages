@@ -572,3 +572,36 @@ test('V53: a provider stays on the "still answering" list until all of its pendi
   const done = await (await get(env, `/grade/${id}`)).text();
   assert.equal(done.includes('still answering'), false);
 });
+
+// ---- judge fixes part 1, item 1: second opinions get longer, and still never hold up the report -----------------------
+
+test('judge 1: with assistants that never answer, the report reaches "done" without waiting for them', async () => {
+  const never = name => {
+    const stub = { name, calls: 0, ask: () => { stub.calls += 1; return new Promise(() => {}); } };
+    return stub;
+  };
+  const chatgpt = never('chatgpt');
+  const grok = never('grok');
+  // SECOND_OPINION_TIMEOUT_MS read from the config (3 seconds here, so the test ends soon after).
+  const env = await startEnv({
+    assistantProvider: scripted(['1. Bluebird Books']),
+    extraAssistants: [chatgpt, grok],
+    config: { secondOpinionTimeoutMs: 3000 },
+  });
+  const started = Date.now();
+  const id = await begin(env, NO_SITE);
+  await waitDone(env, id);
+  assert.ok(Date.now() - started < 2500, 'done before any second opinion could time out');
+  const grade = await storedGrade(env, id);
+  assert.equal(grade.status, 'done');
+  assert.deepEqual(grade.ai.map(a => a.provider), ['anthropic']);
+  assert.ok(chatgpt.calls >= 1, 'it was asked');
+  assert.ok(grok.calls >= 1, 'it was asked');
+  // After the configured limit both are marked as not answering in time.
+  const later = await until(async () => {
+    const g = await storedGrade(env, id);
+    const who = new Set((Array.isArray(g.secondMissed) ? g.secondMissed : []).map(m => m.provider));
+    return who.has('chatgpt') && who.has('grok') ? g : null;
+  }, 'the configured time limit');
+  assert.equal(later.status, 'done');
+});

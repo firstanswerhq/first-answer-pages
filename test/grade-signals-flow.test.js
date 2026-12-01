@@ -685,3 +685,161 @@ test('a published listing of the business is found, with its Verified and Foundi
   const other = await check(await startEnv({ site: fakeSite(defaultRoutes()), published: [{ ...listing, name: 'Ridgeline Roofing' }] }));
   assert.equal(other.signals.listing.listed.label, 'Not listed yet');
 });
+
+// ---- judge fixes part 1, item 3: read the page the owner typed --------------------------------------------------------
+
+import { printPage, reportCsvFor, fixPackTextFor } from '../server/lib/grade-html.js';
+
+const NATIONAL = `<!doctype html><html><head><title>Mr Rooter | National plumbing brand</title></head><body>
+<h1>Plumbers across America</h1><p>Call (404) 555-0199 to find a location. ${'We serve the whole country. '.repeat(15)}</p>
+</body></html>`;
+const LOCAL = `<!doctype html><html><head><title>Zephyr Plumbing | Plumbers in Nashville, TN</title></head><body>
+<h1>Zephyr Plumbing of Nashville</h1><p>Zephyr Plumbing serves Nashville. Call (615) 555-0142. ${'We fix pipes and drains. '.repeat(15)}</p>
+<a href="tel:+16155550142">Call now</a></body></html>`;
+const ROOT = 'https://zephyr.example/';
+const atLocal = website => ({ ...INPUT, website });
+
+test('judge 3: a franchise location page is read for the page checks; the host files stay at the root', async () => {
+  const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/nashville/': { text: LOCAL } }));
+  const g = await check(await startEnv({ site }), atLocal('https://zephyr.example/nashville/'));
+  assert.equal(g.status, 'done');
+  assert.equal(site.calls[0], 'https://zephyr.example/nashville/', 'the typed page first');
+  assert.equal(site.calls.includes(ROOT), false, 'the national home page is not read');
+  assert.ok(site.calls.includes('https://zephyr.example/robots.txt'));
+  assert.ok(site.calls.includes('https://zephyr.example/llms.txt'));
+  assert.equal(g.found.phone, '(615) 555-0142', 'the local phone, never the national one');
+  assert.equal(g.facts.title, 'Zephyr Plumbing | Plumbers in Nashville, TN');
+  assert.equal(g.input.website, ROOT);
+  assert.equal(g.input.websitePage, 'https://zephyr.example/nashville/');
+  assert.equal(g.found.website, 'https://zephyr.example/nashville/', 'the stored website is the typed page');
+});
+
+test('judge 3: a typed page that is 404, not HTML, a redirect loop or a blocked redirect falls back to the home page', async () => {
+  const cases = {
+    '404': { status: 404, text: 'Not found', contentType: 'text/plain' },
+    'not HTML': { text: '%PDF-1.4', contentType: 'application/pdf' },
+    'redirect loop': () => { throw Object.assign(new Error('loop'), { code: 'too_many_redirects' }); },
+    'private redirect': () => { throw Object.assign(new Error('private'), { code: 'blocked_address' }); },
+  };
+  for (const [name, route] of Object.entries(cases)) {
+    const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/nashville/': route }));
+    const g = await check(await startEnv({ site }), atLocal('https://zephyr.example/nashville/'));
+    assert.equal(g.status, 'done', name);
+    assert.deepEqual(site.calls.slice(0, 2), ['https://zephyr.example/nashville/', ROOT], name);
+    assert.equal(g.found.phone, '(404) 555-0199', `${name}: read exactly as before`);
+  }
+});
+
+test('judge 3: the query and #part are dropped; a path over 300 characters reads the home page', async () => {
+  const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/nashville/': { text: LOCAL } }));
+  const env = await startEnv({ site });
+  const g = await check(env, atLocal('https://zephyr.example/nashville/?utm_source=x&id=7#hours'));
+  assert.equal(site.calls[0], 'https://zephyr.example/nashville/');
+  assert.equal(g.input.websitePage, 'https://zephyr.example/nashville/');
+  const long = fakeSite(defaultRoutes({ '/': { text: NATIONAL } }));
+  const g2 = await check(await startEnv({ site: long }), atLocal(`https://zephyr.example/${'a'.repeat(301)}/`));
+  assert.equal(long.calls[0], ROOT);
+  assert.equal('websitePage' in g2.input, false);
+});
+
+test('judge 3: hostile paths never change the host that is fetched', async () => {
+  for (const typed of [
+    'https://zephyr.example/a/../nashville/', 'https://zephyr.example//evil.example/', 'https://zephyr.example/\\evil.example/x',
+    'https://zephyr.example/%2F%2Fevil.example', 'https://zephyr.example/..%2F..%2Fevil.example/', 'https://zephyr.example/@evil.example/',
+  ]) {
+    const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL } }));
+    const g = await check(await startEnv({ site }), atLocal(typed));
+    assert.equal(g.status, 'done', typed);
+    for (const url of site.calls) assert.equal(new URL(url).host, 'zephyr.example', `${typed}: ${url}`);
+  }
+});
+
+test('judge 3: two typed pages on one host are different websites for reusing answers', async () => {
+  const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/a/': { text: LOCAL }, '/b/': { text: LOCAL } }));
+  const env = await startEnv({ site });
+  const a = await check(env, atLocal('https://zephyr.example/a/'));
+  const b = await check(env, atLocal('https://zephyr.example/b/'));
+  assert.notEqual(a.key, b.key);
+  assert.equal(b.ai.some(x => x.reusedFrom), false, 'nothing carried over from /a/');
+  const again = await check(env, atLocal('https://zephyr.example/a/'));
+  assert.equal(again.key, a.key);
+});
+
+test('judge 3: the typed address is escaped wherever it is printed', async () => {
+  const typed = "https://zephyr.example/o'neil&co/";
+  const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, "/o'neil&co/": { text: LOCAL } }));
+  const g = await check(await startEnv({ site }), atLocal(typed));
+  assert.equal(site.calls[0], typed);
+  const escaped = 'https://zephyr.example/o&#39;neil&amp;co/';
+  for (const [name, html] of [['report', reportPage(g, { leadGate: false })], ['print', printPage(g, {})]]) {
+    assert.equal(html.includes("o'neil&co"), false, `${name}: never raw`);
+  }
+  assert.ok(reportPage(g, { leadGate: false }).includes(escaped), 'the report shows the typed page, escaped');
+  const csv = reportCsvFor(g);
+  assert.ok(csv.includes(typed), 'the CSV has the typed page');
+  // The fix pack text is plain text: no markup at all, whatever the typed page holds.
+  assert.equal(fixPackTextFor(g).includes('<'), false);
+});
+
+// ---- judge fixes part 1, item 7: an address from another city or state is never offered as the owner's -----------------
+
+import { labelIsElsewhere } from '../server/lib/grader.js';
+import { fixPackFacts } from '../server/lib/grade-html.js';
+
+const FRANKLIN = { name: 'A Little Loving Care', city: 'Franklin', state: 'TN', service: 'bakery', website: 'https://bakery.example/' };
+/** A bakery page whose business label is for `city`, `state`; `tel` adds a tap-to-call link. */
+const bakeryPage = ({ city, state, tel = '' }) => `<!doctype html><html><head><title>A Little Loving Care | Bakery in Franklin, TN</title>
+<script type="application/ld+json">${JSON.stringify({
+  '@context': 'https://schema.org', '@type': 'Bakery', name: 'A Little Loving Care', telephone: '(404) 555-0123',
+  address: { '@type': 'PostalAddress', streetAddress: '100 Peachtree Street', addressLocality: city, addressRegion: state, postalCode: '30303' },
+})}</script></head><body><h1>A Little Loving Care</h1>
+<p>Cakes and cookies baked fresh in Franklin. Head office: (404) 555-0123. ${'We bake every morning. '.repeat(15)}</p>
+${tel ? `<a href="tel:${tel}">Call the bakery</a>` : ''}</body></html>`;
+const bakery = async page => check(await startEnv({ site: fakeSite(defaultRoutes({ '/': { text: page } })) }), FRANKLIN);
+
+test('judge 7: labelIsElsewhere compares the state and the city with what the owner typed', () => {
+  const input = { city: 'Franklin', state: 'TN' };
+  assert.equal(labelIsElsewhere({ city: 'Atlanta', region: 'GA' }, input), true, 'another state');
+  assert.equal(labelIsElsewhere({ city: 'Nashville', region: 'TN' }, input), true, 'the same state, another city');
+  assert.equal(labelIsElsewhere({ city: 'franklin', region: 'tn' }, input), false, 'the same place');
+  assert.equal(labelIsElsewhere({ region: 'TN' }, input), false, 'no city read: the state decides');
+  assert.equal(labelIsElsewhere({ street: '1 Main St' }, input), false, 'no state or city read: kept as today');
+  assert.equal(labelIsElsewhere(null, input), false);
+});
+
+test('judge 7: an other-state label is ignored: no address and not its phone, in the preview, claim, fix kit and pack', async () => {
+  const g = await bakery(bakeryPage({ city: 'Atlanta', state: 'GA' }));
+  assert.equal(g.status, 'done');
+  assert.equal(g.found.address, '');
+  assert.equal(g.found.phone, '', 'the head office number is never the bakery number, from the label or the page text');
+  const facts = fixPackFacts(g);
+  assert.equal(facts.address, '');
+  assert.equal(facts.phone, '');
+  const html = reportPage(g, { leadGate: false });
+  assert.equal(html.includes('100 Peachtree Street'), false);
+  assert.equal(html.includes('(404) 555-0123'), false);
+  assert.ok(html.includes('Add your street address'));
+  assert.equal(html.includes('we saw one on your website but couldn&#39;t copy it'), false);
+});
+
+test('judge 7: a same-state label in another city is ignored; the typed city is used', async () => {
+  const other = await bakery(bakeryPage({ city: 'Nashville', state: 'TN' }));
+  assert.equal(other.found.address, '');
+  assert.equal(other.found.phone, '');
+  const same = await bakery(bakeryPage({ city: 'Franklin', state: 'TN' }));
+  assert.equal(same.found.address, '100 Peachtree Street, Franklin, TN 30303');
+  assert.equal(same.found.phone, '(404) 555-0123');
+});
+
+test('judge 7: a tel: link phone on the page is still used', async () => {
+  const g = await bakery(bakeryPage({ city: 'Atlanta', state: 'GA', tel: '+16155550177' }));
+  assert.equal(g.found.address, '');
+  assert.equal(g.found.phone, '(615) 555-0177');
+});
+
+test('judge 7: the score is the same whatever city the label names (scoring does not change)', async () => {
+  const elsewhere = await bakery(bakeryPage({ city: 'Atlanta', state: 'GA' }));
+  const here = await bakery(bakeryPage({ city: 'Franklin', state: 'TN' }));
+  assert.deepEqual(elsewhere.score, here.score);
+  assert.deepEqual(elsewhere.results.map(r => [r.id, r.result, r.earned]), here.results.map(r => [r.id, r.result, r.earned]));
+});

@@ -95,13 +95,22 @@ export function suggestedSummary(found) {
   if (f.phone) s += ` Call ${f.phone} today.`;
   // Final read item 16: only the place the owner typed, never "and nearby areas". Review 5 item C8: the summary
   // already names the city, so "Serving ..." is added only for a service area the owner typed that is not the city.
-  const area = tidy(found?.serviceArea);
-  const same = t => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-  if (area && same(area) !== same(f.city) && same(area) !== same(where)) {
+  const area = otherArea(found, f.city, where);
+  if (area) {
     const extra = ` Serving ${area}.`;
     if (len(s + extra) <= SUMMARY_MAX) s += extra;
   }
   return cutAtWord(s, SUMMARY_MAX);
+}
+
+/**
+ * The service area the owner typed, when it is not the city they typed (review 5 item C8, judge fixes part 1 item 8);
+ * '' otherwise. Only then does a "Serving ..." sentence follow a sentence that already names the city.
+ */
+function otherArea(found, city, where) {
+  const area = tidy(found?.serviceArea);
+  const same = t => String(t ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return area && same(area) !== same(city) && same(area) !== same(where) ? area : '';
 }
 
 /** Placeholders the report's kit puts in for a street or ZIP it couldn't read (batch 5 K13). */
@@ -351,29 +360,55 @@ export function gbpDescription(found) {
   const own = ownWords(found);
   const safe = s => s !== '' && unsafeKinds(s).length === 0;
   const where = place(p.city, p.state);
+  // With the owner's own words, "Serving {city}, {ST}." follows them, as before.
   const second = where && safe(where) ? `Serving ${where}.` : '';
-  const svc = safe(p.service) ? serviceInSentence(p.service) : '';
-  // Final read item 3: a service that names people reads "{name}: house cleaners serving Tallahassee, FL.", never
-  // "{name} offers house cleaners."
-  const people = svc !== '' && isPeopleService(p.service);
-  const plainFirst = () => {
-    if (safe(p.name)) return svc ? (people ? `${p.name}: ${svc}.` : `${p.name} offers ${svc}.`) : endSentence(p.name);
-    return svc ? `We offer ${svc}.` : '';
-  };
-  const assemble = first => {
-    const room = GBP_DESCRIPTION_MAX - (second ? len(second) + 1 : 0);
+  const assemble = (first, after) => {
+    const room = GBP_DESCRIPTION_MAX - (after ? len(after) + 1 : 0);
     let head = first;
     if (len(head) > room) {
       head = cutAtWord(head, Math.max(0, room - 1)).replace(/[\s,;:\u2013\u2014-]+$/u, '');
       if (head && !/[.!?]$/u.test(head)) head += '.';
     }
-    return [head, second].filter(Boolean).join(' ');
+    return [head, after].filter(Boolean).join(' ');
   };
-  const plainWhole = () => (people && safe(p.name) && second ? `${p.name}: ${svc} serving ${where}.` : assemble(plainFirst()));
-  let text = own.use ? assemble(endSentence(own.about)) : plainWhole();
+  // Judge fixes part 1 item 8: without the owner's words, the one sentence that reads right for every kind of business,
+  // "{Name}: {service} in {City}, {ST}.", with no separate "Serving" sentence (see `plainDescription`).
+  const plainWhole = () => plainDescription(found);
+  let text = own.use ? assemble(endSentence(own.about), second) : plainWhole();
   if (unsafeKinds(text).length > 0) text = plainWhole();
   if (unsafeKinds(text).length > 0) text = second;
   return text;
+}
+
+/**
+ * Judge fixes part 1 item 8: what the business does, in one sentence that reads right for every kind of business:
+ * "{Name}: {service} in {City}, {ST}." ("A Little Loving Care: bakery in Franklin, TN.", "All Pipes, LLC: plumbers in
+ * Nashville, TN."). A "Serving {area}." sentence follows only when the owner typed a service area that is not the city.
+ * Used by the Google description, the FAQ answer to "What do you do?" and the text download alike. A name, service or
+ * place holding a web address, email or phone number is left out. '' without a name.
+ */
+export function plainDescription(found) {
+  const p = packFacts(found);
+  if (!p.name) return '';
+  const safe = s => s !== '' && unsafeKinds(s).length === 0;
+  const where = place(p.city, p.state);
+  const at = where && safe(where) ? where : '';
+  const svc = safe(p.service) ? serviceInSentence(p.service) : '';
+  const area = otherArea(found, p.city, where);
+  const areaLine = area && safe(area) ? `Serving ${area}.` : '';
+  let first;
+  let after = areaLine;
+  if (svc) {
+    first = safe(p.name)
+      ? (at ? `${p.name}: ${svc} in ${at}.` : `${p.name}: ${svc}.`)
+      : (at ? `We offer ${svc} in ${at}.` : `We offer ${svc}.`);
+  } else {
+    // No usable service: the name, then the place sentence, as before.
+    first = safe(p.name) ? endSentence(p.name) : '';
+    after = at ? `Serving ${at}.` : '';
+  }
+  const text = [first, after].filter(Boolean).join(' ');
+  return len(text) > GBP_DESCRIPTION_MAX ? cutAtWord(text, GBP_DESCRIPTION_MAX) : text;
 }
 
 /**
@@ -389,11 +424,9 @@ export function faqPairs(found) {
   const where = place(p.city, p.state);
   if (own.use) pairs.push({ question: FAQ_QUESTIONS.what, answer: endSentence(own.about) });
   else if (p.service) {
-    const svc = serviceInSentence(p.service);
-    // Final read item 3: "{name} is one of the house cleaners serving Tallahassee, FL." for a service that names people.
-    const answer = !isPeopleService(p.service) ? `${p.name} offers ${svc}.`
-      : where ? `${p.name} is one of the ${svc} serving ${where}.` : `${p.name}: ${svc}.`;
-    pairs.push({ question: FAQ_QUESTIONS.what, answer });
+    // Judge fixes part 1 item 8: the same one sentence as the Google description ("{Name}: {service} in {City}, {ST}.").
+    const answer = plainDescription(found);
+    if (answer) pairs.push({ question: FAQ_QUESTIONS.what, answer });
   }
   if (where) {
     // Only the place the owner typed: never "and nearby areas".

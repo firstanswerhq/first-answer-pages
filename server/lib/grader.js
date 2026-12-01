@@ -48,7 +48,11 @@ const STALE_AFTER_MS = 4 * 60 * 1000;
 const REUSE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const AI_TIMEOUT_MS = 45 * 1000;
 const NOTIFY_TIMEOUT_MS = 5 * 1000;
-const SECOND_OPINION_TIMEOUT_MS = 15 * 1000; // a second opinion never holds up the report
+// Judge fixes part 1 item 1: 45 seconds (ChatGPT and Grok need longer than 15 when they search the web). A second
+// opinion runs in the background after the report is shown, so it never holds up the report. SECOND_OPINION_TIMEOUT_MS
+// (config.js) sets it.
+const SECOND_OPINION_TIMEOUT_MS = 45 * 1000;
+export { SECOND_OPINION_TIMEOUT_MS };
 const RETRY_DEFAULT_SECONDS = 5; // pause before the one retry after a 429 or 529 with no retry-after
 const RETRY_MAX_SECONDS = 20;
 const DEFAULT_MAX_RUNNING = 20;
@@ -122,9 +126,41 @@ function readWebsiteInput(text) {
   const path = url.pathname.replace(/\/+$/, '');
   const id = /\/profile\.php$/i.test(path) && url.searchParams.get('id') ? `?id=${encodeURIComponent(url.searchParams.get('id'))}` : '';
   const shared = SHARED_DOMAINS.has(registeredDomain(`${url.protocol}//${url.host}/`));
-  const page = shared && path !== '' ? `${url.protocol}//${url.host}${path}${id}` : null;
+  // Judge fixes part 1 item 3: on an own domain the page the owner typed (a franchise location such as
+  // mrrooter.com/nashville/) is kept too, and the page-level checks read it. Scheme, host and path only: the query and
+  // the #part are dropped, and a path longer than 300 characters is ignored (the home page is read).
+  const ownPage = !shared && url.pathname !== '/' && url.pathname.length <= TYPED_PATH_MAX
+    ? `${url.protocol}//${url.host}${url.pathname}` : null;
+  const page = shared ? (path !== '' ? `${url.protocol}//${url.host}${path}${id}` : null) : ownPage;
   return { value: `${url.protocol}//${url.host}/`, ...(page ? { page } : {}) };
 }
+
+/** Judge fixes part 1 item 3: a typed path longer than this is ignored and the home page is read. */
+export const TYPED_PATH_MAX = 300;
+
+/**
+ * Judge fixes part 1 item 3: the page the owner typed on their own domain, as stored in `input.websitePage`, or ''.
+ * Never a page on a shared host (a Facebook page: the check reads that host's home page, as before), never a page on
+ * another host than `input.website`, and never the home page itself.
+ */
+export function typedPage(input) {
+  const page = typeof input?.websitePage === 'string' ? input.websitePage : '';
+  const root = typeof input?.website === 'string' ? input.website : '';
+  if (!page || !root) return '';
+  try {
+    const p = new URL(page);
+    const r = new URL(root);
+    if (p.host !== r.host || p.protocol !== r.protocol) return '';
+    if (SHARED_DOMAINS.has(registeredDomain(root))) return '';
+    if (p.pathname === '/' || p.pathname.length > TYPED_PATH_MAX) return '';
+    return `${p.protocol}//${p.host}${p.pathname}`;
+  } catch {
+    return '';
+  }
+}
+
+/** Judge fixes part 1 item 3: the website as the owner typed it (their page), for every place that prints it. */
+export const typedWebsite = input => typedPage(input) || (typeof input?.website === 'string' ? input.website : '');
 
 /**
  * Clean and check the grade form. Direction-flipping marks and control
@@ -210,10 +246,15 @@ function hostKey(website) {
 
 /** The key two Grades share when they are about the same business. */
 function reuseKey(input) {
-  return [
+  const parts = [
     normalizeForMatch(input.name), normalizeForMatch(input.city), String(input.state).toLowerCase(),
     normalizeForMatch(input.service), registeredDomain(input.website) || '-',
-  ].join('|');
+  ];
+  // Judge fixes part 1 item 3: two typed pages on one host (/a/ and /b/) are different websites. A check with no
+  // typed page keeps the key it always had.
+  const page = typedPage(input);
+  if (page) parts.push(pageKey(page));
+  return parts.join('|');
 }
 
 // ---- the questions and the steps -----------------------------------------------------
@@ -797,13 +838,18 @@ const PHONE_IN_TEXT = /\(?\d{3}\)?[\s.\-\u2013]+\d{3}[\s.\-\u2013]\d{4}/g;
 
 /** Phone, hours and address from the page: the business label first, then tap-to-call links, then the text. */
 function foundFromFacts(facts, input) {
-  const found = { phone: '', hours: [], address: '', website: input.website || '', reviewsLink: '' };
+  // Judge fixes part 1 item 3: the website is the page the owner typed.
+  const found = { phone: '', hours: [], address: '', website: typedWebsite(input), reviewsLink: '' };
   if (!facts) return found;
   found.reviewsLink = bestReviewsLink(facts.reviewLinks);
   const business = facts.jsonLd?.business ?? null;
   const text = String(facts.text ?? '').slice(0, MAX_TEXT_FOR_PATTERNS);
+  // Judge fixes part 1 item 7: a business label for another place (a head office in Atlanta, GA on a Franklin, TN
+  // bakery's page) is never offered as the owner's: its address counts as not found and its phone isn't used.
+  const elsewhere = labelIsElsewhere(business?.address, input);
+  const labelPhone = elsewhere ? normalizePhone(business?.telephone ?? '') : '';
 
-  found.phone = normalizePhone(business?.telephone ?? '');
+  found.phone = elsewhere ? '' : normalizePhone(business?.telephone ?? '');
   if (!found.phone) {
     for (const href of facts.telLinks ?? []) {
       found.phone = normalizePhone(String(href).replace(/^tel:/i, ''));
@@ -812,7 +858,10 @@ function foundFromFacts(facts, input) {
   }
   if (!found.phone) {
     for (const m of text.matchAll(PHONE_IN_TEXT)) {
-      found.phone = normalizePhone(m[0]);
+      const phone = normalizePhone(m[0]);
+      // The other place's number written out in the page text is still that place's number.
+      if (phone && phone === labelPhone) continue;
+      found.phone = phone;
       if (found.phone) break;
     }
   }
@@ -831,8 +880,27 @@ function foundFromFacts(facts, input) {
     }
   }
 
-  found.address = business?.address?.text || (STREET_PATTERN.exec(text)?.[0] ?? '');
+  found.address = elsewhere ? '' : (business?.address?.text || (STREET_PATTERN.exec(text)?.[0] ?? ''));
+  // Marked only then, so the listing preview says plainly "Add your street address" (never "we saw one").
+  if (elsewhere) found.labelElsewhere = true;
   return found;
+}
+
+/**
+ * Judge fixes part 1 item 7: true when a business label's address is for another place than the one the owner typed:
+ * its state (read as a US state) differs from the typed state, or its city differs from the typed city. An address
+ * with no readable state or city is kept, as before.
+ */
+export function labelIsElsewhere(address, input) {
+  if (!address || typeof address !== 'object') return false;
+  const regionText = typeof address.region === 'string' ? address.region.trim() : '';
+  const cityText = typeof address.city === 'string' ? address.city.trim() : '';
+  const region = regionText ? normalizeState(regionText) : '';
+  const typedState = String(input?.state ?? '').trim().toUpperCase();
+  if (US_STATE_CODES.has(region) && typedState && region !== typedState) return true;
+  const typedCity = normalizeForMatch(input?.city ?? '');
+  if (cityText && typedCity && normalizeForMatch(cityText) !== typedCity) return true;
+  return false;
 }
 
 /** The facts kept on a Grade: only what the business published on its own website. */
@@ -1050,7 +1118,9 @@ export function createGrader({
   store, assistantProvider, extraAssistants = [], nameChecker = null, aiBudget, safeFetcher,
   draftStore, notifier, clock, newId, config = {}, websiteBudgetMs = WEBSITE_BUDGET_MS, guard = null,
   // Injectable so tests need no real waiting: the pause before a retry and a second opinion's time limit.
-  sleep = pause, secondOpinionTimeoutMs = SECOND_OPINION_TIMEOUT_MS,
+  sleep = pause,
+  secondOpinionTimeoutMs = Number.isInteger(config?.secondOpinionTimeoutMs) && config.secondOpinionTimeoutMs > 0
+    ? config.secondOpinionTimeoutMs : SECOND_OPINION_TIMEOUT_MS,
   // The main assistant's time limit (120 seconds); injectable so a test can cut it short.
   aiTimeoutMs = AI_TIMEOUT_MS,
   // The one Google Places lookup and the one Azure Maps (Bing) search of a check; null without their keys.
@@ -1416,8 +1486,22 @@ export function createGrader({
     let t = clock.now();
     // "Website is reachable" (high-tech-look 12.1), from this same request: no extra call.
     let alive = { reached: false, https: /^https:/i.test(String(input.website ?? '')) };
+    // Judge fixes part 1 item 3: the page the owner typed (mrrooter.com/nashville/) is read for the page-level checks.
+    // It is always on the typed host, goes through the same safe fetcher with the same redirect rules as the home page,
+    // and when it doesn't load as an HTML page (404, a redirect loop, a blocked redirect, not HTML) the home page is
+    // read instead, exactly as before. The host files (robots.txt, llms.txt, the sitemap) stay at the host root.
+    const page = typedPage(input);
+    let pageRes = null;
+    if (page) {
+      try {
+        const res = await within(budget, safeFetcher.fetchText(page, { strictSize: true }));
+        if (res && res.status >= 200 && res.status < 300 && looksLikeHtml(res)) pageRes = res;
+      } catch {
+        pageRes = null; // the home page is read below
+      }
+    }
     try {
-      const res = await within(budget, safeFetcher.fetchText(input.website, { strictSize: true }));
+      const res = pageRes ?? await within(budget, safeFetcher.fetchText(input.website, { strictSize: true }));
       alive = {
         reached: true,
         https: /^https:/i.test(String(res.finalUrl ?? input.website ?? '')),
@@ -1940,8 +2024,12 @@ export function createGrader({
     const cutoff = clock.now() - windowMs;
     // X4: a check cut off by a restart (stale) asked nothing. One this process is still running always counts, so a
     // slow check is never mistaken for a stopped one. X6: the admin's own checks never limit anyone.
-    const askedAi = g => (g.status === 'running' && (ours.has(g.id) || active.has(g.id) || !isStale(g, clock.now())))
-      || freeAnswersOf(Array.isArray(g.ai) ? g.ai : []).some(a => !a.reusedFrom);
+    // Judge fixes part 1 item 6: only a check that finished ("done") with an AI answer to the scored question counts
+    // as checked recently, or one really running now. A failed check, or a "running" one cut off by a restart (stale),
+    // never blocks a new one, even when it got an answer before it stopped.
+    const askedAi = g => (g.status === 'running'
+      ? (ours.has(g.id) || active.has(g.id) || !isStale(g, clock.now()))
+      : g.status === 'done' && freeAnswersOf(Array.isArray(g.ai) ? g.ai : []).some(a => !a.reusedFrom));
     const earlier = list
       .filter(g => g && typeof g === 'object' && ['running', 'done'].includes(g.status) && g.byAdmin !== true
         && Date.parse(g.createdAt) >= cutoff && sameBusinessInput(g.input, input) && (g.input?.about ?? '') === (input.about ?? '') && askedAi(g))
@@ -2143,7 +2231,8 @@ export function createGrader({
         reviewsLink: typeof found.reviewsLink === 'string' ? found.reviewsLink : '',
         // The website the owner typed on the check, as a clean https address (validateFields checks it once more);
         // empty when none was given or it cannot be a listing website. Nothing is fetched.
-        website: normalizeWebsite(claimWebsite(input.website)),
+        // Judge fixes part 1 item 3: the page the owner typed (their location page), when they typed one.
+        website: normalizeWebsite(claimWebsite(typedWebsite(input))),
       }, categories);
       const created = await draftStore.create({
         fields: checked.fields, missingFields: checked.missingFields, provider: 'grader',

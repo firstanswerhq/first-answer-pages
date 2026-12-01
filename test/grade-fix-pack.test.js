@@ -35,9 +35,9 @@ const FULL = {
   hours: ['Monday to Friday, 7:00 am to 6:00 pm'],
 };
 const PLACE = ' Serving Nashville, TN.';
-/** Final read item 3: "Roofers" names people, so the plain description is one sentence. */
-const PLAIN_GBP = 'Acme Roofing: roofers serving Nashville, TN.';
-const PLAIN_WHAT = 'Acme Roofing is one of the roofers serving Nashville, TN.';
+/** Judge fixes part 1 item 8: one sentence for every kind of business, "{Name}: {service} in {City}, {ST}.", in both places. */
+const PLAIN_GBP = 'Acme Roofing: roofers in Nashville, TN.';
+const PLAIN_WHAT = 'Acme Roofing: roofers in Nashville, TN.';
 const LEFT_OUT_END = 'We used the service you picked instead.';
 
 const PROMISE = /will name|will rank|guarantee|\$|rank you|get you named/iu;
@@ -70,23 +70,24 @@ test('the Google Business Profile description limits (from the spec)', () => {
 
 test('gbpDescription: the typed service and the place when there are no own words', () => {
   assert.equal(gbpDescription(FULL), PLAIN_GBP);
-  assert.equal(gbpDescription({ ...FULL, service: 'HVAC repair' }), `Acme Roofing offers HVAC repair.${PLACE}`);
+  assert.equal(gbpDescription({ ...FULL, service: 'HVAC repair' }), 'Acme Roofing: HVAC repair in Nashville, TN.');
   assert.equal(gbpDescription({ name: 'Acme Roofing', service: 'Roofers' }), 'Acme Roofing: roofers.');
   assert.equal(gbpDescription({ name: '', service: 'Roofers', city: 'Nashville' }), '', 'no name, no description');
-  assert.equal(gbpDescription({ ...FULL, state: '' }), 'Acme Roofing: roofers serving Nashville.');
-  assert.equal(gbpDescription({ ...FULL, service: 'Pool cleaning' }), `Acme Roofing offers pool cleaning.${PLACE}`);
+  assert.equal(gbpDescription({ ...FULL, state: '' }), 'Acme Roofing: roofers in Nashville.');
+  assert.equal(gbpDescription({ ...FULL, service: 'Pool cleaning' }), 'Acme Roofing: pool cleaning in Nashville, TN.');
 });
 
 test('final read 3: a service that names people never reads "{name} offers house cleaners."', () => {
   const marisol = { name: "Marisol's Home Cleaning", service: 'house cleaners', city: 'Tallahassee', state: 'FL' };
-  assert.equal(gbpDescription(marisol), "Marisol's Home Cleaning: house cleaners serving Tallahassee, FL.");
-  assert.equal(faqPairs(marisol)[0].answer, "Marisol's Home Cleaning is one of the house cleaners serving Tallahassee, FL.");
+  // Judge fixes part 1 item 8: the one sentence, the same in the Google description and the FAQ.
+  assert.equal(gbpDescription(marisol), "Marisol's Home Cleaning: house cleaners in Tallahassee, FL.");
+  assert.equal(faqPairs(marisol)[0].answer, "Marisol's Home Cleaning: house cleaners in Tallahassee, FL.");
   for (const service of ['Plumbers', 'Electricians', 'Lawyers', 'Landscapers', 'house cleaners']) {
     const f = { ...marisol, service };
     for (const text of [gbpDescription(f), faqText(faqPairs(f))]) assert.equal(/ offers /u.test(text), false, `${service}: ${text}`);
   }
-  // A service that is not people still "offers".
-  assert.equal(faqPairs({ ...marisol, service: 'Window cleaning' })[0].answer, "Marisol's Home Cleaning offers window cleaning.");
+  // Judge fixes part 1 item 8: a service that is not people reads the same way (never "offers").
+  assert.equal(faqPairs({ ...marisol, service: 'Window cleaning' })[0].answer, "Marisol's Home Cleaning: window cleaning in Tallahassee, FL.");
 });
 
 test('reader 10: never "and nearby areas"; the place sentence is the same with or without a storefront', () => {
@@ -121,8 +122,9 @@ test('code 1: own words with any web address, email or phone number never reach 
 });
 
 test('code 1: a name or service holding a web address, email or phone number is left out of the sentence', () => {
-  assert.equal(gbpDescription({ ...FULL, name: 'Acme acmeroofing.com' }), `We offer roofers.${PLACE}`);
-  assert.equal(gbpDescription({ ...FULL, name: 'Acme 615-555-0199' }), `We offer roofers.${PLACE}`);
+  // Judge fixes part 1 item 8: one sentence with the place in it.
+  assert.equal(gbpDescription({ ...FULL, name: 'Acme acmeroofing.com' }), 'We offer roofers in Nashville, TN.');
+  assert.equal(gbpDescription({ ...FULL, name: 'Acme 615-555-0199' }), 'We offer roofers in Nashville, TN.');
   assert.equal(gbpDescription({ ...FULL, service: 'roofs, call 6155550199' }), `Acme Roofing.${PLACE}`);
   assert.equal(gbpDescription({ ...FULL, service: 'roofs jo@acme.example' }), `Acme Roofing.${PLACE}`);
   assert.equal(gbpDescription({ ...FULL, name: 'www.acme.example', service: '6155550199' }), PLACE.trim());

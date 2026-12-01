@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from '../server/app.js';
 import { configFromEnv, parseGradeAiRepeatDays, DEFAULT_GRADE_AI_REPEAT_DAYS } from '../server/lib/config.js';
 import { sameBusinessInput, normalizeGradeInput } from '../server/lib/grader.js';
-import { repeatCheckLines, fairUseDay } from '../server/lib/grade-html.js';
+import { repeatCheckLines, fairUseDay, REPEAT_NOT_YOURS_LINE } from '../server/lib/grade-html.js';
 import { gradeAdminCookieValue, isGradeAdmin, GRADE_ADMIN_COOKIE } from '../server/lib/admin-auth.js';
 
 const REPO_DATA = fileURLToPath(new URL('../data/', import.meta.url));
@@ -255,10 +255,12 @@ test('11.1: on a shared host the typed page is kept beside the home page the che
   assert.equal(sameBusinessInput(joe, bob), false, 'different Facebook pages are different businesses');
   assert.equal(sameBusinessInput(joe, form('https://m.facebook.com/JoePlumbing/')), true);
   assert.equal(sameBusinessInput(joe, form('https://www.facebook.com/')), false, 'facebook.com alone says nothing');
-  // An own domain keeps only its home page, as before.
+  // Judge fixes part 1 item 3: an own domain keeps its home page for the host files AND the page the owner typed,
+  // which the page-level checks read. The home page alone keeps no page.
   const own = form('https://zephyr.example/about');
   assert.equal(own.website, 'https://zephyr.example/');
-  assert.equal('websitePage' in own, false);
+  assert.equal(own.websitePage, 'https://zephyr.example/about');
+  assert.equal('websitePage' in form('https://zephyr.example/'), false);
   assert.equal(form('https://facebook.com/profile.php?id=7').websitePage, 'https://facebook.com/profile.php?id=7');
 });
 
@@ -303,4 +305,52 @@ test('11.7: the business match follows the rules; the page sentences are short a
     assert.ok(line.length <= 160, line);
     assert.equal(/guarantee|\$\d|colour|centre|will (?:name|recommend)/i.test(line), false, line);
   }
+});
+
+// ---- judge fixes part 1, item 6: a check that never finished doesn't block a new one -------------------------------------
+
+/** A stored Grade of Zephyr Plumbing with an AI answer to the scored question, `minutesAgo` old. */
+async function storedZephyr(env, { id, status, minutesAgo }) {
+  const input = normalizeGradeInput({ ...ZEPHYR, state: 'TN', service: 'plumbers' }).input;
+  const at = new Date(env.clock.now() - minutesAgo * 60 * 1000).toISOString();
+  const ai = [{
+    prompt: 'Who are the best plumbers in Nashville, TN? Name your top 5.', provider: 'anthropic', model: 'stub',
+    answer: '1. Other Co', named: false, position: null, total: 1, competitors: ['Other Co'], at,
+  }];
+  await env.ctx.store.collection('grades').append({
+    id, status, input, createdAt: at, startedAt: at, finishedAt: status === 'running' ? null : at,
+    steps: [], results: [], ai,
+  });
+}
+
+test('judge 6: a failed check does not block a new one', async () => {
+  const env = await startEnv();
+  await storedZephyr(env, { id: 'judgefailed00000000001', status: 'failed', minutesAgo: 30 });
+  assert.equal((await check(env, ZEPHYR)).status, 303);
+});
+
+test('judge 6: a check still marked running but cut off by a restart (stale) does not block, even with an answer', async () => {
+  const env = await startEnv();
+  await storedZephyr(env, { id: 'judgestale000000000001', status: 'running', minutesAgo: 30 });
+  assert.equal((await check(env, ZEPHYR)).status, 303, 'the stopped check does not count');
+});
+
+test('judge 6: a finished check with an AI answer blocks; a check really running now blocks', async () => {
+  const done = await startEnv();
+  await storedZephyr(done, { id: 'judgedone0000000000001', status: 'done', minutesAgo: 30 });
+  assert.equal((await check(done, ZEPHYR)).status, 200, 'checked recently');
+  const fresh = await startEnv();
+  await storedZephyr(fresh, { id: 'judgefresh000000000001', status: 'running', minutesAgo: 1 });
+  assert.equal((await check(fresh, ZEPHYR)).status, 200, 'a check running right now still stops a duplicate');
+});
+
+test('judge 5: the "checked recently" page for someone who didn\'t run the check says the report is private to them', async () => {
+  const env = await startEnv();
+  assert.equal((await check(env, ZEPHYR)).status, 303);
+  const other = await check(env, ZEPHYR);
+  assert.equal(other.status, 200);
+  const text = await other.text();
+  assert.ok(text.includes(REPEAT_NOT_YOURS_LINE));
+  assert.equal(text.includes('Open that report and use Check again'), false);
+  assert.ok(text.includes('This business was checked on'), 'the date lines stay');
 });
