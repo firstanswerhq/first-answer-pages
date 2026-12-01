@@ -562,7 +562,9 @@ test('V53: a provider stays on the "still answering" list until all of its pendi
   await until(async () => (await storedGrade(env, id)).ai.filter(a => a.provider === 'chatgpt').length >= 2, 'the first extra answer');
   assert.deepEqual(env.ctx.grader.secondPending(id), ['chatgpt'], 'still listed while its other answer is coming');
   const waiting = await (await get(env, `/grade/${id}`)).text();
-  assert.ok(waiting.includes('ChatGPT is still answering. This page updates by itself.'));
+  // Polish 2 fix E: its answer to the first question is already on the page, so the note says what is still coming.
+  assert.ok(waiting.includes('ChatGPT is still answering the other questions. This page updates by itself.'));
+  assert.equal(waiting.includes('ChatGPT is still answering. '), false);
   assert.ok(waiting.includes('<noscript><meta http-equiv="refresh"'));
 
   // After the last answer arrives the list is empty and every answer is on the report.
@@ -601,13 +603,15 @@ test('polish: an assistant that ran out of time on the first question is never s
   const done = await until(async () => {
     const html = await (await get(env, `/grade/${id}`)).text();
     const pending = html.includes('ChatGPT is still answering. This page updates by itself.');
-    const missed = html.includes('ChatGPT didn&#39;t answer in time.') || html.includes("ChatGPT didn't answer in time.");
+    const missed = /ChatGPT didn(?:&#39;|')t answer (?:this question )?in time\./u.test(html);
     assert.equal(pending && missed, false, 'never both at once');
     if (pending) sawPending = true;
     return sawPending && !pending && asked >= 3 ? html : null;
   }, 'the extra answers');
   assert.equal(sawPending, true, 'the report said "still answering" while the extra answers were coming');
   // Finished: the first question's result shows again, once, and nothing says "still answering".
-  assert.equal(done.split(/ChatGPT didn(?:&#39;|')t answer in time\./u).length - 1, 1);
+  // Polish 2 fix E: ChatGPT answered the 2 other questions, so the line is about this question only.
+  assert.equal(done.split(/ChatGPT didn(?:&#39;|')t answer this question in time\./u).length - 1, 1);
+  assert.equal(/ChatGPT didn(?:&#39;|')t answer in time\./u.test(done), false);
   assert.equal(done.includes('still answering'), false);
 });

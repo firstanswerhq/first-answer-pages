@@ -616,7 +616,7 @@ function severalAnswers(answers, input, now, cut = null) {
 }
 
 /** The AI part of the free report. */
-function aiFree(grade, { googleLive, requester, now, secondPending = [] }) {
+function aiFree(grade, { googleLive, requester, now, secondPending = [], full = true }) {
   const all = aiOf(grade);
   const prompt = freeQuestion(grade.input);
   // The free answers are the main answers to the first main answer's own question. Nothing here compares with
@@ -681,11 +681,27 @@ function aiFree(grade, { googleLive, requester, now, secondPending = [] }) {
   const pending = new Set(secondPending);
   const missed = (Array.isArray(grade.secondMissed) ? grade.secondMissed : [])
     .filter(m => m && m.prompt === askedPrompt && !pending.has(m.provider));
-  for (const provider of new Set(missed.map(m => m.provider))) parts.push(`<p class="hint">${h(providerLabel(provider))} didn't answer in time.</p>`);
+  // Polish 2 fix E: an assistant that answered other questions "didn't answer this question in time", so the line
+  // never reads against "2 from Grok" in the count of answers.
+  const answeredElsewhere = provider => all.some(a => a.provider === provider && a.prompt !== askedPrompt
+    && typeof a.answer === 'string' && a.answer.trim() !== '');
+  for (const provider of new Set(missed.map(m => m.provider))) {
+    parts.push(`<p class="hint">${h(providerLabel(provider))} didn't answer ${answeredElsewhere(provider) ? 'this question ' : ''}in time.</p>`);
+  }
   // The script (and the no-script refresh) reloads the page while this note shows; it goes away when they arrive.
-  const waitingOn = [...new Set(secondPending.map(providerLabel))];
-  if (waitingOn.length > 0) {
-    parts.push(`<p class="notice" role="status" data-grade-rechecking>${h(`${joinAnd(waitingOn)} ${waitingOn.length === 1 ? 'is' : 'are'} still answering. This page updates by itself.`)}</p>`);
+  // Polish 2 fix E: an assistant whose answer to this question is shown right above is waiting on the other questions,
+  // and the note says so. Those questions are only on the full report, so the free view doesn't name it at all.
+  const shownHere = new Set(seconds.map(a => a.provider));
+  const pendingNames = [...new Set(secondPending)];
+  const waitingOn = [...new Set(pendingNames.filter(p => !shownHere.has(p)).map(providerLabel))];
+  const waitingOnOthers = full ? [...new Set(pendingNames.filter(p => shownHere.has(p)).map(providerLabel))] : [];
+  const are = list => (list.length === 1 ? 'is' : 'are');
+  const waiting = [
+    waitingOn.length > 0 ? `${joinAnd(waitingOn)} ${are(waitingOn)} still answering.` : '',
+    waitingOnOthers.length > 0 ? `${joinAnd(waitingOnOthers)} ${are(waitingOnOthers)} still answering the other questions.` : '',
+  ].filter(Boolean);
+  if (waiting.length > 0) {
+    parts.push(`<p class="notice" role="status" data-grade-rechecking>${h(`${waiting.join(' ')} This page updates by itself.`)}</p>`);
   }
 
   const google = googleLive ? `<section class="grade-ai grade-google">
@@ -1642,7 +1658,7 @@ export function reportPage(storedGrade, opts = {}) {
   const body = `<section class="grade-report">
 ${top}${jumps ? `\n${jumps}` : ''}
 ${afterTop}
-${aiFree(grade, { googleLive, requester, now, secondPending })}
+${aiFree(grade, { googleLive, requester, now, secondPending, full })}
 ${claim}
 ${searchPreview(grade)}
 ${groupLines(grade, s)}
