@@ -48,7 +48,8 @@ const STALE_AFTER_MS = 4 * 60 * 1000;
 const REUSE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const AI_TIMEOUT_MS = 45 * 1000;
 const NOTIFY_TIMEOUT_MS = 5 * 1000;
-const SECOND_OPINION_TIMEOUT_MS = 15 * 1000; // a second opinion never holds up the report
+// A second opinion runs beside the main answer and never holds up the report, so slow assistants get 45 seconds.
+const SECOND_OPINION_TIMEOUT_MS = 45 * 1000;
 const RETRY_DEFAULT_SECONDS = 5; // pause before the one retry after a 429 or 529 with no retry-after
 const RETRY_MAX_SECONDS = 20;
 const DEFAULT_MAX_RUNNING = 20;
@@ -1050,7 +1051,11 @@ export function createGrader({
   store, assistantProvider, extraAssistants = [], nameChecker = null, aiBudget, safeFetcher,
   draftStore, notifier, clock, newId, config = {}, websiteBudgetMs = WEBSITE_BUDGET_MS, guard = null,
   // Injectable so tests need no real waiting: the pause before a retry and a second opinion's time limit.
-  sleep = pause, secondOpinionTimeoutMs = SECOND_OPINION_TIMEOUT_MS,
+  // SECOND_OPINION_TIMEOUT_MS (config.js has already checked a set value) changes the limit; unset, it is 45 seconds.
+  sleep = pause,
+  secondOpinionTimeoutMs = Number.isInteger(config.secondOpinionTimeoutMs) && config.secondOpinionTimeoutMs > 0
+    ? config.secondOpinionTimeoutMs
+    : SECOND_OPINION_TIMEOUT_MS,
   // The main assistant's time limit (120 seconds); injectable so a test can cut it short.
   aiTimeoutMs = AI_TIMEOUT_MS,
   // The one Google Places lookup and the one Azure Maps (Bing) search of a check; null without their keys.
