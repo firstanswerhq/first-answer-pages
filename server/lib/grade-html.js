@@ -195,7 +195,7 @@ export function gradeFormPage({
   const body = `<section class="grade-start">
   <h1>Can AI find your business?</h1>
   <p class="tagline">Get a free check in about a minute. We ask AI assistants to name the best businesses like yours in your city, and see if they name you. We also look at what AI can read on your website.</p>
-  ${prefilled === true && Object.keys(errors).length === 0 ? '<p class="notice" role="status">We filled this in from your last check. Change anything that\'s wrong, then press Check my business.</p>' : ''}
+  ${prefilled === true && Object.keys(errors).length === 0 ? '<p class="notice" role="status">We filled this in from your last check. Change anything that\'s wrong, then tap Check my business.</p>' : ''}
   ${errors.form ? `<p class="form-error" role="alert">${h(errors.form)}</p>` : ''}
   ${['name', 'city', 'state', 'service', 'about', 'website'].some(k => errors[k]) ? '<p class="form-error" role="alert">Please fix the problems below.</p>' : ''}
   <form class="rise-form" method="POST" action="/grade">
@@ -964,7 +964,7 @@ function allChecks(grade, { agency = false } = {}) {
 /** Batch 6 item 10: the heading for answers stored without their question, next to answers that kept theirs. */
 export const NO_QUESTION_SAVED = 'Answer, question not saved';
 
-const QUESTIONS_NOT_ASKED = "The other questions were not asked because today's limit for AI questions was reached.";
+const QUESTIONS_NOT_ASKED = "The other questions weren't asked because today's limit for AI questions was reached.";
 
 /** The full list of answers, with how many named the business. */
 function answersSection(grade, { now } = {}) {

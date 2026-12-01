@@ -17,7 +17,7 @@ if (form) {
 
   const say = text => { if (status) status.textContent = text; };
 
-  const GENERIC_ERROR = 'We could not read that photo. Please try again.';
+  const GENERIC_ERROR = "We couldn't read that photo. Please try again.";
 
   // The server's own message: the first heading/paragraph in section.message.
   function serverMessage(html) {
@@ -68,7 +68,7 @@ if (form) {
     const file = picker.files && picker.files[0];
     if (!file) return;
     if (!TYPES.includes(file.type)) {
-      say('That file is not a JPEG, PNG, or WebP picture.');
+      say("That file isn't a JPEG, PNG, or WebP picture.");
       picker.value = '';
       return;
     }

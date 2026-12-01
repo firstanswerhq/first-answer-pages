@@ -110,7 +110,9 @@ test('1F: drillPanel renders "good" status with positive fix message (source che
   // that drillPanel handles good status correctly.
   const src = await fs.readFile(fileURLToPath(new URL('../server/lib/health-map.js', import.meta.url)), 'utf8');
   assert.match(src, /drill-fix drill-fix-good/, 'source has good-status class');
-  assert.match(src, /no changes needed/, 'source has good-status message');
+  assert.match(src, /No changes needed/, 'source has good-status message');
+  // Polish 2 fix H: no dash in the pop-up text.
+  assert.equal(/good \u2014|good —/u.test(src), false);
 });
 
 test('1F: partial (free) report has no drill panels', () => {

@@ -141,7 +141,7 @@ export function createListingsRouter(ctx) {
         if (err.type === 'entity.too.large') {
           return res.status(413).type('html').send(messagePage('Request too large', 'The form is too large.'));
         }
-        return res.status(400).type('html').send(messagePage('Bad request', 'The form could not be read.'));
+        return res.status(400).type('html').send(messagePage('Bad request', "The form couldn't be read."));
       }
       next();
     });

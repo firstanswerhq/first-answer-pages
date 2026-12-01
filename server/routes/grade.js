@@ -576,7 +576,7 @@ export function createGradeRouter(ctx) {
       const peek = ctx.aiBudget.peek({ kind: 'grade' });
       if (peek.remaining <= SECOND_OPINION_RESERVE || ctx.aiBudget.consume({ kind: 'grade' }).allowed !== true) {
         res.set('Retry-After', String(peek.retryAfterSeconds ?? 3600));
-        return html(res, 429, messagePage("That is all for today", "We are keeping the rest of today's AI checks for new reports. Please try again tomorrow.", { href: `/grade/${grade.id}`, text: 'Back to the report' }));
+        return html(res, 429, messagePage("That is all for today", "We're keeping the rest of today's AI checks for new reports. Please try again tomorrow.", { href: `/grade/${grade.id}`, text: 'Back to the report' }));
       }
 
       // The budget accepted the call. Only now is the Grade's own count checked and raised, in one stored

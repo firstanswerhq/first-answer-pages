@@ -36,7 +36,7 @@ export const MAP_TITLE = 'Health of your setup';
 export const MAP_INTRO = "Every check we ran, at a glance. Green is good, yellow is partway there, red needs work, gray means we couldn't check it. i = about your free listing, not part of your health.";
 /** Batch 6 item 2: the intro without the free listing line, for a report with no Free listing group. */
 export const MAP_INTRO_NO_LISTING = "Every check we ran, at a glance. Green is good, yellow is partway there, red needs work, gray means we couldn't check it.";
-export const CLICK_HINT = 'Click a circle to see its checks.';
+export const CLICK_HINT = 'Tap a circle to see its checks.';
 /** Shown under the "Speaks AI's language" cluster heading, so the reader knows where it counts (J6, K19: no "yet"). */
 export const SPEAKS_NOTE = "These checks don't count toward your score.";
 /** Batch 5 K9: the first Website cluster. */
@@ -364,7 +364,7 @@ function drillPanel(sub, full, gradeId, contactEmail) {
   const statusLine = `<p class="drill-status drill-status-${sub.status}">${sym(sub.status)}<strong>${h(sub.name)}:</strong> ${h(sub.label)}</p>`;
   let fixLine;
   if (sub.status === 'good') {
-    fixLine = '<p class="drill-fix drill-fix-good">This one’s good — no changes needed.</p>';
+    fixLine = '<p class="drill-fix drill-fix-good">This one’s good. No changes needed.</p>';
   } else if (sub.fix) {
     fixLine = `<p class="drill-fix"><strong>How to fix it:</strong> ${h(sub.fix)}</p>`;
   } else {

@@ -391,7 +391,7 @@ test('V225-7: GET /grade?from= shows the "We filled this in" note, and the plain
   const id = await env.ctx.grader.start({ ...INPUT, website: '' });
   await until(async () => (await env.ctx.grader.get(id))?.status === 'done', 'the check');
   const filled = await (await fetch(`${env.base}/grade?from=${id}`)).text();
-  assert.ok(filled.includes("We filled this in from your last check. Change anything that's wrong, then press Check my business."));
+  assert.ok(filled.includes("We filled this in from your last check. Change anything that's wrong, then tap Check my business."));
   assert.ok(filled.includes('value="Zephyr Plumbing"'));
   const plain = await (await fetch(`${env.base}/grade`)).text();
   assert.equal(plain.includes('We filled this in'), false);

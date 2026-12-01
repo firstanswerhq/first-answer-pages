@@ -228,7 +228,7 @@ test('confirm with missing fields shows the exact fix message', async () => {
   const res = await postForm(env, `${draftPath}/confirm`);
   assert.equal(res.status, 422);
   const html = await res.text();
-  assert.match(html, />Please fix the highlighted fields, then press Confirm again\.<\/p>/);
+  assert.match(html, />Please fix the highlighted fields, then tap Confirm and send for review again\.<\/p>/);
   assert.ok(!html.includes('This is not an ownership check'));
   assert.ok(html.includes('We review every listing before it goes live.'));
   assert.ok(!html.includes('confirm('));

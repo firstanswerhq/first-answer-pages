@@ -315,7 +315,7 @@ test('V162: the free question hit the daily limit, so the extra questions are no
   assert.equal(shownScore(grade), shownScore(before), 'the score does not move');
 
   const html = open(grade);
-  assert.ok(html.includes("The other questions were not asked because today's limit for AI questions was reached."));
+  assert.ok(html.includes("The other questions weren't asked because today's limit for AI questions was reached."));
   // V225-1: the limit line still says "tomorrow", and the instruction is one link.
   assert.ok(html.includes('Come back tomorrow and tap <a href="/grade?from='));
   assert.ok(html.includes('Run a new check</a> to get your full score.'));

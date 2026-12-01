@@ -100,13 +100,13 @@ export const FIXES = Object.freeze({
   pagePerService: 'Give each main service its own page with a plain description, so people and AI assistants can find the exact thing you do.',
   recentlyUpdated: "Update your website now and then and keep your sitemap dates current, so people and AI assistants can tell it's looked after.",
   googleFound: 'Add or claim your free Google Business Profile so your name, phone number and hours show on Google.',
-  googleOpen: 'Your Google profile says you are closed. If that is wrong, fix the status in your Google Business Profile.',
+  googleOpen: "Your Google profile says you're closed. If that's wrong, fix the status in your Google Business Profile.",
   googleCategory: 'Check the main category on your Google profile and pick the one that best matches what you do.',
   googleHours: 'Add your business hours to your Google Business Profile so customers can see them.',
   // Final read item 25 (and the review kit's rule: ask every customer, not only the happy ones).
   reviewCount: 'Ask your customers to leave a Google review. Real reviews help people trust you. Messages to ask for reviews are further down this page.',
   rating: 'Read your lower-rated Google reviews and reply politely. Fix what you can.',
-  newestReview: 'Ask recent customers for a Google review, so people see that you are busy now.',
+  newestReview: "Ask recent customers for a Google review, so people see that you're busy now.",
   phoneMatch: 'Use the same phone number on your website and on your Google profile.',
   addressMatch: 'Write the same street address, the same way, on your website and on your Google profile.',
   nameMatch: 'Use your business name the same way on your website and on your Google profile.',
@@ -463,7 +463,7 @@ function googleSignals({ input, facts, found, places, websiteHours, now }) {
   if (p.businessStatus === 'CLOSED_TEMPORARILY') out.open = missing('open', 'Marked temporarily closed', FIXES.googleOpen);
   else if (GOOGLE_CLOSED.has(p.businessStatus)) out.open = missing('open', 'Marked closed', FIXES.googleOpen);
   else if (p.businessStatus === GOOGLE_OPEN) out.open = good('open', 'Open');
-  else out.open = unknown('open', "Google didn't say whether you are open.");
+  else out.open = unknown('open', "Google didn't say whether you're open.");
 
   const fits = categoryFits(p.primaryType, input.service);
   out.category = fits === null ? unknown('category', "Google didn't give a category to compare.")

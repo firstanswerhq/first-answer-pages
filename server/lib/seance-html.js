@@ -127,7 +127,7 @@ export function buildHistory(runs, confirmedDate) {
   return { runs: tagged, groups };
 }
 
-const yesNo = named => (named ? 'named the business' : 'did not name the business');
+const yesNo = named => (named ? 'named the business' : "didn't name the business");
 
 function groupSection(g) {
   let summary;

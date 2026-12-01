@@ -313,13 +313,13 @@ test('a founder goes through all three steps and gets the stamp for a one-time $
 
 test('a later business pays $49 for one year, and the stamp lapses until it renews', async () => {
   const s = await site({ founders: { cap: 0, deadline: '2027-02-01T06:00:00.000Z' } });
-  assert.match((await s.get(s.V)).text, /Verification is \$49 for one year\. It does not renew by itself and your card is not charged again\./);
+  assert.match((await s.get(s.V)).text, /Verification is \$49 for one year\. It doesn(?:'|&#39;)t renew by itself and your card isn(?:'|&#39;)t charged again\./);
   await s.post(`${s.V}/pay`);
   const c = s.f.state.checkouts.get('cs_1');
   assert.equal(c.amountCents, 4900);
   assert.equal(c.plan, 'yearly');
   c.paid = true;
-  assert.match((await s.get(s.V)).text, /Paid through December 1, 2027\. It will not renew by itself\. Come back to this page to pay for another year\./);
+  assert.match((await s.get(s.V)).text, /Paid through December 1, 2027\. It won't renew by itself\. Come back to this page to pay for another year\./);
   assert.equal((await s.post(`${s.V}/pay`)).headers.get('location'), s.V, 'no second charge while the year is fresh');
   await s.post(`${s.V}/phone/check`, 'code=424242');
   await s.post(`${s.V}/id`);
@@ -381,13 +381,13 @@ test('limits: three codes an hour, and three failed photo ID tries per payment',
   assert.equal((await s.post(`${s.V}/id`)).headers.get('location'), s.V);
   // Three finished checks that did not pass, then it is locked.
   s.f.state.idChecks.get(first).status = 'failed';
-  assert.match((await s.get(s.V)).text, /That check did not pass\. .* Tries left: 2\./);
+  assert.match((await s.get(s.V)).text, /That check didn't pass\. .* Tries left: 2\./);
   for (let i = 0; i < 2; i += 1) {
     assert.equal((await s.post(`${s.V}/id`)).status, 303);
     s.f.state.idChecks.get([...s.f.state.idChecks.keys()].at(-1)).status = 'failed';
     await s.get(s.V);
   }
-  assert.match((await s.get(s.V)).text, /did not pass after 3 tries/);
+  assert.match((await s.get(s.V)).text, /didn't pass after 3 tries/);
   const before = s.f.state.idChecks.size;
   assert.equal((await s.post(`${s.V}/id`)).headers.get('location'), s.V);
   assert.equal(s.f.state.idChecks.size, before);
@@ -452,7 +452,7 @@ test('a test key cannot touch results earned on a live key', async () => {
 test('a listing whose phone cannot be checked is told before paying, and cannot pay', async () => {
   const s = await site({ phone: '(015) 555-0101' });
   const page = (await s.get(s.V)).text;
-  assert.match(page, /We can only check 10-digit US phone numbers, and the number on your listing is not one\./);
+  assert.match(page, /We can only check 10-digit US phone numbers, and the number on your listing isn't one\./);
   assert.doesNotMatch(page, /<button type="submit">Pay/);
   assert.equal((await s.post(`${s.V}/pay`)).headers.get('location'), s.V);
   assert.equal(s.f.state.checkouts.size, 0);
@@ -462,7 +462,7 @@ test('the public page says what Verified means, and the privacy page covers it',
   const s = await site();
   const info = await s.get('/verified');
   assert.equal(info.status, 200);
-  assert.match(info.text, /It is not a license check, a background check, or a promise about the quality/);
+  assert.match(info.text, /It's not a license check, a background check, or a promise about the quality/);
   assert.match(info.text, /\$19 once for Founding Members, \$49 a year for everyone else, with no automatic renewal/);
   assert.match((await s.get('/privacy')).text, /We store only the results: paid or not, phone confirmed, ID passed, the dates, and Stripe's reference numbers\./);
   const off = await site({ withTrust: false });
@@ -621,7 +621,7 @@ test('verified businesses are listed first in their category', async () => {
   await s.post(`${s.V}/pay`);
   s.f.state.checkouts.get('cs_1').paid = true;
   const page = (await s.get(s.V)).text;
-  assert.match(page, /You are listed first\./);
+  assert.match(page, /You're listed first\./);
   await s.post(`${s.V}/phone/check`, 'code=424242');
   await s.post(`${s.V}/id`);
   s.f.state.idChecks.get('vs_2').status = 'verified';
@@ -631,7 +631,7 @@ test('verified businesses are listed first in their category', async () => {
 
 test('the payment step promises a refund if we cannot verify the owner', async () => {
   const s = await site();
-  assert.match((await s.get(s.V)).text, /If we cannot verify you, contact us through the <a href="\/about">About page<\/a> and we will refund the fee\./);
+  assert.match((await s.get(s.V)).text, /If we can't verify you, contact us through the <a href="\/about">About page<\/a> and we'll refund the fee\./);
 });
 
 test('a wrong private link gets nothing', async () => {
