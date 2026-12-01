@@ -61,3 +61,17 @@ test('E1: the README lists GRADE_MAIN_ASKS with its default', () => {
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
   assert.match(readme, /\| `GRADE_MAIN_ASKS` \| `1` \|/);
 });
+
+test('polish2 K: the README gives the same default (1) wherever it names GRADE_MAIN_ASKS; the mcp/ pointer is true', () => {
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  assert.equal(DEFAULT_GRADE_MAIN_ASKS, 1);
+  assert.equal(/GRADE_MAIN_ASKS=3` \(the default\)|the default `GRADE_MAIN_ASKS=3`/u.test(readme), false);
+  assert.ok(readme.includes('With `GRADE_MAIN_ASKS=1` (the default) the free question is asked once'));
+  assert.ok(readme.includes('with the default `GRADE_MAIN_ASKS=1`, each check can use up to 3 Claude calls'));
+  // The MCP endpoint is built (server/routes/mcp.js); the file in mcp/ no longer says it isn't.
+  const pointer = readFileSync(new URL('../mcp/index.js', import.meta.url), 'utf8');
+  assert.equal(/not wired|placeholder|eventually/iu.test(pointer), false);
+  assert.ok(pointer.includes('server/routes/mcp.js'));
+  const route = readFileSync(new URL('../server/routes/mcp.js', import.meta.url), 'utf8');
+  assert.ok(route.includes("router.post('/mcp'"));
+});
