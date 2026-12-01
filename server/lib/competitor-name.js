@@ -8,6 +8,7 @@
 
 import { plainName } from './text-clean.js';
 import { nameTokens } from './health-compare.js';
+import { ownerPrefixMatch } from './name-match.js';
 
 const NAMED_ENTITIES = Object.freeze({
   amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ', rsquo: '\u2019', lsquo: '\u2018', ldquo: '\u201C',
@@ -88,7 +89,21 @@ function nameText(name) {
 }
 
 /**
+ * A street address, never a business (polish 2 fix C): a street number, one or more words, then a street word that
+ * ends the name or is followed by a comma, a unit, a compass letter or a number ("900 Library Plaza, Fort Wayne",
+ * "123 N Main St", "4500 Harding Pike Suite 200"). "615 Plumbing", "5 Brothers Exterior Cleaning", "1st Choice
+ * Roofing" and "24 Hour Plumbing" are names.
+ */
+const STREET_WORDS = 'st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|way|hwy|highway|plaza|pkwy|parkway|suite|ste';
+const STREET_ADDRESS = new RegExp(
+  `^#?\\d{1,6}[a-z]?\\s+(?:[\\p{L}\\p{N}.'-]+\\s+){1,4}?(?:${STREET_WORDS})\\b\\.?(?=\\s*$|\\s*,|\\s+#|\\s+\\d|\\s+(?:suite|ste|unit|apt|n|s|e|w|ne|nw|se|sw)\\b)`, 'iu');
+
+/** True when a name reads as a street address ("900 Library Plaza, Fort Wayne"). */
+export const isStreetAddress = name => STREET_ADDRESS.test(nameText(name));
+
+/**
  * True when a stored name reads as a business name we may list (review 4 item 1, review 5 items A2 to A4):
+ *  - it is not a street address ("900 Library Plaza, Fort Wayne"; polish 2 fix C);
  *  - it has a letter (not "1."), no unclosed bracket, and at most 6 words;
  *  - it is not a label ("Top Pick", "Runner-up", "Editor's Choice"), with or without a leading "Our" or "The";
  *  - a comma is fine ("Ace Plumbing, LLC", "Hiller Plumbing, Heating, Cooling & Electrical") unless the part after it
@@ -100,6 +115,7 @@ function nameText(name) {
 export function isListableName(name) {
   const text = nameText(name);
   if (text === '' || !/\p{L}/u.test(text)) return false;
+  if (STREET_ADDRESS.test(text)) return false;
   const count = ch => text.split(ch).length - 1;
   if (count('(') > count(')') || count('[') > count(']')) return false;
   const words = text.split(' ').filter(w => /[\p{L}\p{N}]/u.test(w));
@@ -175,14 +191,93 @@ function oneLetterApart(a, b) {
 }
 
 /**
- * True only for the owner's own business, in any trade (review 5 item A6): after lower case, punctuation and LLC,
- * Inc and Co are taken out, the two names are equal, or one is the other with a single letter missing or doubled, or
- * two neighbors swapped. "Zephyr Plumbng" and "Hiler Plumbing" are the owner's own; "Miller Plumbing" for "Hiller
- * Plumbing", "Moe's Diner" for "Joe's Diner" and "Rob's Tacos" for "Bob's Tacos" are other businesses.
+ * True only for the owner's own business, in any trade (review 5 item A6, polish 2 fix A): after lower case,
+ * punctuation and LLC, Inc and Co are taken out, the two names are equal, or one is the other with a single letter
+ * missing or doubled, or two neighbors swapped; or one name's whole words are the first words of the other's and the
+ * shorter has at least 2 words (`ownerPrefixMatch`: "Hyde Brothers" for "Hyde Brothers Booksellers"). "Zephyr
+ * Plumbng" and "Hiler Plumbing" are the owner's own; "Miller Plumbing" for "Hiller Plumbing", "Moe's Diner" for
+ * "Joe's Diner" and "Rob's Tacos" for "Bob's Tacos" are other businesses. `ctx` ({ city, state, service }) keeps a
+ * prefix made only of the city and the service ("Nashville Plumbing") from counting.
  */
-export function isOwnerName(name, owner) {
+export function isOwnerName(name, owner, ctx = {}) {
   const a = mergeKey(name);
   const b = mergeKey(owner);
   if (a === '' || b === '') return false;
-  return a === b || oneLetterApart(a, b);
+  return a === b || oneLetterApart(a, b) || ownerPrefixMatch(name, owner, ctx);
+}
+
+// ---- the same business under two spellings (polish 2 fix B) -------------------------------------------------------
+
+/** One trailing word of these does not make another business ("Perenn" and "Perenn Bakery"). */
+const GENERIC_TAIL = new Set(['bakery', 'plumbing', 'books', 'cafe', 'restaurant', 'salon', 'services', 'service']);
+/** The one-letter rule joins two other businesses only when the shorter key has at least this many characters. */
+const ONE_LETTER_MIN = 6;
+
+/**
+ * True when two names of OTHER businesses are one business (polish 2 fix B): equal merge keys (so punctuation, curly
+ * or straight apostrophes, "&" or "and", a leading "the" and LLC, Inc, Co do not matter); one letter missing, doubled
+ * or two neighbors swapped, never a substitution ("Merridee's Breadbasket" and "Meridee's Breadbasket"); or one
+ * trailing generic word ("Perenn" and "Perenn Bakery"). Never the owner's prefix rule: "Miller Plumbing" and "Miller
+ * Plumbing and Heating" stay two businesses.
+ */
+export function sameBusiness(x, y) {
+  const a = mergeKey(x);
+  const b = mergeKey(y);
+  if (a === '' || b === '') return false;
+  if (a === b) return true;
+  if (Math.min(Array.from(a).length, Array.from(b).length) >= ONE_LETTER_MIN && oneLetterApart(a, b)) return true;
+  const [short, long] = a.length < b.length ? [a, b] : [b, a];
+  return long.startsWith(`${short} `) && GENERIC_TAIL.has(long.slice(short.length + 1));
+}
+
+/**
+ * The names of every answer put into groups of one business each (polish 2 fix B), for the "Who AI named" table, "The
+ * other businesses AI named" and each answer's own list. `lists` holds one array of shown names per answer.
+ * `idOf(name)` is the group of a name; `label(id)` is the spelling the most answers used (ties: the longer one).
+ */
+export function groupNames(lists) {
+  const groups = [];
+  const ids = new Map();
+  for (const list of Array.isArray(lists) ? lists : []) {
+    const here = new Set();
+    for (const name of Array.isArray(list) ? list : []) {
+      if (typeof name !== 'string' || name === '') continue;
+      let id = ids.get(name);
+      if (id === undefined) {
+        id = groups.findIndex(g => g.names.some(n => sameBusiness(n, name)));
+        if (id === -1) id = groups.push({ names: [], uses: new Map() }) - 1;
+        groups[id].names.push(name);
+        ids.set(name, id);
+      }
+      if (here.has(name)) continue;
+      here.add(name);
+      groups[id].uses.set(name, (groups[id].uses.get(name) ?? 0) + 1);
+    }
+  }
+  const size = s => Array.from(s).length;
+  return {
+    idOf: name => ids.get(name),
+    label: id => {
+      const g = groups[id];
+      if (!g) return '';
+      return g.names.reduce((best, n) => {
+        const d = g.uses.get(n) - g.uses.get(best);
+        return d > 0 || (d === 0 && size(n) > size(best)) ? n : best;
+      });
+    },
+  };
+}
+
+/** One answer's names with the same business listed once, under its longer spelling, in the answer's order. */
+export function mergedNames(names) {
+  const groups = groupNames([names]);
+  const seen = new Set();
+  const out = [];
+  for (const name of names) {
+    const id = groups.idOf(name);
+    if (id === undefined || seen.has(id)) continue;
+    seen.add(id);
+    out.push(groups.label(id));
+  }
+  return out;
 }

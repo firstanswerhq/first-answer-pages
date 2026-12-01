@@ -17,7 +17,7 @@ import { normalizeForMatch } from './seance.js';
 import { scoredResults } from './grader.js';
 import { plainText, plainName } from './text-clean.js';
 import {
-  cautionText, hasCautionWord, isListableName, isOwnerName, mergeKey, listName,
+  cautionText, hasCautionWord, isListableName, isOwnerName, mergeKey, listName, groupNames,
 } from './competitor-name.js';
 
 // One name test, one owner test and one merge key for every list of names (competitor-name.js, review 5 part A).
@@ -143,13 +143,12 @@ export function namedCompetitors(grade) {
   const i = grade?.input ?? {};
   const owner = String(i.name ?? '');
   const ownKey = normalizeForMatch(cleanName(owner));
-  const isOwner = name => isOwnerName(name, owner);
+  const isOwner = name => isOwnerName(name, owner, { city: i.city, state: i.state, service: i.service });
 
-  // Per answer: its stored names (cleaned, owner left out, one per merge key) and its places (none when cautious, or
-  // when a stored name is answer text rather than a business name, review 4 item 1).
-  const perAnswer = answers.map(a => {
+  // Per answer: its stored names (cleaned, owner left out) and whether one of them is answer text rather than a
+  // business name (review 4 item 1).
+  const stored = answers.map(a => {
     const names = [];
-    const seen = new Set();
     let unreadable = false;
     for (const raw of Array.isArray(a.competitors) ? a.competitors : []) {
       if (typeof raw !== 'string') continue;
@@ -158,22 +157,35 @@ export function namedCompetitors(grade) {
         continue;
       }
       const name = cleanName(raw);
-      const mk = mergeKey(name);
       const key = normalizeForMatch(name);
-      if (!mk || !key || isOwner(name) || seen.has(mk)) continue;
-      seen.add(mk);
-      names.push({ name, mk, key });
+      if (!mergeKey(name) || !key || isOwner(name)) continue;
+      names.push({ name, key });
+    }
+    return { a, names, unreadable };
+  });
+  // Polish 2 fix B: two spellings of one business ("Bookmark", "The Bookmark"; "Perenn", "Perenn Bakery") are one row,
+  // counted once per answer, under the spelling the most answers used. The same groups as the "Who AI named" table.
+  const groups = groupNames(stored.map(s => s.names.map(n => n.name)));
+  // One name per business in each answer, and its places (none when cautious or unreadable).
+  const perAnswer = stored.map(({ a, names: every, unreadable }) => {
+    const names = [];
+    const seen = new Set();
+    for (const { name, key } of every) {
+      const id = groups.idOf(name);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      names.push({ name, id, key });
     }
     return { a, names, places: unreadable || isCautious(a.answer) ? null : placesFor(a, names, ownKey) };
   });
 
   const rows = new Map();
   for (const p of perAnswer) {
-    for (const { name, mk, key } of p.names) {
-      let row = rows.get(mk);
+    for (const { id, key } of p.names) {
+      let row = rows.get(id);
       if (!row) {
-        row = { name, count: 0, firstCount: 0, topThreeCount: 0, positionCount: 0, missedCount: 0, best: Infinity, order: rows.size };
-        rows.set(mk, row);
+        row = { name: groups.label(id), count: 0, firstCount: 0, topThreeCount: 0, positionCount: 0, missedCount: 0, best: Infinity, order: rows.size };
+        rows.set(id, row);
       }
       row.count += 1;
       if (p.a.named !== true) row.missedCount += 1;

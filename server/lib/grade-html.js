@@ -15,7 +15,7 @@
 import { layout, escapeHtml as h } from './html.js';
 import { watchBlock, watchDay } from './watch-html.js';
 import { competitorReasons } from './named-competitors-html.js';
-import { listName, isOwnerName } from './competitor-name.js';
+import { listName, isOwnerName, mergedNames } from './competitor-name.js';
 import {
   reviewLinkFor, reviewTemplates, smsLengthWithoutName, fitsQr, INTRO_LINE, POLICY_LINE, NO_LINK_LINE, NO_LINK_NO_SITE_LINE, foundLinkLine,
   otherSiteLine, SAVE_HELP, REMOVE_HELP, SAVED_LINE, REMOVED_LINE, REMOVED_TO_SITE_LINE, PASTE_FOR_CARD, placeholderLine, COPY_LINE, TIP_WHAT_WENT_WRONG,
@@ -343,11 +343,40 @@ function mainList(a, input) {
     if (at === -1) return null;
     const kept = a.nameCheck?.dropped > 0 ? new Set(Array.isArray(a.competitors) ? a.competitors : []) : null;
     const ok = e => !kept || kept.has(e.name ?? e);
-    const rows = main.filter(e => e.own || ok(e));
+    // Polish 2 fixes A, C and D: the rows are the names as shown. Every other business's name goes through the one
+    // name helper (`listName`: no answer text, no street address), and the business itself is one row, the first
+    // one, even when the answer wrote its name twice ("Hyde Brothers", then "Hyde Brothers Booksellers").
+    let ownSeen = false;
+    const rows = [];
+    for (const e of main) {
+      if (e.own) {
+        if (!ownSeen) rows.push({ own: true, name: plainName(e.name) });
+        ownSeen = true;
+      } else if (ok(e)) {
+        const name = listName(e.name);
+        if (name) rows.push({ own: false, name });
+      }
+    }
     return { rows, position: rows.findIndex(e => e.own) + 1, also: also.filter(n => ok(n)) };
   } catch {
     return null;
   }
+}
+
+/**
+ * Polish 2 fix D: the one count behind every "It listed N businesses, and yours was Nth" sentence, on the free view,
+ * under "Every answer" and on the printout: the numbered rows `competitorList` shows for the same answer (after the
+ * owner rule, the name helper and the merge of two spellings). Null when the answer has no numbered list to show;
+ * the stored numbers are used then.
+ */
+function shownRanking(a, input) {
+  const lists = mainList(a, input);
+  if (lists) return lists.position >= 1 ? { total: lists.rows.length, position: lists.position } : null;
+  const others = otherNames(a, input);
+  if (a?.named && Number.isInteger(a.position) && a.position >= 1 && a.position - 1 <= others.length) {
+    return { total: others.length + 1, position: a.position };
+  }
+  return null;
 }
 
 /** One sentence about what an answer did with the business. */
@@ -357,9 +386,9 @@ function outcome(a, input) {
       const tail = a.nameCheck?.addedNamed
         ? ', but it was spelled a little differently from how you wrote it. We still counted it.'
         : '.';
-      const lists = mainList(a, input);
-      const total = lists ? lists.rows.length : a.total;
-      const position = lists ? lists.position : a.position;
+      const shown = shownRanking(a, input);
+      const total = shown ? shown.total : a.total;
+      const position = shown ? shown.position : a.position;
       return `It listed ${plural(total, 'business', 'businesses')}, and yours was ${ordinal(position)}${tail}`;
     }
     return 'It named your business in its answer.';
@@ -376,10 +405,12 @@ function outcome(a, input) {
  */
 function otherNames(a, input) {
   const owner = String(input?.name ?? '');
-  return (Array.isArray(a?.competitors) ? a.competitors : [])
-    .filter(raw => typeof raw === 'string' && !(owner.trim() !== '' && isOwnerName(raw, owner)))
+  const ctx = { city: input?.city, state: input?.state, service: input?.service };
+  // Polish 2 fix B: two spellings of one business in one answer are one name.
+  return mergedNames((Array.isArray(a?.competitors) ? a.competitors : [])
+    .filter(raw => typeof raw === 'string' && !(owner.trim() !== '' && isOwnerName(raw, owner, ctx)))
     .map(raw => listName(raw))
-    .filter(Boolean);
+    .filter(Boolean));
 }
 
 /** Final read item 35: the date only ("November 24, 2026"), with no time and no time zone letters. */
@@ -471,8 +502,6 @@ function competitorList(a, input) {
   const lists = mainList(a, input);
   if (lists) {
     const rows = lists.rows
-      .map(e => (e.own ? { own: true, name: plainName(e.name) } : { own: false, name: listName(e.name) }))
-      .filter(e => e.name !== '')
       .map(e => (e.own
         ? `<li class="grade-you"><strong>${h(e.name)}</strong> (you)</li>`
         : `<li>${h(e.name)}</li>`));
@@ -566,9 +595,9 @@ function severalAnswers(answers, input, now, cut = null) {
   const echoes = ['It named your business in its answer.', "It didn't name your business."].includes(plainOutcome);
   let result = echoes ? '' : h(plainOutcome);
   if (named > 0 && named < total && shown.named) {
-    const lists = mainList(shown, input);
-    const position = lists ? lists.position : shown.position;
-    const of = lists ? lists.rows.length : shown.total;
+    const ranking = shownRanking(shown, input);
+    const position = ranking ? ranking.position : shown.position;
+    const of = ranking ? ranking.total : shown.total;
     const rest = total - named;
     // One answer named you: "In the other 2 answers ..."; several did: "In 1 answer ..." (V225-6).
     const others = named === 1 ? `In the other ${rest === 1 ? 'answer' : `${rest} answers`}` : `In ${rest === 1 ? '1 answer' : `${rest} answers`}`;
@@ -1941,8 +1970,8 @@ export function reportCsvFor(grade) {
     question: String(a.prompt ?? ''),
     named: a.named === true,
     answer: readableAnswer(a.answer ?? ''),
-    businesses: [...(a.named === true ? [String(g.input?.name ?? '')] : []),
-      ...(Array.isArray(a.competitors) ? a.competitors.filter(n => typeof n === 'string' && n.trim() !== '') : [])],
+    // Polish 2 fixes A to C: the same names as the report lists under the answer (one owner rule, one name helper).
+    businesses: [...(a.named === true ? [String(g.input?.name ?? '')] : []), ...otherNames(a, g.input)],
     // K3: cited sites only for an answer that used a live web search.
     sites: a.webSearch === true && Array.isArray(a.sources)
       ? [...new Set(a.sources.map(src => src?.url).filter(u => typeof u === 'string' && /^https?:\/\//i.test(u)))]

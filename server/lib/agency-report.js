@@ -15,7 +15,7 @@
 import { normalizeForMatch } from './seance.js';
 import { registeredDomain, sameSite, pageKey, SHARED_DOMAINS } from './name-match.js';
 import { formatRunTime } from './seance-html.js';
-import { listName, isOwnerName } from './competitor-name.js';
+import { listName, isOwnerName, groupNames } from './competitor-name.js';
 import { plainName } from './text-clean.js';
 
 /** The answers that came back with text: the same set for share of voice, sites, and the CSV (batch 4 Y4). */
@@ -33,28 +33,41 @@ export function shareOfVoice(grade) {
   const rawOwn = String(grade?.input?.name ?? '');
   const ownName = plainName(rawOwn);
   const ownKey = normalizeForMatch(ownName);
-  const counts = new Map();
-  counts.set('\u0000own', { name: ownName, count: 0, own: true });
-  for (const a of answers) {
-    const seen = new Set();
-    if (a.named === true) seen.add('\u0000own');
+  const ctx = { city: grade?.input?.city, state: grade?.input?.state, service: grade?.input?.service };
+  // Per answer: whether it named the owner, and the other businesses it named, as shown.
+  const perAnswer = answers.map(a => {
+    let own = a.named === true;
+    const names = [];
     for (const raw of Array.isArray(a.competitors) ? a.competitors : []) {
       if (typeof raw !== 'string' || raw.trim() === '') continue;
       const key = normalizeForMatch(raw);
       if (!key) continue;
       if (key === ownKey) {
-        seen.add('\u0000own');
+        own = true;
         continue;
       }
       // Review 5 item A6: a near-misspelling of the owner's own name ("Zephyr Plumbng") is not another business.
       // It is left out of the table rather than counted for the owner, so the "you" row stays the AI's own count.
-      if (isOwnerName(raw, rawOwn)) continue;
+      // Polish 2 fix A: the same for the owner's name with its last words left off ("Hyde Brothers").
+      if (isOwnerName(raw, rawOwn, ctx)) continue;
       // Review 4 item 1, review 5 item A1: answer text that is not a business name ("Rooter-Man (Avoid", "Top pick")
       // is never a row, here, in "The other businesses AI named" or in an answer's own list (one helper).
       const name = listName(raw);
-      if (!name) continue;
-      seen.add(key);
-      if (!counts.has(key)) counts.set(key, { name, count: 0, own: false });
+      if (name) names.push(name);
+    }
+    return { own, names };
+  });
+  // Polish 2 fix B: two spellings of one business ("Bookmark", "The Bookmark") are one row, counted once per answer,
+  // under the spelling the most answers used.
+  const groups = groupNames(perAnswer.map(p => p.names));
+  const counts = new Map();
+  counts.set('\u0000own', { name: ownName, count: 0, own: true });
+  for (const p of perAnswer) {
+    const seen = new Set(p.own ? ['\u0000own'] : []);
+    for (const name of p.names) {
+      const id = groups.idOf(name);
+      seen.add(id);
+      if (!counts.has(id)) counts.set(id, { name: groups.label(id), count: 0, own: false });
     }
     for (const id of seen) counts.get(id).count += 1;
   }

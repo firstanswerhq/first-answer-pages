@@ -507,6 +507,21 @@ export function coreName(name, ctx = {}) {
   return core.length >= 2 || s.length >= 6 ? s : '';
 }
 
+/**
+ * The whole-word prefix rule for the OWNER's own name only (polish 2 fix A): after `baseWords` (lower case, no
+ * punctuation, no leading "the", no trailing LLC, Inc, Co, Company, Corp, Ltd), one name's words are the first words
+ * of the other's and the shorter has at least 2 words that are not all trade, generic or place words. "Hyde Brothers"
+ * is "Hyde Brothers Booksellers"; "Nashville Plumbing" is not "Nashville Plumbing Kings" in Nashville. Never used
+ * between two other businesses.
+ */
+export function ownerPrefixMatch(a, b, ctx = {}) {
+  const x = baseWords(a);
+  const y = baseWords(b);
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  if (short.length < 2 || !short.every((w, i) => long[i] === w)) return false;
+  return !allGeneric(short, contextSets(ctx));
+}
+
 /** The registered domain of a website ("example.co.uk"), or null. */
 export function registeredDomain(website) {
   if (typeof website !== 'string') return null;
@@ -905,7 +920,7 @@ function prepBusiness(business) {
   if (dom && !SKIP_DOMAINS.has(dom)) candidates.push(normalizeForMatch(dom));
 
   const own = new Set([...words(name), ...sets.service]);
-  return { ctx, generic, hasName: base.length > 0, baseKey: base.join(' '), candidates, own, core: coreName(name, ctx) };
+  return { ctx, name, generic, hasName: base.length > 0, baseKey: base.join(' '), candidates, own, core: coreName(name, ctx) };
 }
 
 function textMatches(answer, prep) {
@@ -928,6 +943,8 @@ function entryMatches(entry, prep) {
       && ew.slice(coreWords.length).every(w => prep.own.has(w) || LEGAL.has(w))
     ) return true;
   }
+  // Polish 2 fix A: the owner's name with its last words left off, or with more words after it ("Hyde Brothers").
+  if (!prep.generic && ownerPrefixMatch(entry, prep.name, prep.ctx)) return true;
   return false;
 }
 
