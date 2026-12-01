@@ -3009,6 +3009,9 @@ a:hover:not(.google-search-suggestions *) { color: var(--color-primary-hover); }
   border-color: var(--color-primary-hover);
   color: var(--color-button-text);
 }
+/* Polish 2 fix I: a link that is a button keeps its dark text on hover. The link hover rule above (a:hover:not(...))
+   outranks .button:hover and gave the text the button's own hover color, so the words vanished. */
+a.button:hover, a.button:focus-visible, a.button:active { color: var(--color-button-text); }
 
 /* Form fields */
 .rise-form input[type="text"], .rise-form input[type="tel"], .rise-form input[type="email"], .rise-form input[type="url"],
@@ -3020,6 +3023,8 @@ a:hover:not(.google-search-suggestions *) { color: var(--color-primary-hover); }
   border-color: var(--color-divider);
 }
 .filters label { background-color: var(--color-input-bg); border-color: var(--color-divider); color: var(--color-text); }
+/* Polish 2 fix I: the words "Category" and "City" never break in the middle on a phone; the box beside them gives way. */
+.filters label { white-space: nowrap; overflow-wrap: normal; word-break: normal; }
 .filters select, .filters input { background-color: transparent; color: var(--color-text); }
 .grade-lead .field input { background-color: var(--color-input-bg); border-color: var(--color-gold); }
 ::placeholder { color: var(--color-text-muted); opacity: 1; }
@@ -3314,6 +3319,8 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .health-show-all:hover { background: var(--color-primary); color: var(--color-button-text); }
 .health-show-all:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
 .health-show-all[hidden] { display: none; }
+/* Polish 2 fix G: after "Show all", every group reads at full strength, whichever circle is open. */
+.health-list.health-all-shown .drill-faded { opacity: 1; pointer-events: auto; }
 
 /* Final read item 6: the combined fix pack box starts closed. */
 .grade-pack-all > summary { cursor: pointer; }

@@ -356,7 +356,9 @@ export function createApp(deps = {}) {
   app.use((req, res) => {
     res.status(404).type('html').send(layout({
       title: 'Page not found',
-      body: '<section class="message"><h1>Page not found</h1><p><a href="/">Back to the directory</a></p></section>',
+      // Polish 2 fix J: a second way on, to the free check, only while the grader is on (the same rule as /about, V95).
+      body: `<section class="message"><h1>Page not found</h1><p><a href="/">Back to the directory</a></p>${
+        config.graderEnabled !== false ? '<p><a href="/grade">Run the free AI Visibility Check</a></p>' : ''}</section>`,
     }));
   });
 

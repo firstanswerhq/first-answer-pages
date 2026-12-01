@@ -13,6 +13,8 @@ function healthList() {
   button.hidden = false;
   button.addEventListener('click', () => {
     list.classList.remove('health-collapsed');
+    // Polish 2 fix G: after "Show all", no group stays dimmed, whichever circle is open.
+    list.classList.add('health-all-shown');
     button.hidden = true;
   });
 }

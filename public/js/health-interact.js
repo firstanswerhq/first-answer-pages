@@ -58,7 +58,8 @@ function nodePositions(mains, w, h, kind = 'full') {
   const cy = oy + (MID - g.off) * scale;
   const rMain = g.rMain * scale;
   const rNode = g.rNode * scale;
-  const rSub = 18 * scale;
+  // Polish 2 fix G: on the phone drawing the dots are small and sit in the gap between the open circle and the middle.
+  const rSub = (g.inward ? 9 : 18) * scale;
   const n = mains.length;
   const nodes = [];
   for (let i = 0; i < n; i++) {
@@ -67,14 +68,14 @@ function nodePositions(mains, w, h, kind = 'full') {
     // On the phone drawing there is no room outside the circles, so the small dots open toward the middle.
     const ringDeg = g.inward ? deg + 180 : deg;
     const subs = mains[i].subs;
-    const spread = subs.length > 1 ? Math.min(150, 9 * (subs.length - 1)) : 0;
-    const subNodes = [];
-    for (let k = 0; k < subs.length; k++) {
-      const a = subs.length > 1 ? ringDeg - spread / 2 + (k * spread) / (subs.length - 1) : ringDeg;
-      const [sx, sy] = polar(x, y, ringRadius(rNode, rSub, scale, 1), a);
-      subNodes.push({ x: sx, y: sy, r: rSub, angle: a, ...subs[k] });
-    }
-    nodes.push({ x, y, r: rNode, deg, ringDeg, subNodes, ...mains[i] });
+    const m = subs.length - 1;
+    // A 90 degree arc keeps the phone's dots off the circles on both sides.
+    const spread = m > 0 ? Math.min(g.inward ? 90 : 150, 9 * m) : 0;
+    const ring = ringRadius(rNode, rSub, scale, 1, g.inward);
+    // Many dots on the phone get smaller, so they never cover each other.
+    const r = g.inward && m > 0 ? Math.min(rSub, ring * spread * Math.PI / 360 / m) : rSub;
+    const subNodes = subs.map(sub => ({ r, ...sub }));
+    nodes.push({ x, y, r: rNode, rSub, deg, ringDeg, spread, inward: g.inward, subNodes, ...mains[i] });
   }
   return { nodes, cx, cy, scale, rMain, rNode };
 }
@@ -83,7 +84,9 @@ function nodePositions(mains, w, h, kind = 'full') {
  * Ship item 3: how far the small dots sit from a circle's middle. Always past the circle, its pulse (6%) and its three
  * glow rings (8 units each), plus the dot itself, so a dot never covers the circle's name or state.
  */
-function ringRadius(rNode, rSub, scale, t) {
+function ringRadius(rNode, rSub, scale, t, inward) {
+  // The phone: past the circle and its pulse, and short of the middle circle (the gap is 47 units wide).
+  if (inward) return rNode * 1.06 + rSub + 12 * scale;
   const clear = rNode * 1.06 + 3 * 8 * scale + rSub + 4 * scale;
   return Math.max((100 + 50 * t) * scale, clear);
 }
@@ -186,7 +189,7 @@ function initInteract() {
         const alpha = 0.15 * animT;
         ctx.save();
         ctx.globalAlpha = alpha;
-        drawNodeCircle(ctx, node, scale, false);
+        drawNodeCircle(ctx, node, scale);
         ctx.restore();
       }
 
@@ -199,21 +202,15 @@ function initInteract() {
         ctx.restore();
       }
     }
-
-    // If nothing is active but animT is decaying, draw the idle highlight hints
-    if (!activeMain && animT < 0.01) {
-      // Subtle glow hints on hover-able nodes
-    }
   }
 
-  function drawNodeCircle(ctx, node, scale, active) {
+  function drawNodeCircle(ctx, node, scale) {
     const color = COLORS[node.status] || COLORS.not_checked;
     ctx.beginPath();
     ctx.arc(node.x, node.y, Math.max(0, node.r), 0, Math.PI * 2);
     ctx.strokeStyle = color;
     ctx.lineWidth = 2 * scale;
     ctx.stroke();
-    // No second name here.
   }
 
   function drawActiveNode(ctx, node, scale, t) {
@@ -237,24 +234,23 @@ function initInteract() {
     ctx.lineWidth = 3 * scale * t;
     ctx.stroke();
 
-    // The open circle's name and state are drawn once, by the drawing under the canvas; here only the ring.
+    // The name and state are drawn once, by the drawing under the canvas.
   }
 
   function drawSubNodes(ctx, node, scale, t) {
     const subs = node.subNodes;
     if (!subs || !subs.length) return;
 
-    const spread = subs.length > 1 ? Math.min(150, 9 * (subs.length - 1)) : 0;
+    const { spread, ringDeg } = node;
     // The ring sits clear of the circle and its words.
-    const rOrbit = ringRadius(node.r, subs[0].r, scale, t);
-    const ringDeg = typeof node.ringDeg === 'number' ? node.ringDeg : node.deg;
+    const rOrbit = ringRadius(node.r, node.rSub, scale, t, node.inward);
 
     for (let k = 0; k < subs.length; k++) {
       const sub = subs[k];
       const baseAngle = subs.length > 1
         ? ringDeg - spread / 2 + (k * spread) / (subs.length - 1)
         : ringDeg;
-      const angle = baseAngle + Math.sin(subOrbitAngle + k * 0.7) * 3;
+      const angle = baseAngle + (node.inward ? 0 : Math.sin(subOrbitAngle + k * 0.7) * 3);
       const [sx, sy] = polar(node.x, node.y, rOrbit, angle);
       sub._drawX = sx;
       sub._drawY = sy;
@@ -288,10 +284,7 @@ function initInteract() {
       ctx.beginPath();
       ctx.arc(sx, sy, Math.max(0, sr), 0, Math.PI * 2);
       ctx.strokeStyle = color;
-      ctx.lineWidth = (isActiveSub ? 2.5 : 1.5) * scale;
-      if (isActiveSub) {
-        ctx.lineWidth = 3 * scale;
-      }
+      ctx.lineWidth = (isActiveSub ? 3 : 1.5) * scale;
       ctx.stroke();
 
       ctx.beginPath();
@@ -303,7 +296,7 @@ function initInteract() {
       ctx.globalAlpha = 1;
       const symbols = { good: '✓', partly: '!', missing: '✕', not_checked: '?', info: 'i' };
       ctx.fillStyle = color;
-      ctx.font = `bold ${Math.round(12 * scale * t)}px system-ui, sans-serif`;
+      ctx.font = `bold ${Math.round(sub.r / 1.5 * t)}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(symbols[sub.status] || '?', sx, sy);
