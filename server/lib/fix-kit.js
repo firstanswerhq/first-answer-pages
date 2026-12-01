@@ -201,17 +201,12 @@ export const FAQ_QUESTIONS = Object.freeze({
   reach: 'How can I reach you?',
   open: 'When are you open?',
 });
-/**
- * The one sentence that says what a business does, for every kind of service word: "{Name}: {service} in {City}, {ST}."
- * ("All Pipes, LLC: plumbers in Nashville, TN.", "A Little Loving Care: bakery in Franklin, TN."). A verb would have to
- * guess the grammar of the owner's word ("offers bakery", "offers plumbers"), so there is none. The same shape as the
- * search summary (`suggestedSummary`). Without a place it ends after the service; without a name it starts with the
- * service.
- */
-function whatSentence(name, svc, where) {
-  const what = where ? `${svc} in ${where}` : svc;
-  return name ? `${name}: ${what}.` : `${what.charAt(0).toUpperCase()}${what.slice(1)}.`;
-}
+/** Final read item 3: a service that names people ("house cleaners"), so "{name} offers {service}." would not read. */
+const PEOPLE_CATEGORIES = new Set(['plumbers', 'electricians', 'lawyers', 'cleaners', 'landscapers', 'roofers']);
+export const isPeopleService = service => {
+  const s = tidy(service).toLowerCase();
+  return s !== '' && (/ers$/u.test(s) || PEOPLE_CATEGORIES.has(s));
+};
 /** The plain headings of the pack's parts (the text download and the combined box). */
 export const PACK_HEADINGS = Object.freeze({
   gbp: 'Google Business Profile description',
@@ -344,12 +339,11 @@ export function gbpOwnWordsWarning(found) {
 }
 
 /**
- * The Google Business Profile description, at most 750 code points. With the owner's own words: those words, then
- * "Serving {city}, {state}." (long words are cut at a word before the place sentence, which is always kept, and the cut
- * part ends with a period). With none: "{Name}: {service} in {City}, {ST}." (`whatSentence`), which already names the
- * city, so "Serving ..." follows only for a service area the owner typed that is not the city (review 5 item C8). A name
- * or service holding a web address, email or phone number is left out of the sentence, and a final check on the whole
- * text falls back to the plain sentence, so none ever reaches the text. '' without a name.
+ * The Google Business Profile description: the owner's words (or "{Name} offers {service}."), then "Serving {city},
+ * {state}.", at most 750 code points. Long words are cut at a word before the place sentence, which is always kept, and
+ * the cut part ends with a period. A name or service holding a web address, email or phone number is left out of the
+ * sentence, and a final check on the whole text falls back to the plain sentence, so none ever reaches the text.
+ * '' without a name.
  */
 export function gbpDescription(found) {
   const p = packFacts(found);
@@ -359,6 +353,13 @@ export function gbpDescription(found) {
   const where = place(p.city, p.state);
   const second = where && safe(where) ? `Serving ${where}.` : '';
   const svc = safe(p.service) ? serviceInSentence(p.service) : '';
+  // Final read item 3: a service that names people reads "{name}: house cleaners serving Tallahassee, FL.", never
+  // "{name} offers house cleaners."
+  const people = svc !== '' && isPeopleService(p.service);
+  const plainFirst = () => {
+    if (safe(p.name)) return svc ? (people ? `${p.name}: ${svc}.` : `${p.name} offers ${svc}.`) : endSentence(p.name);
+    return svc ? `We offer ${svc}.` : '';
+  };
   const assemble = first => {
     const room = GBP_DESCRIPTION_MAX - (second ? len(second) + 1 : 0);
     let head = first;
@@ -368,17 +369,7 @@ export function gbpDescription(found) {
     }
     return [head, second].filter(Boolean).join(' ');
   };
-  const plainWhole = () => {
-    // No service to name: the name alone, then the place sentence, as before.
-    if (!svc) return assemble(safe(p.name) ? endSentence(p.name) : '');
-    let text = whatSentence(safe(p.name) ? p.name : '', svc, second ? where : '');
-    const area = plainValue(tidy(found?.serviceArea));
-    const same = t => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-    if (safe(area) && same(area) !== same(p.city) && same(area) !== same(where) && len(`${text} Serving ${area}.`) <= GBP_DESCRIPTION_MAX) {
-      text += ` Serving ${area}.`;
-    }
-    return text;
-  };
+  const plainWhole = () => (people && safe(p.name) && second ? `${p.name}: ${svc} serving ${where}.` : assemble(plainFirst()));
   let text = own.use ? assemble(endSentence(own.about)) : plainWhole();
   if (unsafeKinds(text).length > 0) text = plainWhole();
   if (unsafeKinds(text).length > 0) text = second;
@@ -398,8 +389,10 @@ export function faqPairs(found) {
   const where = place(p.city, p.state);
   if (own.use) pairs.push({ question: FAQ_QUESTIONS.what, answer: endSentence(own.about) });
   else if (p.service) {
-    // The same sentence as the Google description, for every kind of service word (`whatSentence`).
-    const answer = whatSentence(p.name, serviceInSentence(p.service), where);
+    const svc = serviceInSentence(p.service);
+    // Final read item 3: "{name} is one of the house cleaners serving Tallahassee, FL." for a service that names people.
+    const answer = !isPeopleService(p.service) ? `${p.name} offers ${svc}.`
+      : where ? `${p.name} is one of the ${svc} serving ${where}.` : `${p.name}: ${svc}.`;
     pairs.push({ question: FAQ_QUESTIONS.what, answer });
   }
   if (where) {
