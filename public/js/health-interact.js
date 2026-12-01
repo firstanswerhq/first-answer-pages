@@ -41,7 +41,9 @@ function polar(cx, cy, r, deg) {
   return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
 }
 
-// The canvas uses the geometry of the drawing on screen (health-map.js MAP_SIZES), so circles line up.
+// Ship item 3: the canvas uses the geometry of the drawing that is on screen (server/lib/health-map.js MAP_SIZES:
+// the wide drawing is 1000 units with nodes at 280; the phone drawing shows 700 units from 150 with nodes at 253), so
+// its circles sit exactly on the drawing's circles and never over their words.
 const GEOMETRY = {
   full: { view: 1000, off: 0, rMain: 280, rNode: 86, inward: false },
   phone: { view: 700, off: 150, rMain: 253, rNode: 96, inward: true },
@@ -213,7 +215,7 @@ function initInteract() {
     ctx.strokeStyle = color;
     ctx.lineWidth = 2 * scale;
     ctx.stroke();
-    // No second name here.
+    // Ship item 3: no second name here; the drawing under the canvas already shows it.
   }
 
   function drawActiveNode(ctx, node, scale, t) {
@@ -237,7 +239,8 @@ function initInteract() {
     ctx.lineWidth = 3 * scale * t;
     ctx.stroke();
 
-    // The open circle's name and state are drawn once, by the drawing under the canvas; here only the ring.
+    // Ship item 3: the open circle's name and state are drawn ONCE, by the drawing under the canvas. The canvas draws
+    // only the ring around it, never a dark fill or a second (smaller) name and state over the drawing's words.
   }
 
   function drawSubNodes(ctx, node, scale, t) {
@@ -245,7 +248,7 @@ function initInteract() {
     if (!subs || !subs.length) return;
 
     const spread = subs.length > 1 ? Math.min(150, 9 * (subs.length - 1)) : 0;
-    // The ring sits clear of the circle and its words.
+    // Ship item 3: the ring always sits clear of the circle and its words, and opens toward the middle on a phone.
     const rOrbit = ringRadius(node.r, subs[0].r, scale, t);
     const ringDeg = typeof node.ringDeg === 'number' ? node.ringDeg : node.deg;
 
@@ -295,7 +298,7 @@ function initInteract() {
       ctx.stroke();
 
       ctx.beginPath();
-      // A negative radius makes arc() throw.
+      // Ship item 2: on the first frame `sr` is about 0, and a negative radius makes arc() throw.
       ctx.arc(sx, sy, Math.max(0, sr - 1), 0, Math.PI * 2);
       ctx.fillStyle = BG_DARK;
       ctx.globalAlpha = 0.8 * t;
