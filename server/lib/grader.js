@@ -48,7 +48,8 @@ const STALE_AFTER_MS = 4 * 60 * 1000;
 const REUSE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const AI_TIMEOUT_MS = 45 * 1000;
 const NOTIFY_TIMEOUT_MS = 5 * 1000;
-const SECOND_OPINION_TIMEOUT_MS = 15 * 1000; // a second opinion never holds up the report
+// A second opinion runs beside the main answer and never holds up the report, so slow assistants get 45 seconds.
+const SECOND_OPINION_TIMEOUT_MS = 45 * 1000;
 const RETRY_DEFAULT_SECONDS = 5; // pause before the one retry after a 429 or 529 with no retry-after
 const RETRY_MAX_SECONDS = 20;
 const DEFAULT_MAX_RUNNING = 20;
@@ -95,6 +96,8 @@ const BIDI = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
 const cleanText = v => String(v ?? '').replace(BIDI, '').replace(/\p{Cc}/gu, ' ').replace(/\s+/g, ' ').trim();
 const codePoints = s => Array.from(s).length;
 
+const MAX_TYPED_PAGE = 300; // the longest typed page address that is kept (the same limit as a listing's website)
+
 const MESSAGES = Object.freeze({
   name: 'Type your business name (up to 120 characters).',
   city: 'Type your city (up to 80 characters).',
@@ -117,14 +120,47 @@ function readWebsiteInput(text) {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return { error: MESSAGES.website };
   if (url.username || url.password || !url.hostname.includes('.')) return { error: MESSAGES.website };
   // On a shared host (a Facebook page) the page typed on the form says which business it is, so it is kept beside the
-  // home page the check reads (high-tech-look 11.1, batch 3 X5). An own domain keeps only its home page, as before.
-  // The check still reads the same home page as before.
+  // home page the check reads (high-tech-look 11.1, batch 3 X5). On a shared host the check still reads the host's
+  // home page, as before.
   const path = url.pathname.replace(/\/+$/, '');
   const id = /\/profile\.php$/i.test(path) && url.searchParams.get('id') ? `?id=${encodeURIComponent(url.searchParams.get('id'))}` : '';
   const shared = SHARED_DOMAINS.has(registeredDomain(`${url.protocol}//${url.host}/`));
-  const page = shared && path !== '' ? `${url.protocol}//${url.host}${path}${id}` : null;
+  // On the business's own domain a typed page (a franchise's location page, example.com/nashville/) is kept too, and
+  // is the page the check reads (see `typedPage`): the same scheme and host with the typed path, and never the query
+  // string or the "#" part. A page address over 300 characters is not kept, so the home page is read as before.
+  const own = `${url.protocol}//${url.host}${url.pathname}`;
+  let page = null;
+  if (shared && path !== '') page = `${url.protocol}//${url.host}${path}${id}`;
+  else if (!shared && path !== '' && own.length <= MAX_TYPED_PAGE) page = own;
   return { value: `${url.protocol}//${url.host}/`, ...(page ? { page } : {}) };
 }
+
+/**
+ * The page the owner typed on the business's own domain (`https://example.com/nashville/`), or '' when only the home
+ * page was typed, on a shared host (a Facebook page is never read), or when the stored page is not on the website's
+ * own host. The check reads this page for everything it reads from a page; robots.txt, the sitemap, llms.txt and the
+ * security certificate still belong to the host. It can only ever name the host of `input.website`.
+ * @param {{ website?: string|null, websitePage?: string }} input
+ * @returns {string}
+ */
+export function typedPage(input) {
+  const website = String(input?.website ?? '');
+  const page = input?.websitePage;
+  if (website === '' || typeof page !== 'string' || page === '' || page.length > MAX_TYPED_PAGE) return '';
+  try {
+    const root = new URL(website);
+    const typed = new URL(page);
+    if (typed.protocol !== root.protocol || typed.host !== root.host || typed.username || typed.password) return '';
+    if (SHARED_DOMAINS.has(registeredDomain(`${root.protocol}//${root.host}/`))) return '';
+    if (typed.pathname.replace(/\/+$/, '') === '') return '';
+    return `${typed.protocol}//${typed.host}${typed.pathname}`;
+  } catch {
+    return '';
+  }
+}
+
+/** The website as the owner typed it: their page on their own domain, else the home page ('' with no website). */
+export const typedWebsite = input => typedPage(input) || String(input?.website ?? '');
 
 /**
  * Clean and check the grade form. Direction-flipping marks and control
@@ -208,11 +244,15 @@ function hostKey(website) {
   }
 }
 
-/** The key two Grades share when they are about the same business. */
-function reuseKey(input) {
+/**
+ * The key two Grades share when they are about the same business. A page typed on the business's own domain is part
+ * of it, so example.com/nashville/ and example.com/ are different websites; a home page's key is as before.
+ */
+export function reuseKey(input) {
+  const page = typedPage(input);
   return [
     normalizeForMatch(input.name), normalizeForMatch(input.city), String(input.state).toLowerCase(),
-    normalizeForMatch(input.service), registeredDomain(input.website) || '-',
+    normalizeForMatch(input.service), registeredDomain(input.website) || '-', ...(page ? [pageKey(page)] : []),
   ].join('|');
 }
 
@@ -795,15 +835,46 @@ const PHONE_IN_TEXT = /\(?\d{3}\)?[\s.\-\u2013]+\d{3}[\s.\-\u2013]\d{4}/g;
 
 // ---- what the scan found on the website ---------------------------------------------------
 
-/** Phone, hours and address from the page: the business label first, then tap-to-call links, then the text. */
+// What follows a street in running text: an optional suite, then ", City, ST".
+const PLACE_AFTER_STREET = /^(?:\s*,?\s*(?:Ste|Suite|Unit|Apt|Bldg|Building|#)\.?\s*[\w-]+)?\s*,\s*([A-Za-z][A-Za-z .'-]{1,40}?)\s*,\s*([A-Za-z]{2})\b/;
+
+/**
+ * Is an address read from the website for another place than the one the owner typed? A business with several
+ * locations (or a franchise's head office) often labels one address for the whole site, and that address must never
+ * be offered as this owner's. True when the address's state was read and is not the typed state, or when its city was
+ * read and is not the typed city. An address with no state and no city to read is kept, as before.
+ */
+function otherPlace({ city, region }, input) {
+  const state = normalizeState(String(region ?? '').trim());
+  if (US_STATE_CODES.has(state) && state !== String(input?.state ?? '').toUpperCase()) return true;
+  const there = normalizeForMatch(String(city ?? ''));
+  return there !== '' && there !== normalizeForMatch(String(input?.city ?? ''));
+}
+
+/** The city and state of a business label's address: its own fields, else the end of its one line ("…, City, ST 30318"). */
+function labelPlace(address) {
+  if (address?.city || address?.region) return { city: address.city, region: address.region };
+  const m = /,\s*([A-Za-z][A-Za-z .'-]{1,40}?)\s*,\s*([A-Za-z]{2})\.?(?:\s+\d{5}(?:-\d{4})?)?\s*(?:,\s*(?:USA?|United States))?\s*$/.exec(String(address?.text ?? ''));
+  return m ? { city: m[1], region: m[2] } : { city: '', region: '' };
+}
+
+/**
+ * Phone, hours and address from the page: the business label first, then tap-to-call links, then the text. An address
+ * for another city or state than the owner typed counts as not found (`otherPlace`), and a business label with such an
+ * address doesn't give its phone number either; a phone found elsewhere on the page is still used. This is the one
+ * place the rule lives: the listing preview, the claim, the fix kit and the fix pack all read `found`. The Checks and
+ * the score read the page's facts, not this, so they are unchanged.
+ */
 function foundFromFacts(facts, input) {
-  const found = { phone: '', hours: [], address: '', website: input.website || '', reviewsLink: '' };
+  const found = { phone: '', hours: [], address: '', website: typedWebsite(input), reviewsLink: '' };
   if (!facts) return found;
   found.reviewsLink = bestReviewsLink(facts.reviewLinks);
   const business = facts.jsonLd?.business ?? null;
   const text = String(facts.text ?? '').slice(0, MAX_TEXT_FOR_PATTERNS);
 
-  found.phone = normalizePhone(business?.telephone ?? '');
+  const labelElsewhere = Boolean(business?.address) && otherPlace(labelPlace(business.address), input);
+
+  found.phone = labelElsewhere ? '' : normalizePhone(business?.telephone ?? '');
   if (!found.phone) {
     for (const href of facts.telLinks ?? []) {
       found.phone = normalizePhone(String(href).replace(/^tel:/i, ''));
@@ -831,7 +902,15 @@ function foundFromFacts(facts, input) {
     }
   }
 
-  found.address = business?.address?.text || (STREET_PATTERN.exec(text)?.[0] ?? '');
+  if (labelElsewhere) {
+    found.address = '';
+  } else if (business?.address?.text) {
+    found.address = business.address.text;
+  } else {
+    const street = STREET_PATTERN.exec(text);
+    const after = street ? PLACE_AFTER_STREET.exec(text.slice(street.index + street[0].length, street.index + street[0].length + 90)) : null;
+    found.address = street && !(after && otherPlace({ city: after[1], region: after[2] }, input)) ? street[0] : '';
+  }
   return found;
 }
 
@@ -1050,7 +1129,11 @@ export function createGrader({
   store, assistantProvider, extraAssistants = [], nameChecker = null, aiBudget, safeFetcher,
   draftStore, notifier, clock, newId, config = {}, websiteBudgetMs = WEBSITE_BUDGET_MS, guard = null,
   // Injectable so tests need no real waiting: the pause before a retry and a second opinion's time limit.
-  sleep = pause, secondOpinionTimeoutMs = SECOND_OPINION_TIMEOUT_MS,
+  // SECOND_OPINION_TIMEOUT_MS (config.js has already checked a set value) changes the limit; unset, it is 45 seconds.
+  sleep = pause,
+  secondOpinionTimeoutMs = Number.isInteger(config.secondOpinionTimeoutMs) && config.secondOpinionTimeoutMs > 0
+    ? config.secondOpinionTimeoutMs
+    : SECOND_OPINION_TIMEOUT_MS,
   // The main assistant's time limit (120 seconds); injectable so a test can cut it short.
   aiTimeoutMs = AI_TIMEOUT_MS,
   // The one Google Places lookup and the one Azure Maps (Bing) search of a check; null without their keys.
@@ -1415,21 +1498,30 @@ export function createGrader({
     let failure;
     let t = clock.now();
     // "Website is reachable" (high-tech-look 12.1), from this same request: no extra call.
-    let alive = { reached: false, https: /^https:/i.test(String(input.website ?? '')) };
-    try {
-      const res = await within(budget, safeFetcher.fetchText(input.website, { strictSize: true }));
-      alive = {
-        reached: true,
-        https: /^https:/i.test(String(res.finalUrl ?? input.website ?? '')),
-        certValidTo: typeof res.certValidTo === 'string' ? res.certValidTo : null,
-      };
-      if (res.status < 200 || res.status >= 300 || !looksLikeHtml(res)) failure = HOME_UNREADABLE;
-      else home = res;
-    } catch (err) {
-      failure = failureFor(err);
-      if (err?.dns === 'not_found') alive.dnsNotFound = true;
-      if (err?.dns === 'www_only') alive.wwwOnly = true;
-      if (err?.tls === 'expired') alive.certExpired = true;
+    let alive;
+    // The page the owner typed on their own domain (a location page) is read first. When it can't be read (not found,
+    // not a web page, unreachable), the home page is read instead and everything is as before. Both are on the same
+    // host and go through the same safe fetcher with the same limits.
+    const page = typedPage(input);
+    for (const address of page ? [page, input.website] : [input.website]) {
+      failure = undefined;
+      alive = { reached: false, https: /^https:/i.test(String(input.website ?? '')) };
+      try {
+        const res = await within(budget, safeFetcher.fetchText(address, { strictSize: true }));
+        alive = {
+          reached: true,
+          https: /^https:/i.test(String(res.finalUrl ?? input.website ?? '')),
+          certValidTo: typeof res.certValidTo === 'string' ? res.certValidTo : null,
+        };
+        if (res.status < 200 || res.status >= 300 || !looksLikeHtml(res)) failure = HOME_UNREADABLE;
+        else home = res;
+      } catch (err) {
+        failure = failureFor(err);
+        if (err?.dns === 'not_found') alive.dnsNotFound = true;
+        if (err?.dns === 'www_only') alive.wwwOnly = true;
+        if (err?.tls === 'expired') alive.certExpired = true;
+      }
+      if (home || budget.expired) break;
     }
     await step(0, home ? 'done' : 'failed', home ? 'Reached your website' : (failure ?? WEBSITE_UNREACHED), clock.now() - t);
 
@@ -1938,13 +2030,17 @@ export function createGrader({
     if (!Array.isArray(list)) return null;
     const windowMs = days * 24 * 60 * 60 * 1000;
     const cutoff = clock.now() - windowMs;
-    // X4: a check cut off by a restart (stale) asked nothing. One this process is still running always counts, so a
-    // slow check is never mistaken for a stopped one. X6: the admin's own checks never limit anyone.
-    const askedAi = g => (g.status === 'running' && (ours.has(g.id) || active.has(g.id) || !isStale(g, clock.now())))
-      || freeAnswersOf(Array.isArray(g.ai) ? g.ai : []).some(a => !a.reusedFrom);
+    // Only a check that finished ("done") with its own AI answer to the scored question counts, or one that is really
+    // running right now. X4: a check cut off by a restart (failed, or left "running" and gone stale) never counts,
+    // even when an answer was saved before it stopped, so it can't block a new check for the next days. One this
+    // process is still running always counts, so a slow check is never mistaken for a stopped one. X6: the admin's
+    // own checks never limit anyone.
+    const counts = g => (g.status === 'running'
+      ? ours.has(g.id) || active.has(g.id) || !isStale(g, clock.now())
+      : g.status === 'done' && freeAnswersOf(Array.isArray(g.ai) ? g.ai : []).some(a => !a.reusedFrom));
     const earlier = list
-      .filter(g => g && typeof g === 'object' && ['running', 'done'].includes(g.status) && g.byAdmin !== true
-        && Date.parse(g.createdAt) >= cutoff && sameBusinessInput(g.input, input) && (g.input?.about ?? '') === (input.about ?? '') && askedAi(g))
+      .filter(g => g && typeof g === 'object' && g.byAdmin !== true
+        && Date.parse(g.createdAt) >= cutoff && sameBusinessInput(g.input, input) && (g.input?.about ?? '') === (input.about ?? '') && counts(g))
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
     if (!earlier) return null;
     const at = Date.parse(earlier.createdAt);
@@ -2143,7 +2239,7 @@ export function createGrader({
         reviewsLink: typeof found.reviewsLink === 'string' ? found.reviewsLink : '',
         // The website the owner typed on the check, as a clean https address (validateFields checks it once more);
         // empty when none was given or it cannot be a listing website. Nothing is fetched.
-        website: normalizeWebsite(claimWebsite(input.website)),
+        website: normalizeWebsite(claimWebsite(typedWebsite(input))),
       }, categories);
       const created = await draftStore.create({
         fields: checked.fields, missingFields: checked.missingFields, provider: 'grader',

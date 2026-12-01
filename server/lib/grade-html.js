@@ -43,7 +43,7 @@ import {
 import { DEFAULT_SITE_NAME } from './config.js';
 import {
   providerLabel, freeQuestion, extraQuestions, stepNames, foundOf, isSecondOpinion, schemaHours, readableHours, isPartialScore,
-  HOME_UNREADABLE, WEBSITE_UNREACHED, freeAnswersOf, scoredResults, AI_LIMIT_REACHED, AI_FAILED,
+  HOME_UNREADABLE, WEBSITE_UNREACHED, freeAnswersOf, scoredResults, AI_LIMIT_REACHED, AI_FAILED, typedWebsite,
 } from './grader.js';
 
 const ROBOTS_META = '<meta name="robots" content="noindex, nofollow">';
@@ -643,10 +643,16 @@ function aiFree(grade, { googleLive, requester, now, secondPending = [] }) {
     }
   }
 
-  // A second opinion that ran out of its 45 seconds is said so; the report never waited for it.
+  // An assistant is in exactly one state: still answering, or out of time. The two lists are kept differently:
+  // `secondMissed` is per question and stays on the Grade, while `secondPending` is per assistant across every question
+  // being asked now. So an assistant that ran out of time on this question is listed in both while it answers a later
+  // one (the extra questions). While it is still answering, only that is said; "didn't answer in time" shows once
+  // nothing of its is pending. The report never waited for a second opinion (each has 45 seconds).
   const askedPrompt = first?.prompt ?? prompt;
-  const missed = (Array.isArray(grade.secondMissed) ? grade.secondMissed : []).filter(m => m && m.prompt === askedPrompt);
-  for (const m of missed) parts.push(`<p class="hint">${h(providerLabel(m.provider))} didn't answer in time.</p>`);
+  const pending = new Set(secondPending);
+  const missed = (Array.isArray(grade.secondMissed) ? grade.secondMissed : [])
+    .filter(m => m && m.prompt === askedPrompt && !pending.has(m.provider));
+  for (const provider of new Set(missed.map(m => m.provider))) parts.push(`<p class="hint">${h(providerLabel(provider))} didn't answer in time.</p>`);
   // The script (and the no-script refresh) reloads the page while this note shows; it goes away when they arrive.
   const waitingOn = [...new Set(secondPending.map(providerLabel))];
   if (waitingOn.length > 0) {
@@ -708,7 +714,7 @@ function previewCard(grade) {
     // A business that goes to its customers shows its area, never an address, even when the page has one.
     ? `<p>Serves the ${h(i.city)} area</p>`
     : `<p>Address: ${address}</p>`}
-    <p>Website: ${i.website ? h(i.website) : blank('Add your website')}</p>
+    <p>Website: ${i.website ? h(typedWebsite(i)) : blank('Add your website')}</p>
   </div>`;
 }
 
@@ -1096,7 +1102,7 @@ function fixKit(grade, contactEmail, { offer = true } = {}) {
   const found = foundOf(grade);
   const kit = {
     name: i.name, service: i.service, city: i.city, state: i.state,
-    phone: found.phone ?? '', website: i.website ?? '', address: found.address ?? '', hours: readableHours(found.hours),
+    phone: found.phone ?? '', website: typedWebsite(i), address: found.address ?? '', hours: readableHours(found.hours),
   };
   // The business label wants schema.org's own hours format; free text like "Monday to Friday, 8 am to 5 pm" is left out of it.
   const labelKit = { ...kit, hours: schemaHours(found.hours), noStorefront: i.noStorefront === true, sameAs: profileLinks(grade) };
@@ -1154,7 +1160,7 @@ export function fixPackFacts(grade) {
   const noStorefront = i.noStorefront === true;
   return {
     name: i.name, service: i.service, city: i.city, state: i.state, about: i.about ?? '',
-    phone: found.phone ?? '', website: i.website ?? '', address: noStorefront ? '' : (found.address ?? ''),
+    phone: found.phone ?? '', website: typedWebsite(i), address: noStorefront ? '' : (found.address ?? ''),
     hours: readableHours(found.hours), noStorefront, sameAs: profileLinks(grade),
   };
 }
@@ -1806,15 +1812,21 @@ export function voiceSection(grade) {
 
 /**
  * Final read item 29: under the table, how the score counts, so "2 of 4" in the table and "1 of 2" in the score don't
- * look like a contradiction: "Your score counts only the first question, asked 2 times: 1 of 2." '' with no answer to
- * the first question.
+ * look like a contradiction: "Your score counts only the first question, asked 2 times: 1 of 2." Asked once, it names
+ * the assistant: "Your score counts only the first question, asked once: Claude named you." '' with no answer to the
+ * first question.
  */
 export function scoreCountsLine(grade) {
   const free = freeAnswersOf(aiOf(grade));
   const n = free.length;
   if (n === 0) return '';
   const x = free.filter(a => a.named === true).length;
-  return `Your score counts only the first question, asked ${n === 1 ? 'once' : `${n} times`}: ${allOrCount(x, n)}.`;
+  // Asked once, "1 of 1" reads badly, so the one answer is said in words: "Claude named you." or "Claude didn't name you."
+  if (n === 1) {
+    const label = grade.aiMain?.label ?? providerLabel(free[0].provider);
+    return `Your score counts only the first question, asked once: ${label} ${x === 1 ? 'named you' : "didn't name you"}.`;
+  }
+  return `Your score counts only the first question, asked ${n} times: ${allOrCount(x, n)}.`;
 }
 
 /** 13.2: "Sites AI used to answer", only from the sources stored on the answers. */
@@ -2015,23 +2027,30 @@ export function fairUseDay(iso) {
     : '';
 }
 
+/** The middle sentence of the "checked recently" page for anyone but the browser that ran the check (no link is shown). */
+export const REPEAT_PRIVATE_LINE = 'Someone already ran this check, so the report is private to them. If that was you, open the link you saved, or use the same phone or computer.';
+
 /** The sentences of the "checked recently" page (high-tech-look 11.2), each 160 characters or less. */
-export function repeatCheckLines({ checkedAt, againAt }) {
+export function repeatCheckLines({ checkedAt, againAt, showLink = true }) {
   return [
     `This business was checked on ${fairUseDay(checkedAt)}.`,
-    'Open that report and use Check again to see your website changes.',
+    // Only the browser that ran the check gets the button, so anyone else is told how to get back to the report.
+    showLink
+      ? 'Open that report and use Check again to see your website changes.'
+      : REPEAT_PRIVATE_LINE,
     `AI assistants usually take days to weeks to notice changes, so we ask them again after ${fairUseDay(againAt)}.`,
   ];
 }
 
 /**
  * Fair use (high-tech-look Requirement 11): a new check of a business checked in the last days. No new AI check runs.
- * The button to the earlier report shows only to the browser that ran it (`showLink`); anyone else sees the same
- * words, the date, and no link to the report.
+ * The button to the earlier report shows only to the browser that ran it (`showLink`); anyone else sees the dates,
+ * no link to the report, and how to get back to it if the check was theirs.
  */
 export function repeatCheckPage({ gradeId, checkedAt, againAt, showLink = false }) {
-  const lines = repeatCheckLines({ checkedAt, againAt });
-  const button = showLink && typeof gradeId === 'string'
+  const linked = showLink && typeof gradeId === 'string';
+  const lines = repeatCheckLines({ checkedAt, againAt, showLink: linked });
+  const button = linked
     ? `<p><a class="button" href="/grade/${h(gradeId)}">Open that report</a></p>`
     : '<p><a href="/grade">Back to the check</a></p>';
   const body = `<section class="message grade-repeat">

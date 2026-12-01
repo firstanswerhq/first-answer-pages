@@ -13,8 +13,8 @@ import { fileURLToPath } from 'node:url';
 
 import { createApp } from '../server/app.js';
 import { configFromEnv, parseGradeAiRepeatDays, DEFAULT_GRADE_AI_REPEAT_DAYS } from '../server/lib/config.js';
-import { sameBusinessInput, normalizeGradeInput } from '../server/lib/grader.js';
-import { repeatCheckLines, fairUseDay } from '../server/lib/grade-html.js';
+import { sameBusinessInput, normalizeGradeInput, freeQuestion } from '../server/lib/grader.js';
+import { repeatCheckLines, repeatCheckPage, REPEAT_PRIVATE_LINE, fairUseDay } from '../server/lib/grade-html.js';
 import { gradeAdminCookieValue, isGradeAdmin, GRADE_ADMIN_COOKIE } from '../server/lib/admin-auth.js';
 
 const REPO_DATA = fileURLToPath(new URL('../data/', import.meta.url));
@@ -102,6 +102,12 @@ test('11.1, 11.2: the same website within 7 days gets the "checked recently" pag
   assert.equal(other.status, 200);
   assert.ok(otherText.includes('This business was checked on'));
   assert.equal(otherText.includes(`/grade/${id}`), false);
+  // Polish: with no link, the page doesn't point at a report they can't open; it says how to get back to their own.
+  assert.equal(otherText.includes('Open that report'), false);
+  assert.ok(otherText.includes('Someone already ran this check, so the report is private to them. If that was you, open the link you saved, or use the same phone or computer.'));
+  assert.ok(otherText.includes(`so we ask them again after ${fairUseDay(new Date(START + 7 * DAY).toISOString())}.`));
+  // The runner's page is unchanged.
+  assert.equal(text.includes('private to them'), false);
 });
 
 test('11.1: a different page on a shared host is a different business; day 8 runs again', async () => {
@@ -255,10 +261,13 @@ test('11.1: on a shared host the typed page is kept beside the home page the che
   assert.equal(sameBusinessInput(joe, bob), false, 'different Facebook pages are different businesses');
   assert.equal(sameBusinessInput(joe, form('https://m.facebook.com/JoePlumbing/')), true);
   assert.equal(sameBusinessInput(joe, form('https://www.facebook.com/')), false, 'facebook.com alone says nothing');
-  // An own domain keeps only its home page, as before.
+  // An own domain keeps its home page as the website. Since the franchise fix a typed page is kept beside it too (it is
+  // the page the check reads); with only the home page typed, nothing is kept, as before.
   const own = form('https://zephyr.example/about');
   assert.equal(own.website, 'https://zephyr.example/');
-  assert.equal('websitePage' in own, false);
+  assert.equal(own.websitePage, 'https://zephyr.example/about');
+  assert.equal('websitePage' in form('https://zephyr.example/'), false);
+  assert.equal('websitePage' in form('zephyr.example'), false);
   assert.equal(form('https://facebook.com/profile.php?id=7').websitePage, 'https://facebook.com/profile.php?id=7');
 });
 
@@ -303,4 +312,69 @@ test('11.7: the business match follows the rules; the page sentences are short a
     assert.ok(line.length <= 160, line);
     assert.equal(/guarantee|\$\d|colour|centre|will (?:name|recommend)/i.test(line), false, line);
   }
+});
+
+// ---- polish after the live judge test: the "checked recently" page, and checks that never finished --------------------
+
+test('polish: the "checked recently" page for the runner has the button; for anyone else it says the report is private', () => {
+  const dates = { gradeId: 'fairpage00000000000001', checkedAt: new Date(START).toISOString(), againAt: new Date(START + 7 * DAY).toISOString() };
+  const unesc = s => s.replace(/&#39;/gu, "'");
+  const mine = unesc(repeatCheckPage({ ...dates, showLink: true }));
+  assert.ok(mine.includes('Open that report and use Check again to see your website changes.'));
+  assert.ok(mine.includes('href="/grade/fairpage00000000000001"'));
+  assert.equal(mine.includes('private to them'), false);
+  const other = unesc(repeatCheckPage({ ...dates, showLink: false }));
+  assert.ok(other.includes(REPEAT_PRIVATE_LINE));
+  assert.equal(other.includes('Open that report'), false);
+  assert.equal(other.includes('fairpage00000000000001'), false);
+  assert.ok(other.includes('<a href="/grade">Back to the check</a>'));
+  for (const page of [mine, other]) {
+    assert.ok(page.includes(`This business was checked on ${fairUseDay(dates.checkedAt)}.`));
+    assert.ok(page.includes(`so we ask them again after ${fairUseDay(dates.againAt)}.`));
+  }
+  assert.ok(Array.from(REPEAT_PRIVATE_LINE).length <= 160);
+  assert.deepEqual(repeatCheckLines(dates)[1], 'Open that report and use Check again to see your website changes.', 'the default is as before');
+});
+
+/** A stored Grade for ZEPHYR as another process left it; `answered` puts the scored question's answer on it. */
+async function leftover(env, id, { status, minutesAgo, answered = true }) {
+  const input = normalizeGradeInput({ ...ZEPHYR, state: 'TN', service: 'plumbers' }).input;
+  const at = new Date(START - minutesAgo * 60 * 1000).toISOString();
+  const ai = answered
+    ? [{ prompt: freeQuestion(input), provider: 'anthropic', model: 'stub', webSearch: true, answer: '1. Other Co', named: false, position: null, total: 1, competitors: ['Other Co'], at }]
+    : [];
+  await env.ctx.store.collection('grades').append({
+    id, status, input, createdAt: at, startedAt: at, finishedAt: status === 'running' ? null : at, steps: [], results: [], ai,
+  });
+}
+
+test('polish: a failed check does not block a new one, even with an answer saved before it stopped', async () => {
+  const env = await startEnv();
+  await leftover(env, 'fairfailed000000000001', { status: 'failed', minutesAgo: 60 });
+  assert.equal(await env.ctx.grader.repeatCheck({ ...ZEPHYR, state: 'TN', service: 'plumbers' }), null);
+  assert.equal((await check(env, ZEPHYR)).status, 303, 'a new check runs');
+});
+
+test('polish: a check left "running" by a restart (stale) does not block a new one, even with an answer saved', async () => {
+  const env = await startEnv();
+  await leftover(env, 'fairstale0000000000002', { status: 'running', minutesAgo: 10 });
+  assert.equal(env.ctx.grader.isStale((await env.ctx.store.collection('grades').read())[0], env.clock.now()), true);
+  assert.equal(await env.ctx.grader.repeatCheck({ ...ZEPHYR, state: 'TN', service: 'plumbers' }), null);
+  assert.equal((await check(env, ZEPHYR)).status, 303, 'a new check runs');
+});
+
+test('polish: a finished check with an answer to the scored question blocks; a finished one with no answer does not', async () => {
+  const env = await startEnv();
+  await leftover(env, 'fairdone00000000000001', { status: 'done', minutesAgo: 60, answered: false });
+  assert.equal(await env.ctx.grader.repeatCheck({ ...ZEPHYR, state: 'TN', service: 'plumbers' }), null, 'nothing was asked');
+  await leftover(env, 'fairdone00000000000002', { status: 'done', minutesAgo: 30 });
+  assert.equal((await env.ctx.grader.repeatCheck({ ...ZEPHYR, state: 'TN', service: 'plumbers' })).gradeId, 'fairdone00000000000002');
+  assert.equal((await check(env, ZEPHYR)).status, 200, 'the "checked recently" page');
+});
+
+test('polish: a check that is really running right now (not stale) still stops a duplicate', async () => {
+  const env = await startEnv();
+  await leftover(env, 'fairfresh0000000000001', { status: 'running', minutesAgo: 1, answered: false });
+  assert.equal((await env.ctx.grader.repeatCheck({ ...ZEPHYR, state: 'TN', service: 'plumbers' })).gradeId, 'fairfresh0000000000001');
+  assert.equal((await check(env, ZEPHYR)).status, 200);
 });

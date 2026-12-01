@@ -572,3 +572,42 @@ test('V53: a provider stays on the "still answering" list until all of its pendi
   const done = await (await get(env, `/grade/${id}`)).text();
   assert.equal(done.includes('still answering'), false);
 });
+
+test('polish: an assistant that ran out of time on the first question is never shown as both "didn\'t answer in time" and "still answering"', async () => {
+  // The judge test's case. ChatGPT never answers the free question (out of time after 400 ms), then takes 250 ms on each
+  // extra question. While an extra answer is coming the report used to print both lines for ChatGPT.
+  let asked = 0;
+  const chatgpt = {
+    name: 'chatgpt',
+    ask() {
+      asked += 1;
+      if (asked === 1) return new Promise(() => {});
+      return new Promise(resolve => setTimeout(() => resolve(answerOf('1. Ace Accounting', 'chatgpt')), 250));
+    },
+  };
+  const env = await startEnv({
+    assistantProvider: scripted(['1. Bluebird Books']),
+    extraAssistants: [chatgpt],
+    config: { graderLeadGate: false },
+    graderTiming: { secondOpinionTimeoutMs: 400 },
+  });
+  const id = await begin(env, NO_SITE);
+  await waitDone(env, id);
+  await until(async () => ((await storedGrade(env, id)).secondMissed ?? []).length > 0, 'the time limit on the free question');
+  assert.deepEqual(env.ctx.grader.secondPending(id), [], 'nothing is pending before the extra questions start');
+
+  // With the gate off, the first view starts the extra questions; every view while ChatGPT is pending has one line only.
+  let sawPending = false;
+  const done = await until(async () => {
+    const html = await (await get(env, `/grade/${id}`)).text();
+    const pending = html.includes('ChatGPT is still answering. This page updates by itself.');
+    const missed = html.includes('ChatGPT didn&#39;t answer in time.') || html.includes("ChatGPT didn't answer in time.");
+    assert.equal(pending && missed, false, 'never both at once');
+    if (pending) sawPending = true;
+    return sawPending && !pending && asked >= 3 ? html : null;
+  }, 'the extra answers');
+  assert.equal(sawPending, true, 'the report said "still answering" while the extra answers were coming');
+  // Finished: the first question's result shows again, once, and nothing says "still answering".
+  assert.equal(done.split(/ChatGPT didn(?:&#39;|')t answer in time\./u).length - 1, 1);
+  assert.equal(done.includes('still answering'), false);
+});
