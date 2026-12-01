@@ -1991,17 +1991,13 @@ export function createGrader({
     if (!Array.isArray(list)) return null;
     const windowMs = days * 24 * 60 * 60 * 1000;
     const cutoff = clock.now() - windowMs;
-    // Only a check that finished ("done") with its own AI answer to the scored question counts, or one that is really
-    // running right now. X4: a check cut off by a restart (failed, or left "running" and gone stale) never counts,
-    // even when an answer was saved before it stopped, so it can't block a new check for the next days. One this
-    // process is still running always counts, so a slow check is never mistaken for a stopped one. X6: the admin's
-    // own checks never limit anyone.
-    const counts = g => (g.status === 'running'
-      ? ours.has(g.id) || active.has(g.id) || !isStale(g, clock.now())
-      : g.status === 'done' && freeAnswersOf(Array.isArray(g.ai) ? g.ai : []).some(a => !a.reusedFrom));
+    // X4: a check cut off by a restart (stale) asked nothing. One this process is still running always counts, so a
+    // slow check is never mistaken for a stopped one. X6: the admin's own checks never limit anyone.
+    const askedAi = g => (g.status === 'running' && (ours.has(g.id) || active.has(g.id) || !isStale(g, clock.now())))
+      || freeAnswersOf(Array.isArray(g.ai) ? g.ai : []).some(a => !a.reusedFrom);
     const earlier = list
-      .filter(g => g && typeof g === 'object' && g.byAdmin !== true
-        && Date.parse(g.createdAt) >= cutoff && sameBusinessInput(g.input, input) && (g.input?.about ?? '') === (input.about ?? '') && counts(g))
+      .filter(g => g && typeof g === 'object' && ['running', 'done'].includes(g.status) && g.byAdmin !== true
+        && Date.parse(g.createdAt) >= cutoff && sameBusinessInput(g.input, input) && (g.input?.about ?? '') === (input.about ?? '') && askedAi(g))
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
     if (!earlier) return null;
     const at = Date.parse(earlier.createdAt);

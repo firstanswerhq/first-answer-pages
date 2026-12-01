@@ -2027,30 +2027,23 @@ export function fairUseDay(iso) {
     : '';
 }
 
-/** The middle sentence of the "checked recently" page for anyone but the browser that ran the check (no link is shown). */
-export const REPEAT_PRIVATE_LINE = 'Someone already ran this check, so the report is private to them. If that was you, open the link you saved, or use the same phone or computer.';
-
 /** The sentences of the "checked recently" page (high-tech-look 11.2), each 160 characters or less. */
-export function repeatCheckLines({ checkedAt, againAt, showLink = true }) {
+export function repeatCheckLines({ checkedAt, againAt }) {
   return [
     `This business was checked on ${fairUseDay(checkedAt)}.`,
-    // Only the browser that ran the check gets the button, so anyone else is told how to get back to the report.
-    showLink
-      ? 'Open that report and use Check again to see your website changes.'
-      : REPEAT_PRIVATE_LINE,
+    'Open that report and use Check again to see your website changes.',
     `AI assistants usually take days to weeks to notice changes, so we ask them again after ${fairUseDay(againAt)}.`,
   ];
 }
 
 /**
  * Fair use (high-tech-look Requirement 11): a new check of a business checked in the last days. No new AI check runs.
- * The button to the earlier report shows only to the browser that ran it (`showLink`); anyone else sees the dates,
- * no link to the report, and how to get back to it if the check was theirs.
+ * The button to the earlier report shows only to the browser that ran it (`showLink`); anyone else sees the same
+ * words, the date, and no link to the report.
  */
 export function repeatCheckPage({ gradeId, checkedAt, againAt, showLink = false }) {
-  const linked = showLink && typeof gradeId === 'string';
-  const lines = repeatCheckLines({ checkedAt, againAt, showLink: linked });
-  const button = linked
+  const lines = repeatCheckLines({ checkedAt, againAt });
+  const button = showLink && typeof gradeId === 'string'
     ? `<p><a class="button" href="/grade/${h(gradeId)}">Open that report</a></p>`
     : '<p><a href="/grade">Back to the check</a></p>';
   const body = `<section class="message grade-repeat">
