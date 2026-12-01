@@ -18,4 +18,26 @@ Read `.kiro/steering/rebuild.md` first: the terminal on this laptop returns no o
 - [x] 7. A business-label address from another state, or another city in the same state, is not used. Neither is that label's phone, even when it's written in the page text. A tel: link phone is still used, and scoring doesn't change (`labelIsElsewhere`, `foundFromFacts`). Tests: "judge 7" in `test/grade-signals-flow.test.js`.
 - [x] 8. Without the owner's own words, one sentence, "{Name}: {service} in {City}, {ST}.", is used in the Google description, the FAQ "What do you do?" answer and the text download (`plainDescription` in `server/lib/fix-kit.js`). A "Serving ..." sentence follows only for a typed service area that isn't the city. Tests: "judge 8". Updated: `test/grade-fix-pack.test.js` (the plain sentence constants and their cases).
 - [x] 9. `public/js/health-interact.js` is back under 16,000 characters. Only comments were shortened. Tests: the existing size check, plus "judge 9".
+## fixes-2026-12-01-part2.md
+
+- [x] A. The owner's name written shorter is the owner. `isShortOwnerName` in the new `server/lib/answer-names.js` is used by `analyzeAnswer` (named, place, competitors) and `isOwnerName` (both tables and each answer's list). Tests: `test/judge-fixes-2.test.js` "judge A" (both tables, a property test and the "Hyde Brothers" report).
+- [x] B. Two spellings of one other business are one row (`sameBusinessName`, `createNameGroups`: no chaining, the spelling used most, ties to the longer). This applies in "Who AI named", "The other businesses AI named" and each answer's list, where the places after a second spelling move up. Tests: "judge B".
+- [x] C. A street address is never listed (`isStreetAddress`). Tests: "judge C".
+- [x] D. Every "It listed N businesses" and "It named these N businesses" counts the rows printed under it (`answerRows` in `grade-html.js`). This holds on the free view, in "Every answer" and on the printout, and the CSV lists the same names in the same order. Tests: "judge D".
+- [x] E. With its first answer on the page and other questions pending, an assistant reads "is still answering the other questions" in "Every answer" and isn't named in the free view. Under a question, one that answered other questions but not this one reads "didn't answer this question in time"; one that answered nothing keeps "didn't answer in time". Part 1 item 2 is kept. Tests: "judge E".
+- [x] F. Wording that fits any local business:
+  - The review messages say "choose where to go or who to call".
+  - The tips and print steps say "the visit or the work".
+  - The call button example is "Call or visit us".
+  - bookstore and market take "s", and gallery takes "ies" (`grader.js` and design.md).
+  - Tests: "judge F". Updated: `test/review-kit.test.js` (reader 16, the tips and the print steps).
+- [x] G. Wording on the other pages:
+  - The listing form says "then tap Confirm and send for review".
+  - "press" became "tap", including the /grade form note.
+  - Contractions on /rise, /verified, the verify steps, the listing messages, the health fix lines and the AI check history.
+  - The pop-up text has no dash.
+  - The visible headings say "That's all", while the page titles stay as they were.
+  - Tests: "judge G". Updated: `test/polish.test.js`, `test/grade-reader-notes.test.js`, `test/grade-reader-notes2.test.js`, `test/trust.test.js`, `test/admin-waive-fee.test.js`, `test/seance-history.test.js`, `test/health-drill.test.js`.
+- [x] H. The home page "Category" label stays on one line, and a button link keeps dark text on hover. "Page not found" links to the free check only while it is on. Tests: "judge H".
+- [x] I. The `mcp/index.js` comment is true, and the README gives 1 as the `GRADE_MAIN_ASKS` default in all three places. Tests: "judge I".
 - [ ] Run the full suite in the cloud.

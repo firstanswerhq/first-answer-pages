@@ -15,7 +15,8 @@
 import { layout, escapeHtml as h } from './html.js';
 import { watchBlock, watchDay } from './watch-html.js';
 import { competitorReasons } from './named-competitors-html.js';
-import { listName, isOwnerName } from './competitor-name.js';
+import { listName, isOwnerName, mergeKey } from './competitor-name.js';
+import { createNameGroups, isStreetAddress } from './answer-names.js';
 import {
   reviewLinkFor, reviewTemplates, smsLengthWithoutName, fitsQr, INTRO_LINE, POLICY_LINE, NO_LINK_LINE, NO_LINK_NO_SITE_LINE, foundLinkLine,
   otherSiteLine, SAVE_HELP, REMOVE_HELP, SAVED_LINE, REMOVED_LINE, REMOVED_TO_SITE_LINE, PASTE_FOR_CARD, placeholderLine, COPY_LINE, TIP_WHAT_WENT_WRONG,
@@ -195,7 +196,7 @@ export function gradeFormPage({
   const body = `<section class="grade-start">
   <h1>Can AI find your business?</h1>
   <p class="tagline">Get a free check in about a minute. We ask AI assistants to name the best businesses like yours in your city, and see if they name you. We also look at what AI can read on your website.</p>
-  ${prefilled === true && Object.keys(errors).length === 0 ? '<p class="notice" role="status">We filled this in from your last check. Change anything that\'s wrong, then press Check my business.</p>' : ''}
+  ${prefilled === true && Object.keys(errors).length === 0 ? '<p class="notice" role="status">We filled this in from your last check. Change anything that&#39;s wrong, then tap Check my business.</p>' : ''}
   ${errors.form ? `<p class="form-error" role="alert">${h(errors.form)}</p>` : ''}
   ${['name', 'city', 'state', 'service', 'about', 'website'].some(k => errors[k]) ? '<p class="form-error" role="alert">Please fix the problems below.</p>' : ''}
   <form class="rise-form" method="POST" action="/grade">
@@ -350,6 +351,77 @@ function mainList(a, input) {
   }
 }
 
+/**
+ * Judge fixes part 2 item D: the businesses listed under one answer, the one source for every sentence that counts
+ * them ("It listed 5 businesses", "It named these 4 businesses"), the rows printed under it, "Every answer", the
+ * printout and the CSV. After items A to C: the owner's own names are one row, at the place of the first of them; a
+ * near-misspelling or a shorter form of the owner's name is never another business; a street address is left out; two
+ * spellings of one business are one row (the first one used), and the places after it move up.
+ * @returns {{ ranked: boolean, rows: Array<{ own: boolean, name: string }>, position: number, also: string[] }}
+ *   `ranked` when the rows are the AI's own ranked list with the business in it; `position` is 1-based, or 0.
+ */
+function answerRows(a, input) {
+  const owner = String(input?.name ?? '');
+  const ctx = { city: input?.city, state: input?.state };
+  const groups = createNameGroups(ctx);
+  const seen = new Set();
+  // One listed name for another business, or '' when it is not one (or a second spelling of one already listed).
+  const other = raw => {
+    if (typeof raw !== 'string') return '';
+    if (owner.trim() !== '' && isOwnerName(raw, owner, ctx)) return '';
+    if (isStreetAddress(raw)) return '';
+    const name = listName(raw);
+    if (!name) return '';
+    const gid = groups.add(name, mergeKey(name));
+    if (seen.has(gid)) return '';
+    seen.add(gid);
+    return name;
+  };
+  const lists = mainList(a, input);
+  if (lists) {
+    const rows = [];
+    let ownShown = false;
+    for (const e of lists.rows) {
+      if (e.own) {
+        if (ownShown) continue;
+        ownShown = true;
+        const name = plainName(e.name);
+        if (name) rows.push({ own: true, name });
+        continue;
+      }
+      const name = other(e.name);
+      if (name) rows.push({ own: false, name });
+    }
+    const also = lists.also.map(other).filter(Boolean).slice(0, 5);
+    return { ranked: true, rows, position: rows.findIndex(r => r.own) + 1, also };
+  }
+  const rows = (Array.isArray(a?.competitors) ? a.competitors : []).map(other).filter(Boolean).map(name => ({ own: false, name }));
+  return { ranked: false, rows, position: 0, also: [] };
+}
+
+/** Judge fixes part 2 item E: true when the assistant (by its label) answered a question other than `prompt`. */
+function answeredOtherQuestion(all, label, prompt) {
+  return (Array.isArray(all) ? all : []).some(a => a && providerLabel(a.provider) === label && a.prompt !== prompt);
+}
+
+/**
+ * Judge fixes part 2 item E: under one question, an assistant that answered other questions but not this one "didn't
+ * answer this question in time"; one that answered nothing "didn't answer in time".
+ */
+export const noAnswerLine = (label, answeredOther) => (answeredOther
+  ? `${label} didn't answer this question in time.`
+  : `${label} didn't answer in time.`);
+
+/**
+ * Judge fixes part 2 item D: the CSV's "businesses named" for one answer: the names the report lists under it, in the
+ * same order (the ranked rows with the business in its place, then "Also mentioned"; or the business and the others).
+ */
+function csvBusinesses(a, input) {
+  const listed = answerRows(a, input);
+  if (listed.ranked) return [...listed.rows.map(r => r.name), ...listed.also];
+  return [...(a.named === true ? [String(input?.name ?? '')] : []), ...listed.rows.map(r => r.name)];
+}
+
 /** One sentence about what an answer did with the business. */
 function outcome(a, input) {
   if (a.named) {
@@ -357,9 +429,10 @@ function outcome(a, input) {
       const tail = a.nameCheck?.addedNamed
         ? ', but it was spelled a little differently from how you wrote it. We still counted it.'
         : '.';
-      const lists = mainList(a, input);
-      const total = lists ? lists.rows.length : a.total;
-      const position = lists ? lists.position : a.position;
+      // Judge fixes part 2 item D: the number is the rows printed under this sentence.
+      const listed = answerRows(a, input);
+      const total = listed.ranked ? listed.rows.length : a.total;
+      const position = listed.ranked && listed.position > 0 ? listed.position : a.position;
       return `It listed ${plural(total, 'business', 'businesses')}, and yours was ${ordinal(position)}${tail}`;
     }
     return 'It named your business in its answer.';
@@ -372,14 +445,11 @@ function outcome(a, input) {
 
 /**
  * The other businesses an answer named, as listed under it: every stored name through `listName` (review 5 item A1),
- * without a near-misspelling of the owner's own name (ship item 5, the same rule as review 5 item A6).
+ * without a near-misspelling or a shorter form of the owner's own name (ship item 5, judge fixes part 2 item A),
+ * without street addresses (item C) and with one row per business (item B).
  */
 function otherNames(a, input) {
-  const owner = String(input?.name ?? '');
-  return (Array.isArray(a?.competitors) ? a.competitors : [])
-    .filter(raw => typeof raw === 'string' && !(owner.trim() !== '' && isOwnerName(raw, owner)))
-    .map(raw => listName(raw))
-    .filter(Boolean);
+  return answerRows({ ...a, named: false }, input).rows.map(r => r.name);
 }
 
 /** Final read item 35: the date only ("November 24, 2026"), with no time and no time zone letters. */
@@ -468,15 +538,13 @@ function competitorList(a, input) {
   // Ship item 5: a near-misspelling of the owner's name ("Zephyr Plumbng") is never "another business" here either.
   const list = otherNames(a, input);
   // The numbered rows are the main list only, as the AI ranked it; names from a later list are listed plainly below.
-  const lists = mainList(a, input);
-  if (lists) {
-    const rows = lists.rows
-      .map(e => (e.own ? { own: true, name: plainName(e.name) } : { own: false, name: listName(e.name) }))
-      .filter(e => e.name !== '')
-      .map(e => (e.own
-        ? `<li class="grade-you"><strong>${h(e.name)}</strong> (you)</li>`
-        : `<li>${h(e.name)}</li>`));
-    const alsoNames = lists.also.map(listName).filter(Boolean).slice(0, 5);
+  // Judge fixes part 2 item D: the same rows the sentence above them counts (`answerRows`).
+  const listed = answerRows(a, input);
+  if (listed.ranked) {
+    const rows = listed.rows.map(e => (e.own
+      ? `<li class="grade-you"><strong>${h(e.name)}</strong> (you)</li>`
+      : `<li>${h(e.name)}</li>`));
+    const alsoNames = listed.also;
     const also = alsoNames.length > 0
       ? `<p class="grade-others-heading">Also mentioned:</p><ul class="grade-competitors grade-competitors-plain">${alsoNames.map(n => `<li>${h(n)}</li>`).join('')}</ul>`
       : '';
@@ -566,9 +634,10 @@ function severalAnswers(answers, input, now, cut = null) {
   const echoes = ['It named your business in its answer.', "It didn't name your business."].includes(plainOutcome);
   let result = echoes ? '' : h(plainOutcome);
   if (named > 0 && named < total && shown.named) {
-    const lists = mainList(shown, input);
-    const position = lists ? lists.position : shown.position;
-    const of = lists ? lists.rows.length : shown.total;
+    // Judge fixes part 2 item D: the same rows as the list printed under it.
+    const listed = answerRows(shown, input);
+    const position = listed.ranked && listed.position > 0 ? listed.position : shown.position;
+    const of = listed.ranked ? listed.rows.length : shown.total;
     const rest = total - named;
     // One answer named you: "In the other 2 answers ..."; several did: "In 1 answer ..." (V225-6).
     const others = named === 1 ? `In the other ${rest === 1 ? 'answer' : `${rest} answers`}` : `In ${rest === 1 ? '1 answer' : `${rest} answers`}`;
@@ -653,9 +722,13 @@ function aiFree(grade, { googleLive, requester, now, secondPending = [] }) {
     .filter(m => m && m.prompt === askedPrompt)
     .map(m => providerLabel(m.provider)))]
     .filter(label => !pendingLabels.has(label));
-  for (const label of missed) parts.push(`<p class="hint">${h(label)} didn't answer in time.</p>`);
+  // Judge fixes part 2 item E: one that answered other questions but not this one "didn't answer this question in time".
+  for (const label of missed) parts.push(`<p class="hint">${h(noAnswerLine(label, answeredOtherQuestion(all, label, askedPrompt)))}</p>`);
   // The script (and the no-script refresh) reloads the page while this note shows; it goes away when they arrive.
-  const waitingOn = [...new Set(secondPending.map(providerLabel))];
+  // Judge fixes part 2 item E: the free view shows only the first question, so an assistant whose answer to it is on the
+  // page is not named as still answering here (its other questions are in "Every answer").
+  const answeredHere = new Set(seconds.map(s => providerLabel(s.provider)));
+  const waitingOn = [...new Set(secondPending.map(providerLabel))].filter(label => !answeredHere.has(label));
   if (waitingOn.length > 0) {
     parts.push(`<p class="notice" role="status" data-grade-rechecking>${h(`${joinAnd(waitingOn)} ${waitingOn.length === 1 ? 'is' : 'are'} still answering. This page updates by itself.`)}</p>`);
   }
@@ -924,7 +997,7 @@ export const NO_QUESTION_SAVED = 'Answer, question not saved';
 const QUESTIONS_NOT_ASKED = "The other questions were not asked because today's limit for AI questions was reached.";
 
 /** The full list of answers, with how many named the business. */
-function answersSection(grade, { now } = {}) {
+function answersSection(grade, { now, secondPending = [] } = {}) {
   const all = aiOf(grade);
   // The daily limit stopped the free question, so the other questions were not asked (V162): say so.
   const limitHit = dailyLimitHit(grade);
@@ -1035,6 +1108,21 @@ function answersSection(grade, { now } = {}) {
       lines.push(`<p>We asked ${h(joinAnd([mainLabel, ...others]))} the same ${q === 1 ? 'question' : `${q} questions`}.${askedMore} ${others.length === 1 ? `${h(others[0])}'s answers are` : "The other assistants' answers are"} below so you can compare.</p>`);
     }
   }
+  // Judge fixes part 2 item E (on part 1 item 2): an assistant whose answer to the first question is here and which
+  // still has other questions pending "is still answering the other questions"; one with nothing here yet "is still
+  // answering". Never both, and never "didn't answer" while it is pending.
+  const pendingLabels = new Set(secondPending.map(providerLabel));
+  const firstAsked = free[0]?.prompt ?? freeQuestion(grade.input);
+  const hasFirst = label => all.some(a => providerLabel(a.provider) === label && a.prompt === firstAsked);
+  // (One with nothing on the page yet is named once, in the free view's "is still answering" line.)
+  const others2 = [...pendingLabels].filter(hasFirst);
+  if (others2.length > 0) {
+    lines.push(`<p class="notice" role="status" data-grade-rechecking>${h(`${joinAnd(others2)} ${others2.length === 1 ? 'is' : 'are'} still answering the other questions. This page updates by itself.`)}</p>`);
+  }
+  const missedFor = p => [...new Set((Array.isArray(grade.secondMissed) ? grade.secondMissed : [])
+    .filter(m => m && m.prompt === p)
+    .map(m => providerLabel(m.provider)))]
+    .filter(label => !pendingLabels.has(label));
   // The free question is listed first, even when a repeat check stored carried extra answers before it (V159).
   const firstPrompt = free[0]?.prompt ?? freeQuestion(grade.input);
   const prompts = [...new Set(all.map(a => a.prompt))]
@@ -1061,10 +1149,14 @@ function answersSection(grade, { now } = {}) {
       : noneSaved ? ([firstPrompt, freeQuestion(grade.input)].find(hasQuestion) ?? '') : NO_QUESTION_SAVED;
     const heading = question ? `<strong>${h(question)}</strong>` : '';
     // 13.3: the evidence for each answer, right under the question it answers.
+    // Judge fixes part 2 item E: who didn't answer this question in time, under the question itself.
+    const missedHere = missedFor(p)
+      .filter(lbl => !entries.some(a => providerLabel(a.provider) === lbl))
+      .map(lbl => `\n      <p class="hint">${h(noAnswerLine(lbl, answeredOtherQuestion(all, lbl, p)))}</p>`).join('');
     return `<li>${heading}${entries.map(a => `
       <p>${label(a)}: ${h(outcome(a, grade.input))}</p>
       <p class="hint grade-evidence">${h(evidence(a, providerLabel(a.provider)))}</p>
-      ${answerBlock(a)}`).join('')}</li>`;
+      ${answerBlock(a)}`).join('')}${missedHere}</li>`;
   }).join('\n    ');
   return `<section class="grade-all-answers">
   <h2>Every answer</h2>
@@ -1575,7 +1667,7 @@ export function reportPage(storedGrade, opts = {}) {
   ${downloadBlock(grade)}
   <p class="hint grade-print-only">${PRINT_CARDS_NOTE}</p>
   ${allChecks(grade, { agency })}
-  ${answersSection(grade, { now })}
+  ${answersSection(grade, { now, secondPending })}
   ${fixKit(grade, contactEmail, { offer: !prepared && !agency })}
   ${fixPack(grade, contactEmail, { print })}
   ${reviewKit(grade, { linkError: opts.reviewLinkError, linkValue: opts.reviewLinkValue, saved: opts.reviewLinkSaved === true, removed: opts.reviewLinkRemoved === true })}
@@ -1942,8 +2034,8 @@ export function reportCsvFor(grade) {
     question: String(a.prompt ?? ''),
     named: a.named === true,
     answer: readableAnswer(a.answer ?? ''),
-    businesses: [...(a.named === true ? [String(g.input?.name ?? '')] : []),
-      ...(Array.isArray(a.competitors) ? a.competitors.filter(n => typeof n === 'string' && n.trim() !== '') : [])],
+    // Judge fixes part 2 item D: the same names, in the same order, as the report lists under the answer.
+    businesses: csvBusinesses(a, g.input),
     // K3: cited sites only for an answer that used a live web search.
     sites: a.webSearch === true && Array.isArray(a.sources)
       ? [...new Set(a.sources.map(src => src?.url).filter(u => typeof u === 'string' && /^https?:\/\//i.test(u)))]
@@ -2061,9 +2153,11 @@ export function repeatCheckPage({ gradeId, checkedAt, againAt, showLink = false 
 }
 
 /** A short page with a heading, one line and a link. */
-export function messagePage(title, message, link = { href: '/grade', text: 'Back to the check' }) {
+export function messagePage(title, message, link = { href: '/grade', text: 'Back to the check' }, { heading } = {}) {
+  // Judge fixes part 2 item G: `heading` lets the visible heading use a contraction while the page title stays as
+  // the owner decided ("That is all for today", V142).
   const body = `<section class="message">
-  <h1>${h(title)}</h1>
+  <h1>${h(heading ?? title)}</h1>
   <p>${h(message)}</p>
   <p><a href="${h(link.href)}">${h(link.text)}</a></p>
 </section>`;

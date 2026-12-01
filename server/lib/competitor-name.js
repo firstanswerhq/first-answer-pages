@@ -8,6 +8,7 @@
 
 import { plainName } from './text-clean.js';
 import { nameTokens } from './health-compare.js';
+import { isShortOwnerName } from './answer-names.js';
 
 const NAMED_ENTITIES = Object.freeze({
   amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ', rsquo: '\u2019', lsquo: '\u2018', ldquo: '\u201C',
@@ -180,9 +181,11 @@ function oneLetterApart(a, b) {
  * two neighbors swapped. "Zephyr Plumbng" and "Hiler Plumbing" are the owner's own; "Miller Plumbing" for "Hiller
  * Plumbing", "Moe's Diner" for "Joe's Diner" and "Rob's Tacos" for "Bob's Tacos" are other businesses.
  */
-export function isOwnerName(name, owner) {
+export function isOwnerName(name, owner, ctx = {}) {
   const a = mergeKey(name);
   const b = mergeKey(owner);
   if (a === '' || b === '') return false;
-  return a === b || oneLetterApart(a, b);
+  // Judge fixes part 2 item A: the owner's name written shorter ("Hyde Brothers" for "Hyde Brothers Booksellers").
+  // `ctx` holds the typed city and state, so "South Nashville" in Nashville is a place, never the owner.
+  return a === b || oneLetterApart(a, b) || isShortOwnerName(name, owner, ctx);
 }

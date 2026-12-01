@@ -26,11 +26,12 @@ import {
 
 const NOTES = Object.freeze({
   sent: "Code sent. It can take a minute. No text? Tap 'Call me with the code'.",
-  called: 'We are calling that number now. A recording will read your code.',
-  wrong: 'That code did not match. Codes stop working after 10 minutes. Check it and try again, or ask for a new one.',
+  // Judge fixes part 2 item G: contractions.
+  called: "We're calling that number now. A recording will read your code.",
+  wrong: "That code didn't match. Codes stop working after 10 minutes. Check it and try again, or ask for a new one.",
   slow: 'Too many tries. Please wait an hour and try again.',
-  down: 'We could not reach the service just now. Please try again in a minute.',
-  paydown: 'We could not reach the payment page just now. Nothing was charged. Please try again in a minute.',
+  down: "We couldn't reach the service just now. Please try again in a minute.",
+  paydown: "We couldn't reach the payment page just now. Nothing was charged. Please try again in a minute.",
   canceled: 'Payment canceled. Nothing was charged.',
 });
 
@@ -51,8 +52,8 @@ function contactHtml(email) {
 export const VERIFIED_BENEFITS = `<ul class="verify-benefits">
     <li><strong>Customers see proof.</strong> We confirmed the business phone is answered, and we checked a photo ID for the person who manages the listing.</li>
     <li><strong>AI assistants are told.</strong> The page we publish for AI assistants marks the business as verified and says what was checked. We can&#39;t promise an AI will name any business, but it gives the AI a reason to trust this listing.</li>
-    <li><strong>You are listed first.</strong> Verified businesses appear above the others in their category.</li>
-    <li><strong>It sets the real business apart.</strong> A fake listing that uses someone else's phone number cannot pass the phone check, so it can never carry the stamp.</li>
+    <li><strong>You&#39;re listed first.</strong> Verified businesses appear above the others in their category.</li>
+    <li><strong>It sets the real business apart.</strong> A fake listing that uses someone else's phone number can&#39;t pass the phone check, so it can never carry the stamp.</li>
   </ul>`;
 
 /** The owner's verification page. Exported for tests. */
@@ -72,15 +73,15 @@ export function verifyPage({ draftId, listing, status, price, fees, note, testMo
     payStep = `<p>Verification for this listing has been turned off. Please ${contact}.</p>`;
   } else if (status.waived) {
     // The admin waived the fee: nothing was paid, so the page never says "Fee paid" (S15, reader review R27).
-    payStep = `<p>${done}. There is no fee for this listing.</p>`;
+    payStep = `<p>${done}. There&#39;s no fee for this listing.</p>`;
   } else if (status.paid && !status.canRenew) {
     payStep = status.plan === 'yearly'
-      ? `<p>${done} Fee paid. Paid through ${escapeHtml(formatDay(status.paidThrough))}. It will not renew by itself. Come back to this page to pay for another year.</p>`
+      ? `<p>${done} Fee paid. Paid through ${escapeHtml(formatDay(status.paidThrough))}. It won&#39;t renew by itself. Come back to this page to pay for another year.</p>`
       : `<p>${done} Fee paid. One time, nothing more to pay.</p>`;
   } else if (!canCheckPhone) {
-    payStep = `<p>We can only check 10-digit US phone numbers, and the number on your listing is not one. Please ${contact} before you pay and we will help.</p>`;
+    payStep = `<p>We can only check 10-digit US phone numbers, and the number on your listing isn&#39;t one. Please ${contact} before you pay and we&#39;ll help.</p>`;
   } else if (status.paid && status.canRenew) {
-    payStep = `<p>${done} Fee paid. Paid through ${escapeHtml(formatDay(status.paidThrough))}. It will not renew by itself.</p>
+    payStep = `<p>${done} Fee paid. Paid through ${escapeHtml(formatDay(status.paidThrough))}. It won&#39;t renew by itself.</p>
     <p>Your year is almost up. Pay now and the new year starts when this one ends.</p>
     <form method="POST" action="${base}/pay"><button type="submit">Pay ${fee} for another year</button></form>`;
   } else {
@@ -88,16 +89,16 @@ export function verifyPage({ draftId, listing, status, price, fees, note, testMo
       ? '<p>Your last payment was refunded or disputed, so the stamp is off your listing. Pay again to put it back.</p>\n    '
       : '';
     const lapsed = status.expired
-      ? `<p>Your year ended on ${escapeHtml(formatDay(status.paidThrough))}. The stamp is off your listing. Pay again to put it back. You will not need to redo the phone or ID steps.</p>\n    `
+      ? `<p>Your year ended on ${escapeHtml(formatDay(status.paidThrough))}. The stamp is off your listing. Pay again to put it back. You won&#39;t need to redo the phone or ID steps.</p>\n    `
       : '';
     const priceLine = price.plan === 'founder'
       ? `As a Founding Member you pay ${fee} once. The stamp stays for as long as your listing is up with the same business name and phone number. If either changes, you confirm again at no charge.`
-      : `Verification is ${fee} for one year. It does not renew by itself and your card is not charged again. When the year ends, the stamp comes off until you pay for another year.`;
+      : `Verification is ${fee} for one year. It doesn't renew by itself and your card isn't charged again. When the year ends, the stamp comes off until you pay for another year.`;
     payStep = `${refunded}${refunded ? '' : lapsed}<p>${escapeHtml(priceLine)}</p>
     <p>You pay on a secure Stripe page. We never see your card number.</p>
     <p class="hint">Wrong phone number on the listing? Please ${contact} to fix it before you pay.</p>
     <form method="POST" action="${base}/pay"><button type="submit">Pay ${fee}</button></form>
-    <p class="hint">If we cannot verify you, ${contact} and we will refund the fee.</p>`;
+    <p class="hint">If we can&#39;t verify you, ${contact} and we&#39;ll refund the fee.</p>`;
   }
 
   const four = lastFour(listing.phone);
@@ -107,7 +108,7 @@ export function verifyPage({ draftId, listing, status, price, fees, note, testMo
   } else if (!status.paid || status.removed) {
     phoneStep = '<p class="hint">Opens after the fee is paid.</p>';
   } else if (!canCheckPhone) {
-    phoneStep = `<p>We can only check 10-digit US phone numbers. Please ${contact} and we will help.</p>`;
+    phoneStep = `<p>We can only check 10-digit US phone numbers. Please ${contact} and we&#39;ll help.</p>`;
   } else {
     phoneStep = `<p>We send a 6-digit code to the phone number on your listing, ending in ${escapeHtml(four)}. Type the code below. Landline or office phone? Tap 'Call me with the code' and a recording will read it to you.</p>
     <form method="POST" action="${base}/phone/send" class="verify-inline">
@@ -130,12 +131,12 @@ export function verifyPage({ draftId, listing, status, price, fees, note, testMo
   } else if (idProcessing) {
     idStep = '<p>Stripe is checking your ID. This usually takes a minute. Refresh this page to see the result.</p>';
   } else if (status.idAttemptsLeft === 0) {
-    idStep = `<p>The photo ID check did not pass after ${MAX_ID_ATTEMPTS} tries. Please ${contact} and we will help.</p>`;
+    idStep = `<p>The photo ID check didn&#39;t pass after ${MAX_ID_ATTEMPTS} tries. Please ${contact} and we&#39;ll help.</p>`;
   } else {
     const failed = status.idFailed
-      ? `<p class="notice verify-note" role="status">That check did not pass. Make sure the ID is in focus and not expired, then try again. Tries left: ${status.idAttemptsLeft}.</p>\n    `
+      ? `<p class="notice verify-note" role="status">That check didn&#39;t pass. Make sure the ID is in focus and not expired, then try again. Tries left: ${status.idAttemptsLeft}.</p>\n    `
       : '';
-    idStep = `${failed}<p>Take a photo of your driver's license or other government ID, then a selfie. Stripe, the payment company, runs the check and holds the photos. This site does not store them. We are told only whether it passed.</p>
+    idStep = `${failed}<p>Take a photo of your driver's license or other government ID, then a selfie. Stripe, the payment company, runs the check and holds the photos. This site doesn&#39;t store them. We&#39;re told only whether it passed.</p>
     <form method="POST" action="${base}/id"><button type="submit">Start the photo ID check</button></form>
     <p class="hint">You get ${MAX_ID_ATTEMPTS} tries.</p>`;
   }
@@ -154,7 +155,7 @@ export function verifyPage({ draftId, listing, status, price, fees, note, testMo
 
   const body = `<section class="verify">
   <h1>Get the Verified stamp</h1>
-  <p class="tagline">Show customers there is a real person behind ${escapeHtml(listing.name)}.</p>${testHtml}${noteHtml}
+  <p class="tagline">Show customers there&#39;s a real person behind ${escapeHtml(listing.name)}.</p>${testHtml}${noteHtml}
   ${headline}
   <h2>What you get</h2>
   ${VERIFIED_BENEFITS}
@@ -169,7 +170,7 @@ export function verifyPage({ draftId, listing, status, price, fees, note, testMo
     ${idStep}</li>
   </ol>
   <p><a href="/listings/${encodeURIComponent(listing.id)}">See your listing</a></p>
-  <p class="hint">Save this page now: bookmark it, or text the link to yourself. It is the only way back to get or renew the Verified stamp.</p>
+  <p class="hint">Save this page now: bookmark it, or text the link to yourself. It&#39;s the only way back to get or renew the Verified stamp.</p>
 </section>`;
   return layout({ title: `Get the Verified stamp | ${DEFAULT_SITE_NAME}`, body });
 }
@@ -183,7 +184,7 @@ export function verifiedInfoPage({ fees, canonical }) {
     <li><strong>The business phone.</strong> We sent a code to the phone number on the listing, and the person asking for the stamp answered it.</li>
     <li><strong>A photo ID.</strong> The person who manages the listing showed a government photo ID and a selfie, and Stripe confirmed they match.</li>
   </ol>
-  <p>It is not a license check, a background check, or a promise about the quality of anyone's work. It tells you a real, reachable person stands behind the listing.</p>
+  <p>It&#39;s not a license check, a background check, or a promise about the quality of anyone's work. It tells you a real, reachable person stands behind the listing.</p>
   <h2>For business owners</h2>
   ${VERIFIED_BENEFITS}
   <p>Listing is free for everyone, always. The Verified stamp is optional: ${formatFee(fees.founderCents)} once for Founding Members, ${formatFee(fees.yearlyCents)} a year for everyone else, with no automatic renewal. You start from the private link you got when your listing was approved.</p>

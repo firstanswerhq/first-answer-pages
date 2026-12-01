@@ -299,6 +299,7 @@ const TAKES_ES = new Set(['church', 'wash', 'coach']);
 const TAKES_IES = new Set([
   'company', 'agency', 'bakery', 'brewery', 'winery', 'notary', 'pharmacy', 'nursery', 'laundry',
   'distillery', 'creamery',
+  'gallery', // judge fixes part 2 item F
 ]);
 
 /** Last words that take "s". A fixed list: there is no general "-er", "-or" or "-ian" rule (V114). */
@@ -310,6 +311,9 @@ const TAKES_S = new Set([
   'daycare', 'preschool', 'boutique', 'barbershop', 'place', 'truck', 'home', 'school', 'park', 'diner', 'pub',
   'mover', 'caterer', 'office', 'center', 'garage', 'dealership', 'cpa', 'dj',
   'deli', 'steakhouse', // V129. "grill" and "house" are not here: V133 and V132 give them their own rules.
+  // Judge fixes part 2 item F: one-word places, so a used bookstore is asked about as "used bookstores", never
+  // "used bookstore businesses". (bakery, pharmacy, nursery, brewery and gallery take "ies"; florist ends in "ist".)
+  'bookstore', 'market',
 ]);
 
 /** "house" is made plural only after one of these words ("steak houses"); any other "… house" is a business (V132). */

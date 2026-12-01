@@ -364,7 +364,8 @@ function drillPanel(sub, full, gradeId, contactEmail) {
   const statusLine = `<p class="drill-status drill-status-${sub.status}">${sym(sub.status)}<strong>${h(sub.name)}:</strong> ${h(sub.label)}</p>`;
   let fixLine;
   if (sub.status === 'good') {
-    fixLine = '<p class="drill-fix drill-fix-good">This one’s good — no changes needed.</p>';
+    // Judge fixes part 2 item G: no dash in the pop-up text.
+    fixLine = '<p class="drill-fix drill-fix-good">This one’s good. No changes needed.</p>';
   } else if (sub.fix) {
     fixLine = `<p class="drill-fix"><strong>How to fix it:</strong> ${h(sub.fix)}</p>`;
   } else {

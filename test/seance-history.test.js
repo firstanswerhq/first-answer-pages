@@ -283,7 +283,8 @@ test('report shows before/after labels and the changed statement for groups with
   assert.match(changed, /Before:/);
   assert.match(changed, /After:/);
   assert.match(changed, /The answer changed/);
-  assert.match(changed, /did not name the business/);
+  // Judge fixes part 2 item G: contractions in the AI check history.
+  assert.match(changed, /didn&#39;t name the business/);
 
   const same = await (await fetch(`${env.base}/seance/${sameId}`)).text();
   assert.match(same, /Before:/);
@@ -724,7 +725,7 @@ test('report has no asked line for mock runs, which show the demo label', () => 
 
 test('old runs without a model still render', () => {
   const html = providerPage([makeRun(providerListing.id, { provider: 'openai' })]);
-  assert.ok(html.includes('<p class="seance-meta">openai &middot; best plumbers in Nashville &middot; did not name the business</p>'));
+  assert.ok(html.includes('<p class="seance-meta">openai &middot; best plumbers in Nashville &middot; didn&#39;t name the business</p>'));
 });
 
 test('the model appears in the meta line and in the JSON history', async () => {

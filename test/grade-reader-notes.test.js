@@ -190,7 +190,8 @@ test('V213: the draft form help reads plainly, and says when the category was gu
 });
 
 test('V214: a form filled in from an earlier check says so, and the plain form does not', () => {
-  const note = "We filled this in from your last check. Change anything that's wrong, then press Check my business.";
+  // Judge fixes part 2 item G: "tap", never "press".
+  const note = 'We filled this in from your last check. Change anything that&#39;s wrong, then tap Check my business.';
   const filled = gradeFormPage({ values: { name: 'Zephyr Plumbing', city: 'Nashville', state: 'TN', service: 'plumbers' }, prefilled: true });
   assert.ok(filled.includes(note));
   assert.ok(filled.includes('>Check my business</button>'), 'the note names the real button');

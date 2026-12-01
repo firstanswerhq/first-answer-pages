@@ -3334,6 +3334,13 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .health-cluster + .health-why:has(+ .health-rows-good), .health-rows-good { display: none !important; }
 }
 
+/* Judge fixes part 2 item H: at 390px the home page's "Category" label never breaks in the middle of the word
+   (the page's anywhere-wrapping is for long names, not for a one-word label). */
+.filters label { white-space: nowrap; overflow-wrap: normal; word-break: keep-all; }
+.filters label select { min-width: 0; }
+/* Judge fixes part 2 item H: a link styled as a button keeps readable dark text on hover and focus. */
+.button:hover, .button:focus-visible, a.button:hover, a.button:focus-visible, button.button:hover { color: var(--color-button-text); }
+
 /* Review 5 item C10: on a wide screen the map stays in view beside the long health list. */
 @media (min-width: 960px) {
   .health-layout > .health-map { position: sticky; top: 16px; align-self: start; }

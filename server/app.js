@@ -71,6 +71,10 @@ const systemClock = Object.freeze({ now: () => Date.now() });
 import { createPlacesLookup } from './lib/places.js';
 import { createBingLookup } from './lib/azure-maps.js';
 
+/** Judge fixes part 2 item H: the 404 page's second link, shown only while the AI Visibility Check is on. */
+export const NOT_FOUND_CHECK_HREF = '/grade';
+export const NOT_FOUND_CHECK_TEXT = 'Try the free AI Visibility Check';
+
 export function createApp(deps = {}) {
   const config = { ...configFromEnv(process.env), ...(deps.config ?? {}) };
   const clock = deps.clock ?? systemClock;
@@ -354,9 +358,11 @@ export function createApp(deps = {}) {
 
   // Catch-all 404
   app.use((req, res) => {
+    // Judge fixes part 2 item H: a second link, to the free AI Visibility Check, only while the check is switched on.
+    const check = config.graderEnabled !== false ? `<p><a href="${NOT_FOUND_CHECK_HREF}">${NOT_FOUND_CHECK_TEXT}</a></p>` : '';
     res.status(404).type('html').send(layout({
       title: 'Page not found',
-      body: '<section class="message"><h1>Page not found</h1><p><a href="/">Back to the directory</a></p></section>',
+      body: `<section class="message"><h1>Page not found</h1><p><a href="/">Back to the directory</a></p>${check}</section>`,
     }));
   });
 

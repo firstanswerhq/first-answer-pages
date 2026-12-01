@@ -62,7 +62,7 @@ export const HOURS_PLACEHOLDER = '7am-5pm, or Closed';
 export const HOURS_HINT = "Type Closed for days you're closed. Leave a day blank only if your hours that day vary from week to week.";
 export const DESCRIPTION_PLACEHOLDER = 'One or two sentences about your business, like who you are and what you do.';
 export const SERVICES_PLACEHOLDER = 'List what you offer, like: repairs, new installs';
-export const CATEGORY_GUESSED_OTHER = 'We picked Other. Choose a better fit if there is one.';
+export const CATEGORY_GUESSED_OTHER = "We picked Other. Choose a better fit if there's one.";
 
 /** True when a draft's fields hold nothing the owner has typed yet. */
 function isEmptyFields(fields) {
@@ -118,8 +118,8 @@ export function uploadPage({ photoEnabled = true, discarded = false, founders, f
   }
   const body = `<section class="rise">
   <h1>List your business free</h1>${discardedNote}
-  <p class="tagline">Send a photo of a business card, flyer, sign or storefront. We will read it into a draft listing.</p>
-  <p>You get to look over and fix every field before anything is published. The photo is read once and is not saved.</p>${invite}
+  <p class="tagline">Send a photo of a business card, flyer, sign or storefront. We&#39;ll read it into a draft listing.</p>
+  <p>You get to look over and fix every field before anything is published. The photo is read once and isn&#39;t saved.</p>${invite}
   <form id="rise-form" class="rise-form" method="POST" action="/rise" enctype="application/x-www-form-urlencoded">
     <label for="imageFile" class="big-button">Take or choose a photo</label>
     <input type="file" id="imageFile" class="visually-hidden-file" accept="image/jpeg,image/png,image/webp" capture="environment">
@@ -222,7 +222,8 @@ export function reviewPage(draft, categories, opts = {}) {
       : `<p class="notice saved-note" role="status">${escapeHtml(savedText)}</p>`;
   const heading = fresh ? 'Type in your listing' : 'Check your listing';
   const tagline = fresh
-    ? 'Fill in your business details, then press Confirm. Nobody can see it until we review it.'
+    // Judge fixes part 2 item G: the button's own name, and "tap".
+    ? 'Fill in your business details, then tap Confirm and send for review. Nobody can see it until we review it.'
     : 'This is a draft. Nobody can see it until you send it for review and we approve it.';
 
   const banner = draft.provider === 'mock'

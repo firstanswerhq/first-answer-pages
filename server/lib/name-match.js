@@ -3,6 +3,7 @@
 // Pure functions. Nothing here logs or stores answer text.
 
 import { normalizeForMatch as baseNormalize } from './seance.js';
+import { isShortOwnerName } from './answer-names.js';
 
 /** The shared normalizer, with "&" read as the word "and" so "Window & Pressure" and "Window and Pressure" match. */
 function normalizeForMatch(s) {
@@ -905,7 +906,7 @@ function prepBusiness(business) {
   if (dom && !SKIP_DOMAINS.has(dom)) candidates.push(normalizeForMatch(dom));
 
   const own = new Set([...words(name), ...sets.service]);
-  return { ctx, generic, hasName: base.length > 0, baseKey: base.join(' '), candidates, own, core: coreName(name, ctx) };
+  return { ctx, generic, hasName: base.length > 0, baseKey: base.join(' '), candidates, own, core: coreName(name, ctx), ownerName: name };
 }
 
 function textMatches(answer, prep) {
@@ -917,6 +918,8 @@ function entryMatches(entry, prep) {
   const key = normalizeForMatch(entry);
   if (!key) return false;
   if (textMatches(entry, prep)) return true;
+  // Judge fixes part 2 item A: the owner's own name written shorter ("Hyde Brothers" for "Hyde Brothers Booksellers").
+  if (prep.ownerName && isShortOwnerName(entry, prep.ownerName, prep.ctx)) return true;
   if (prep.generic && prep.hasName && baseWords(entry).join(' ') === prep.baseKey) return true;
   if (prep.core) {
     const coreWords = prep.core.split(' ');

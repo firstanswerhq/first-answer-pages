@@ -127,12 +127,12 @@ export function buildHistory(runs, confirmedDate) {
   return { runs: tagged, groups };
 }
 
-const yesNo = named => (named ? 'named the business' : 'did not name the business');
+const yesNo = named => (named ? 'named the business' : "didn't name the business");
 
 function groupSection(g) {
   let summary;
   if (g.runCount < 2) {
-    summary = '<p>Only one run so far, so there is nothing to compare yet.</p>';
+    summary = '<p>Only one run so far, so there&#39;s nothing to compare yet.</p>';
   } else {
     const change = g.namedChanged
       ? `The answer changed: the first run (before) ${yesNo(g.before.named)}; the latest run (after) ${yesNo(g.after.named)}.`
