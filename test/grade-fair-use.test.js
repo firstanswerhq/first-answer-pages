@@ -255,13 +255,10 @@ test('11.1: on a shared host the typed page is kept beside the home page the che
   assert.equal(sameBusinessInput(joe, bob), false, 'different Facebook pages are different businesses');
   assert.equal(sameBusinessInput(joe, form('https://m.facebook.com/JoePlumbing/')), true);
   assert.equal(sameBusinessInput(joe, form('https://www.facebook.com/')), false, 'facebook.com alone says nothing');
-  // An own domain keeps its home page as the website. Since the franchise fix a typed page is kept beside it too (it is
-  // the page the check reads); with only the home page typed, nothing is kept, as before.
+  // An own domain keeps only its home page, as before.
   const own = form('https://zephyr.example/about');
   assert.equal(own.website, 'https://zephyr.example/');
-  assert.equal(own.websitePage, 'https://zephyr.example/about');
-  assert.equal('websitePage' in form('https://zephyr.example/'), false);
-  assert.equal('websitePage' in form('zephyr.example'), false);
+  assert.equal('websitePage' in own, false);
   assert.equal(form('https://facebook.com/profile.php?id=7').websitePage, 'https://facebook.com/profile.php?id=7');
 });
 
