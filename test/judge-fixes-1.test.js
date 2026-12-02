@@ -59,12 +59,12 @@ test('judge 1: a second opinion may take 45 seconds by default; SECOND_OPINION_T
 
 // ---- 2. an assistant is never shown in two states ---------------------------------------------------------------------
 
-// Part 1b item 1: the sentences exactly as the page prints them. The page escapes the whole sentence (part 2 item E),
-// so the apostrophe is written &#39;. A "not shown" check looks for BOTH spellings, so it can never pass just because
+// Part 1b item 1, part 2c item 1: the sentences exactly as the page prints them: the assistant's name escaped and a
+// plain apostrophe. A "not shown" check looks for BOTH spellings (and any ending), so it can never pass just because
 // the page wrote the apostrophe another way.
-const MISSED = name => `${name} didn&#39;t answer in time.`;
+const MISSED = name => `${name} didn't answer in time.`;
 const STILL = text => esc(text);
-const showsMissed = (html, name) => html.includes(MISSED(name)) || html.includes(`${name} didn't answer in time.`);
+const showsMissed = (html, name) => html.includes(`${name} didn't answer`) || html.includes(`${name} didn&#39;t answer`);
 const missed = (...providers) => ({ secondMissed: providers.map(provider => ({ provider, prompt: freeQuestion(INPUT) })) });
 const page = (g, secondPending = []) => reportPage(g, { leadGate: false, secondPending });
 

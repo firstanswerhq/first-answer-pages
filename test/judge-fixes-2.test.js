@@ -86,6 +86,10 @@ const NOT_OWNER_ROWS = [
   ['Berry Hill', 'Berry Hill Dental'],
   ['Cool Springs', 'Cool Springs Plumbing'],
   ['Old Hickory', 'Old Hickory Hardware'],
+  // Part 2c item 10: street names.
+  ['Main Street', 'Main Street Bakery'],
+  ['Nolensville Pike', 'Nolensville Pike Bakery'],
+  ['Bell Road', 'Bell Road Dental'],
 ];
 
 test('judge A: the owner\'s name written shorter counts as the owner (every row of the first table)', () => {
@@ -107,6 +111,9 @@ test('judge A: never the owner (every row of the second table), in the list read
     // Part 2b: for a SHORTER answer name, rules 1 to 5 are the whole test, so the list never counts it as the owner.
     const r = analyzeAnswer(`1. ${said}\n2. Ridge Drains`, { name: owner, ...ctx });
     assert.equal(r.position === 1, false, `not the owner's place: ${said}`);
+    // Part 2c item 10: and no older rule names it either: not the answer reader, not the report's owner check.
+    assert.equal(r.named, false, `not named: ${said}`);
+    assert.equal(isOwnerName(said, owner, ctx), false, `isOwnerName: ${said}`);
   }
   // When the answer's name is the longer one, today's rule decides: nothing new matches.
   assert.equal(isShortOwnerName('Hyde Brothers Booksellers Annex', 'Hyde Brothers Booksellers', {}), false);
@@ -139,7 +146,9 @@ test('judge A: a report whose answer says "Hyde Brothers" shows the owner as nam
 const FRANKLIN = { city: 'Franklin', state: 'TN' };
 
 test('judge B: the merges that must happen, in both orders', () => {
-  for (const [a, b] of [['Perenn', 'Perenn Bakery'], ["Merridee's", "Meridee's Breadbasket"], ['Joe Bakery', 'The Joe Bakery'], ['Hollister Plumbing', 'Holister Plumbing']]) {
+  // Part 2c item 9: "Hollister Plumbing" and "Holister Plumbing" no longer merge (two full names never merge by a
+  // doubled letter); "Frothy Monkey" and "Frothy Monkey Coffee" do ("coffee" is on the closed list).
+  for (const [a, b] of [['Perenn', 'Perenn Bakery'], ["Merridee's", "Meridee's Breadbasket"], ['Joe Bakery', 'The Joe Bakery'], ['Frothy Monkey', 'Frothy Monkey Coffee']]) {
     assert.equal(sameBusinessName(a, b, FRANKLIN), true, `${a} / ${b}`);
     assert.equal(sameBusinessName(b, a, FRANKLIN), true, `${b} / ${a}`);
   }
@@ -180,6 +189,24 @@ test('part 2b B: "Perenn", "Perenn Bakery", "Perenn Cafe": the Bakery joins Pere
   assert.equal(namedCompetitors(g).rows.filter(r => /Perenn/u.test(r.name)).length, 2);
 });
 
+test('part 2c 9: two full names never merge by a doubled letter; the new "never" pairs, in both orders', () => {
+  for (const [a, b] of [
+    ['Hollister Plumbing', 'Holister Plumbing'], ['Hoffman Roofing', 'Hoffmann Roofing'], ['Phillips Plumbing', 'Philips Plumbing'],
+    ['Whitaker Dental', 'Whittaker Dental'], ['Hermitage Plumbing', 'Heritage Plumbing'], ['McDonald Plumbing', 'MacDonald Plumbing'],
+    ['Williams Plumbing', 'William Plumbing'], ['Brentwood Dental', 'Brentwood Dental Spa'],
+  ]) {
+    assert.equal(sameBusinessName(a, b, NASHVILLE), false, `${a} / ${b}`);
+    assert.equal(sameBusinessName(b, a, NASHVILLE), false, `${b} / ${a}`);
+    assert.equal(neverSameBusiness(a, b, NASHVILLE), true, `never: ${a} / ${b}`);
+    const groups = createNameGroups(NASHVILLE);
+    assert.notEqual(groups.add(a), groups.add(b), `two rows: ${a} / ${b}`);
+  }
+  // The doubled letter stays only inside rule 4 (one word against a two-word name).
+  assert.equal(sameBusinessName("Merridee's", "Meridee's Breadbasket", FRANKLIN), true);
+  assert.equal(sameBusinessName('Frothy Monkey', 'Frothy Monkey Coffee', NASHVILLE), true);
+  assert.equal(neverSameBusiness('Frothy Monkey', 'Frothy Monkey Coffee', NASHVILLE), false);
+});
+
 test('part 2b B: the closed generic list, doubled letters only, rule 4, and the new "never" pairs', () => {
   const town = { city: 'Germantown', state: 'TN' };
   for (const [a, b, ctx] of [
@@ -194,7 +221,7 @@ test('part 2b B: the closed generic list, doubled letters only, rule 4, and the 
   assert.equal(sameBusinessName("Merridee's", "Meridee's Breadbasket", FRANKLIN), true);
   assert.equal(sameBusinessName('Bastion', 'Bastion Nashville', FRANKLIN), true);
   assert.equal(sameBusinessName('Husk', 'Husk Nashville', FRANKLIN), false, 'too short for rule 4');
-  for (const w of ['bakery', 'cafe', 'restaurant', 'plumbing', 'shop', 'store', 'services', 'service', 'market', 'grill', 'bar', 'salon', 'studio', 'bookstore', 'books']) {
+  for (const w of ['bakery', 'cafe', 'coffee', 'restaurant', 'plumbing', 'shop', 'store', 'services', 'service', 'market', 'grill', 'bar', 'salon', 'studio', 'bookstore', 'books']) {
     assert.equal(sameBusinessName('Perenn', `Perenn ${w}`, FRANKLIN), true, w);
   }
 });
@@ -316,35 +343,62 @@ const withChatGptOnFirst = extra => grade(ZEPHYR, [
   plain(Q1), plain(Q2, { extra: true }), plain(Q3, { extra: true }), plain(Q1, { provider: 'chatgpt', second: true }),
 ], extra);
 const page = (g, secondPending = []) => reportPage(g, { leadGate: false, secondPending });
+// Part 2c item 1: the "didn't answer" sentences as the page prints them (the name escaped, a plain apostrophe). A "not
+// shown" check looks for both spellings, so it fails if the sentence comes back either way.
+const shows = (html, text) => html.includes(text) || html.includes(esc(text));
+const count = (html, text) => html.split(text).length - 1 + (esc(text) === text ? 0 : html.split(esc(text)).length - 1);
 
 test('judge E: an assistant with its first answer on the page and other questions pending is "still answering the other questions"', () => {
   const html = page(withChatGptOnFirst(), ['chatgpt']);
   assert.ok(html.includes(esc('ChatGPT is still answering the other questions. This page updates by itself.')));
   // The free view shows only the first question: it doesn't name ChatGPT as still answering at all.
   assert.equal(html.includes(esc('ChatGPT is still answering. This page updates by itself.')), false);
-  assert.equal(html.includes(esc("ChatGPT didn't answer")), false);
+  assert.equal(shows(html, "ChatGPT didn't answer"), false);
 });
 
 test('judge E: under one question, one that answered others but not this one "didn\'t answer this question in time"', () => {
   const html = page(withChatGptOnFirst({ secondMissed: [{ provider: 'chatgpt', prompt: Q2 }] }));
-  assert.ok(html.includes(esc("ChatGPT didn't answer this question in time.")));
-  assert.equal(html.includes(esc("ChatGPT didn't answer in time.")), false);
+  assert.ok(html.includes("ChatGPT didn't answer this question in time."));
+  assert.equal(count(html, "ChatGPT didn't answer this question in time."), 1);
+  assert.equal(shows(html, "ChatGPT didn't answer in time."), false);
   assert.equal(noAnswerLine('ChatGPT', true), "ChatGPT didn't answer this question in time.");
 });
 
 test('judge E: one that answered nothing keeps "didn\'t answer in time"', () => {
   const html = page(withChatGptOnFirst({ secondMissed: [{ provider: 'grok', prompt: Q1 }] }));
-  assert.ok(html.includes(esc("Grok didn't answer in time.")));
-  assert.equal(html.includes(esc("Grok didn't answer this question in time.")), false);
+  assert.ok(html.includes("Grok didn't answer in time."));
+  assert.equal(shows(html, "Grok didn't answer this question in time."), false);
   assert.equal(noAnswerLine('Grok', false), "Grok didn't answer in time.");
 });
 
 test('judge E: two assistants in different states on one page, each in its one state', () => {
   const html = page(withChatGptOnFirst({ secondMissed: [{ provider: 'grok', prompt: Q1 }, { provider: 'grok', prompt: Q2 }] }), ['chatgpt']);
   assert.ok(html.includes(esc('ChatGPT is still answering the other questions. This page updates by itself.')));
-  assert.ok(html.includes(esc("Grok didn't answer in time.")));
-  assert.equal(html.includes(esc("ChatGPT didn't answer")), false);
+  assert.ok(html.includes("Grok didn't answer in time."));
+  assert.equal(shows(html, "ChatGPT didn't answer"), false);
   assert.equal(/Grok (?:is|and)[^<]*still answering/u.test(html), false);
+});
+
+test('part 2c 7: an assistant that answered nothing is told once, in the top AI section', () => {
+  const all = [Q1, Q2, Q3].map(prompt => ({ provider: 'grok', prompt }));
+  const html = page(withChatGptOnFirst({ secondMissed: all }));
+  assert.equal(count(html, "Grok didn't answer in time."), 1, 'once');
+  assert.equal(shows(html, "Grok didn't answer this question in time."), false);
+  const top = html.indexOf("Grok didn't answer in time.");
+  const every = html.indexOf('<h2>Every answer</h2>');
+  assert.ok(every > -1 && top > -1 && top < every, 'in the top section, not under a question');
+  // One that answered the first question but missed the other two: one line under each question it missed.
+  const one = page(withChatGptOnFirst({ secondMissed: [{ provider: 'chatgpt', prompt: Q2 }, { provider: 'chatgpt', prompt: Q3 }] }));
+  assert.equal(count(one, "ChatGPT didn't answer this question in time."), 2, 'once under each question it missed');
+});
+
+test('part 2c 7: one that answered other questions but missed the first is told about it once, not again under question 1', () => {
+  const g = grade(ZEPHYR, [plain(Q1), plain(Q2, { extra: true }), plain(Q3, { extra: true }), plain(Q2, { provider: 'chatgpt', second: true })],
+    { secondMissed: [{ provider: 'chatgpt', prompt: Q1 }, { provider: 'chatgpt', prompt: Q3 }] });
+  const html = page(g);
+  // Question 1 in the top section, question 3 under its question: two lines, never two for question 1.
+  assert.equal(count(html, "ChatGPT didn't answer this question in time."), 2);
+  assert.equal(shows(html, "ChatGPT didn't answer in time."), false);
 });
 
 // ---- F. wording that fits any local business --------------------------------------------------------------------------
@@ -531,4 +585,106 @@ test('part 2b E: the two "still answering" sentences, each for its own assistant
   const missedButPending = page({ ...g, secondMissed: [{ provider: 'grok', prompt: Q1 }] }, ['grok']);
   assert.equal(missedButPending.includes("Grok didn't answer"), false);
   assert.equal(missedButPending.includes(esc("Grok didn't answer")), false);
+});
+
+// ---- part 2c (2026-12-01): test failures and review findings on part 2 ------------------------------------------------
+
+import { listedCount } from '../server/lib/answer-rows.js';
+import * as reviewKit from '../server/lib/review-kit.js';
+
+/** Part 2c item 5: a named answer whose list can't be read from its text (the owner's name isn't in it). */
+const unreadableNamed = () => ({
+  prompt: Q1, provider: 'anthropic', model: 'stub', webSearch: true, at: AT,
+  answer: 'Some plumbers to try: Perenn Plumbing, 4500 Harding Pike, Perenn and Ridge Drains.',
+  named: true, position: 2, total: 5, competitors: ['Perenn Plumbing', '4500 Harding Pike', 'Perenn', 'Ridge Drains'],
+});
+
+test('part 2c 5: the fallback list counts the rows printed, with the owner at its place among them, in every view', () => {
+  const g = grade(ZEPHYR, [unreadableNamed()]);
+  const want = 'It listed 3 businesses, and yours was 2nd.';
+  const rows = '<li>Perenn Plumbing</li><li class="grade-you"><strong>Zephyr Plumbing</strong> (you)</li><li>Ridge Drains</li>';
+  for (const [name, html] of [['free view', reportPage(g, { leadGate: true })], ['full report', page(g)], ['printout', printPage(g, {})]]) {
+    assert.ok(html.includes(want), `${name}: the sentence`);
+    assert.equal(html.includes('It listed 5 businesses'), false, `${name}: never the stored total`);
+    assert.ok(html.includes(rows), `${name}: the 3 rows, the owner 2nd`);
+  }
+  // The CSV puts the names in the same order as the page.
+  const line = reportCsvFor(g).split('\r\n').find(l => l.includes(',answer,'));
+  assert.ok(line.includes('Perenn Plumbing; Zephyr Plumbing; Ridge Drains'), line);
+  assert.equal(line.includes('Plumbing; 4500 Harding Pike'), false, 'no address in the businesses cell');
+  // The Checking page's step line uses the same count.
+  assert.equal(listedCount(g.ai[0], ZEPHYR), 3);
+});
+
+test('part 2c 6: "The other businesses AI named" keeps its places past an address and a second spelling', () => {
+  const withAddress = grade(ZEPHYR, [entry(ZEPHYR, Q1, '1. Ace Drains\n2. 4500 Harding Pike\n3. Ridge Rooter')]);
+  const rows = namedCompetitors(withAddress).rows;
+  const ace = rows.find(r => r.name === 'Ace Drains');
+  const ridge = rows.find(r => r.name === 'Ridge Rooter');
+  assert.equal(ace.positionCount, 1, 'Ace Drains has a place');
+  assert.equal(ace.firstCount, 1, 'Ace Drains is first');
+  assert.equal(ridge.positionCount, 1, 'Ridge Rooter has a place');
+  assert.equal(ridge.firstCount, 0);
+  assert.equal(ridge.topThreeCount, 1, 'second, once the address takes no place');
+  assert.equal(rows.some(r => /Harding/u.test(r.name)), false);
+
+  const spellings = grade(ZEPHYR, [entry(ZEPHYR, Q1, '1. Perenn\n2. Perenn Plumbing\n3. Zephyr Plumbing\n4. Ridge Rooter')]);
+  assert.equal(spellings.ai[0].named, true);
+  const rows2 = namedCompetitors(spellings).rows;
+  const perenn = rows2.filter(r => /Perenn/u.test(r.name));
+  assert.equal(perenn.length, 1, 'the two Perenn spellings are one entry');
+  assert.equal(perenn[0].positionCount, 1);
+  assert.equal(perenn[0].firstCount, 1, 'at place 1');
+  const ridge2 = rows2.find(r => r.name === 'Ridge Rooter');
+  assert.equal(ridge2.positionCount, 1, 'Ridge Rooter has a place (3rd, after the owner)');
+  assert.equal(ridge2.firstCount, 0);
+  assert.equal(ridge2.topThreeCount, 1);
+});
+
+test('part 2c 8: street addresses: capitals for a state, a direction or a unit after the street word', () => {
+  assert.equal(isStreetAddress('5 Star Drive In', NASHVILLE), false, '"In" is not a state written in capitals');
+  assert.equal(isStreetAddress('123 Main Street Nashville TN', NASHVILLE), true);
+  assert.equal(isStreetAddress('123 Main Street Franklin TN', NASHVILLE), true, 'the state code alone');
+  assert.equal(isStreetAddress('123 Main Street Franklin tn', NASHVILLE), false, 'a lower-case state code is not one');
+  for (const name of [
+    '2100 8th Ave S', '1801 21st Avenue South', '1 Music Circle South', '4500 Harding Pike Suite 200', '123 Main Street #4',
+    '4322 Harding Pike Ste 417',
+  ]) assert.equal(isStreetAddress(name, NASHVILLE), true, name);
+  for (const name of ['1201 Main Street Cafe', '555 Church Street Dental', '7 Mile Road Bakery']) {
+    assert.equal(isStreetAddress(name, NASHVILLE), false, name);
+  }
+});
+
+test('part 2c 11: the print step says "invoice", never "receipt"', () => {
+  assert.ok(CARD_PRINT_HELP.includes('Hand the card over with the invoice'));
+  for (const [name, value] of Object.entries(reviewKit)) {
+    if (typeof value === 'string') assert.equal(/receipt/iu.test(value), false, name);
+  }
+  assert.equal(CARD_TIPS.some(t => /receipt/iu.test(String(t))), false);
+});
+
+test('part 2c 11: a locked report with an assistant still answering says so, without naming the questions', () => {
+  const html = reportPage(withChatGptOnFirst(), { leadGate: true, unlocked: false, secondPending: ['chatgpt'] });
+  assert.ok(html.includes(esc('ChatGPT is still answering. This page updates by itself.')));
+  assert.equal(html.includes('still answering the other questions'), false);
+  assert.ok(html.includes('<noscript><meta http-equiv="refresh"'), 'it still reloads');
+  // The open report is unchanged: the "other questions" sentence in "Every answer" only.
+  const open = page(withChatGptOnFirst(), ['chatgpt']);
+  assert.equal(open.includes(esc('ChatGPT is still answering. This page updates by itself.')), false);
+});
+
+test('part 2c 11: grouping 500 names is one pass (each name compared with the groups that could take it)', () => {
+  const names = Array.from({ length: 500 }, (_, i) => `Shop${String.fromCharCode(97 + (i % 26))}${i} Plumbing`);
+  const groups = createNameGroups(NASHVILLE);
+  const started = Date.now();
+  const ids = names.map(n => groups.add(n));
+  for (const n of names) groups.add(`${n} Services`);
+  assert.equal(new Set(ids).size, 500, 'every name its own row');
+  assert.ok(Date.now() - started < 2000, `took ${Date.now() - started} ms`);
+  // The same answers as before: the first group that fits wins.
+  const g2 = createNameGroups(FRANKLIN);
+  const perenn = g2.add('Perenn');
+  assert.equal(g2.add('Perenn Bakery'), perenn);
+  assert.notEqual(g2.add('Perenn Cafe'), perenn);
+  assert.equal(g2.add("Merridee's"), g2.add("Meridee's Breadbasket"));
 });

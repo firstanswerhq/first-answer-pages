@@ -66,6 +66,9 @@ const PLACE_ENDINGS = new Set([
   'hills', 'heights', 'park', 'village', 'valley', 'square', 'station', 'district', 'creek', 'ridge', 'grove', 'point',
   'landing', 'crossing', 'commons', 'gardens', 'hill', 'springs', 'points', 'corner', 'corners', 'row', 'end', 'town',
   'city', 'center', 'mills', 'bend', 'lake', 'river', 'hickory',
+  // Part 2c item 10: the street words of item C, so "Main Street" and "Nolensville Pike" are places, never the owner.
+  'street', 'st', 'avenue', 'ave', 'road', 'rd', 'boulevard', 'blvd', 'drive', 'dr', 'lane', 'ln', 'pike', 'highway',
+  'hwy', 'parkway', 'pkwy', 'court', 'ct', 'trail', 'way', 'place', 'pl', 'circle', 'plaza',
 ]);
 
 /** One added word that normally marks a different business: "Home Depot Pro", "Smith Plumbing Supply" (item A rule 4). */
@@ -128,9 +131,9 @@ export function isShortOwnerName(name, owner, ctx = {}) {
 
 // ---- item B: two spellings of one other business ---------------------------------------------------------------------
 
-/** Part 2b item B rule 2: the closed list of generic words that may end a name. */
+/** Part 2b item B rule 2: the closed list of generic words that may end a name ("coffee" added by part 2c item 9). */
 const TAIL_WORDS = new Set([
-  'bakery', 'cafe', 'restaurant', 'plumbing', 'shop', 'store', 'services', 'service', 'market', 'grill', 'bar',
+  'bakery', 'cafe', 'coffee', 'restaurant', 'plumbing', 'shop', 'store', 'services', 'service', 'market', 'grill', 'bar',
   'salon', 'studio', 'bookstore', 'books',
 ]);
 
@@ -149,66 +152,69 @@ export function doubledLetterPair(a, b) {
   return false;
 }
 
-/** Rule 3: the same words, but one word spelled with a doubled letter once, 7 or more characters long in both. */
-function doubledSpelling(x, y) {
-  if (x.length !== y.length || digitsOf(x) !== digitsOf(y)) return false;
-  const diffs = [];
-  for (let i = 0; i < x.length; i += 1) if (x[i] !== y[i]) diffs.push(i);
-  if (diffs.length !== 1) return false;
-  const [a, b] = [x[diffs[0]], y[diffs[0]]];
-  return Array.from(a).length >= 7 && Array.from(b).length >= 7 && doubledLetterPair(a, b);
-}
-
 /**
- * Judge fixes part 2 item B (part 2b): true when two names are two spellings of one business, after the clean-up:
- *  1. they are equal;
- *  2. one is the other plus exactly ONE trailing word from the closed list (bakery, cafe, restaurant, plumbing, shop,
- *     store, services, service, market, grill, bar, salon, studio, bookstore, books), and the shorter is not a single
- *     place word ("Franklin" is never "Franklin Bakery" in Franklin);
- *  3. the same number of words and the same digits, differing in exactly one word where one spelling has a doubled
- *     letter and the other has it once, that word 7 or more characters in both ("Hollister", "Holister");
- *  4. one is a single word of 7 or more letters that is not a place word, the other is exactly two words, and its first
- *     word is that word or differs from it only by a doubled letter ("Merridee's" and "Meridee's Breadbasket").
+ * Judge fixes part 2 item B (part 2b, part 2c item 9): true when two names are two spellings of one business, after the
+ * clean-up:
+ *  1. they are equal (two names with the same number of words never merge otherwise);
+ *  2. one is the other plus exactly ONE trailing word from the closed list (bakery, cafe, coffee, restaurant, plumbing,
+ *     shop, store, services, service, market, grill, bar, salon, studio, bookstore, books), and the shorter is not a
+ *     single place word ("Franklin" is never "Franklin Bakery" in Franklin);
+ *  3. one is a single word of 7 or more letters that is not a place word, the other is exactly two words, and its first
+ *     word is that word or differs from it only by a doubled letter ("Merridee's" and "Meridee's Breadbasket"). This
+ *     is the only place a doubled letter is allowed.
  */
 export function sameBusinessName(a, b, ctx = {}) {
-  const x = nameWords(a);
-  const y = nameWords(b);
+  return sameWords(nameWords(a), nameWords(b), placeTest(ctx));
+}
+
+/** Part 2c item 11: the place-word test for one city and state, worked out once. */
+function placeTest(ctx) {
+  const own = cityStateWords(ctx);
+  return w => own.has(w) || DIRECTIONS.has(w) || PLACE_ENDINGS.has(w);
+}
+
+/** `sameBusinessName` on cleaned words (part 2c item 11: each name is cleaned once). */
+function sameWords(x, y, isPlace) {
   if (x.length === 0 || y.length === 0) return false;
   if (x.join(' ') === y.join(' ')) return true;
-  if (neverSameBusiness(a, b, ctx)) return false;
-  if (doubledSpelling(x, y)) return true;
+  if (neverWords(x, y)) return false;
+  if (x.length === y.length) return false;
   const [s, l] = x.length < y.length ? [x, y] : [y, x];
   if (l.length - s.length === 1 && TAIL_WORDS.has(l[l.length - 1]) && s.join(' ') === l.slice(0, -1).join(' ')) {
-    return !(s.length === 1 && isPlaceWord(s[0], ctx));
+    return !(s.length === 1 && isPlace(s[0]));
   }
   if (s.length === 1 && l.length === 2) {
     const word = s[0];
-    if (Array.from(word).length >= 7 && /^\p{L}+$/u.test(word) && !isPlaceWord(word, ctx)
+    if (Array.from(word).length >= 7 && /^\p{L}+$/u.test(word) && !isPlace(word)
       && (l[0] === word || doubledLetterPair(l[0], word))) return true;
   }
   return false;
 }
 
 /**
- * Part 2b item B: a pair that is never one business: names that end in two different words of the closed list
- * ("Franklin Bakery", "Franklin Cafe"), names whose digits differ ("Studio 1", "Studio 11"), and names of the same
- * length that differ in one word by a letter that is not a doubled-letter spelling ("Johnson", "Johnston";
- * "Anderson", "Andersen"; "Miller", "Hiller").
+ * Part 2b item B, part 2c item 9: a pair that is never one business: names that end in two different words of the
+ * closed list ("Franklin Bakery", "Franklin Cafe"); names whose digits differ ("Studio 1", "Studio 11"); two different
+ * names with the same number of words ("Johnson" and "Johnston", "Hoffman" and "Hoffmann", "Williams" and "William",
+ * "Hermitage" and "Heritage"); and a name of 2 or more words with one more word that is not on the closed list
+ * ("Brentwood Dental" and "Brentwood Dental Spa").
  */
 export function neverSameBusiness(a, b, ctx = {}) {
   void ctx;
-  const x = nameWords(a);
-  const y = nameWords(b);
+  return neverWords(nameWords(a), nameWords(b));
+}
+
+/** `neverSameBusiness` on cleaned words. */
+function neverWords(x, y) {
   if (x.length === 0 || y.length === 0 || x.join(' ') === y.join(' ')) return false;
   const lastX = x[x.length - 1];
   const lastY = y[y.length - 1];
-  if (lastX !== lastY && TAIL_WORDS.has(lastX) && TAIL_WORDS.has(lastY)) return true;
+  // Two closed-list endings on the same words ("Franklin Bakery", "Franklin Cafe"). "Perenn Bakery" and "Perenn Bakery
+  // Shop" are not this case: the second only adds a word.
+  if (x.length === y.length && lastX !== lastY && TAIL_WORDS.has(lastX) && TAIL_WORDS.has(lastY)) return true;
   if (digitsOf(x) !== digitsOf(y)) return true;
-  if (x.length === y.length) {
-    const diffs = [];
-    for (let i = 0; i < x.length; i += 1) if (x[i] !== y[i]) diffs.push(i);
-    if (diffs.length === 1 && !doubledLetterPair(x[diffs[0]], y[diffs[0]])) return true;
-  }
+  if (x.length === y.length) return true;
+  const [s, l] = x.length < y.length ? [x, y] : [y, x];
+  if (s.length >= 2 && l.length - s.length === 1 && s.join(' ') === l.slice(0, -1).join(' ') && !TAIL_WORDS.has(l[l.length - 1])) return true;
   return false;
 }
 
@@ -219,17 +225,44 @@ export function neverSameBusiness(a, b, ctx = {}) {
  */
 export function createNameGroups(ctx = {}) {
   const groups = [];
+  // Part 2c item 11: one pass. Each name is cleaned once, and a name is compared only with the groups that could take
+  // it: those holding its merge key, and those whose first name starts with the same word once doubled letters are
+  // read as one (every rule above needs that: equal names, an added last word, or rule 3's doubled letter).
+  const isPlace = placeTest(ctx);
+  const wordsOf = new Map();
+  const words = name => {
+    let w = wordsOf.get(name);
+    if (!w) {
+      w = nameWords(name);
+      wordsOf.set(name, w);
+    }
+    return w;
+  };
+  const byKey = new Map();
+  const byStart = new Map();
+  const startOf = w => (w.length > 0 ? w[0].replace(/(\p{L})\1+/gu, '$1') : '');
   return {
     add(name, key = '') {
-      const fits = g => !g.names.some(n => neverSameBusiness(n, name, ctx));
-      let id = key ? groups.findIndex(g => g.keys.has(key) && fits(g)) : -1;
-      if (id === -1) id = groups.findIndex(g => sameBusinessName(g.first, name, ctx) && fits(g));
+      const w = words(name);
+      const fits = g => !g.names.some(n => neverWords(words(n), w));
+      let id = -1;
+      if (key) id = (byKey.get(key) ?? []).find(gid => fits(groups[gid])) ?? -1;
+      if (id === -1) id = (byStart.get(startOf(w)) ?? []).find(gid => sameWords(words(groups[gid].first), w, isPlace) && fits(groups[gid])) ?? -1;
       if (id === -1) {
         id = groups.length;
         groups.push({ first: name, names: [], keys: new Set(), uses: new Map() });
+        const start = startOf(w);
+        if (!byStart.has(start)) byStart.set(start, []);
+        byStart.get(start).push(id);
       }
       const g = groups[id];
-      if (key) g.keys.add(key);
+      if (key && !g.keys.has(key)) {
+        g.keys.add(key);
+        if (!byKey.has(key)) byKey.set(key, []);
+        // Kept in group order, so the first group that fits wins, as before.
+        byKey.get(key).push(id);
+        byKey.get(key).sort((p, q) => p - q);
+      }
       if (!g.names.includes(name)) g.names.push(name);
       g.uses.set(name, (g.uses.get(name) ?? 0) + 1);
       return id;
@@ -249,6 +282,12 @@ const STREET_WORDS = 'street|st|avenue|ave|road|rd|boulevard|blvd|drive|dr|lane|
 // A house number is a whole word made only of digits ("1st" and "5th" are not house numbers).
 const ADDRESS = new RegExp(`^\\s*(\\d+)\\s+((?:[\\p{L}\\p{N}][\\p{L}\\p{N}.'\\u2019-]*\\s+){1,4}?)(${STREET_WORDS})\\b\\.?(.*)$`, 'iu');
 
+// Part 2c item 8: what may follow the street word in an address: a direction (N, S, E, W, North, South, East, West),
+// a unit (Suite, Ste, Unit, Apt or # and its number), or a direction and then a unit; then optionally a comma and more.
+const DIRECTION_AFTER = '(?:north|south|east|west|n|s|e|w)\\.?';
+const UNIT_AFTER = '(?:(?:suite|ste|unit|apt)\\.?\\s*#?\\s*|#\\s*)[\\p{L}\\p{N}-]+';
+const AFTER_STREET = new RegExp(`^(?:${DIRECTION_AFTER}(?:\\s+${UNIT_AFTER})?|${UNIT_AFTER})(?:\\s*,.*)?$`, 'iu');
+
 /**
  * Judge fixes part 2 item C (part 2b): true when a name is a street address: a house number (digits only), one to four
  * words and a street word, and EITHER the street word is followed by a comma, OR the name ends with a two-letter state
@@ -263,6 +302,9 @@ export function isStreetAddress(name, ctx = {}) {
   const [, number, , street, rest] = m;
   const after = rest.trim();
   if (/^,/u.test(after)) return true;
+  // Part 2c item 8: a direction or a unit after the street word is still the address ("2100 8th Ave S",
+  // "4500 Harding Pike Suite 200", "123 Main Street #4"), whatever the house number.
+  if (after !== '' && AFTER_STREET.test(after)) return true;
   const lastWord = text.split(/\s+/u).at(-1) ?? '';
   if (after !== '' && (/^\d{5}(?:-\d{4})?$/u.test(lastWord) || (/^[A-Z]{2}$/u.test(lastWord) && US_STATE_CODES.has(lastWord)))) return true;
   const city = nameWords(ctx?.city);

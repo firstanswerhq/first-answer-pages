@@ -98,7 +98,8 @@ function firstNumberedList(answer) {
       state = 'in';
     } else if (num !== last + 1) break;
     last = num;
-    out.push([num, normalizeForMatch(prepLine(raw))]);
+    const shown = prepLine(raw);
+    out.push([num, normalizeForMatch(shown), shown]);
   }
   return out;
 }
@@ -108,20 +109,22 @@ function firstNumberedList(answer) {
  * numbered list, or one of its stored names sits at a different number in the text than in the stored list (with
  * the owner's stored place counted in).
  */
-function placesFor(a, names, ownKey, spellings = [], addressKeys = []) {
+function placesFor(a, names, ownKey, spellings = [], addressKeys = [], ctx = {}) {
   const raw = firstNumberedList(a.answer);
   if (raw.length === 0) return null;
   // Judge fixes part 2 item B: a second spelling of a business already in the list ("1. Perenn ... 3. Perenn Bakery")
   // is the same entry, so it is left out and the places after it move up. Part 2b item C: so is a street address.
+  // Part 2c item 6: an address line is found in the text itself too, whether or not it is in the stored list.
   const seenGroups = new Set();
   const list = [];
   let skipped = 0;
   // The longest spelling first, so "Ace Plumbing Supply" is never read as a second "Ace Plumbing".
   const byLength = [...spellings].sort((x, y) => y.key.length - x.key.length);
   let ownSkippedBefore = null;
-  for (const [num, text] of raw) {
-    if (ownSkippedBefore === null && ownKey && startsWithName(text, ownKey)) ownSkippedBefore = skipped;
-    if (addressKeys.some(k => startsWithName(text, k))) {
+  for (const [num, text, shown] of raw) {
+    const own = Boolean(ownKey) && startsWithName(text, ownKey);
+    if (ownSkippedBefore === null && own) ownSkippedBefore = skipped;
+    if (!own && (addressKeys.some(k => startsWithName(text, k)) || isStreetAddress(lineName(shown), ctx))) {
       skipped += 1;
       continue;
     }
@@ -134,9 +137,20 @@ function placesFor(a, names, ownKey, spellings = [], addressKeys = []) {
     list.push([num - skipped, text]);
   }
   const numberOf = key => list.find(([, text]) => startsWithName(text, key))?.[0];
-  // Part 2b item C: the owner's place moves up too, past an address or a second spelling before it.
-  const ownAt = a.named === true && Number.isInteger(a.position) && a.position >= 1
-    ? a.position - 1 - (ownSkippedBefore ?? 0) : Infinity;
+  // Part 2b item C: the owner's place moves up too, past an address or a second spelling before it. Part 2c item 6:
+  // when the owner's line is in the list, its place is read there; the stored place must agree with it, counted
+  // either before or after the left-out lines.
+  let ownAt = Infinity;
+  if (a.named === true && Number.isInteger(a.position) && a.position >= 1) {
+    const fromStored = [a.position - 1 - (ownSkippedBefore ?? 0), a.position - 1];
+    const ownNumber = ownKey ? numberOf(ownKey) : undefined;
+    if (ownNumber !== undefined) {
+      if (!fromStored.includes(ownNumber - 1)) return null;
+      ownAt = ownNumber - 1;
+    } else {
+      ownAt = fromStored[0];
+    }
+  }
   const places = new Map();
   for (let idx = 0; idx < names.length; idx += 1) {
     const { key } = names[idx];
@@ -145,12 +159,11 @@ function placesFor(a, names, ownKey, spellings = [], addressKeys = []) {
     if (number === undefined || number !== place + 1) return null;
     places.set(key, place);
   }
-  if (Number.isFinite(ownAt) && ownKey) {
-    const ownNumber = numberOf(ownKey);
-    if (ownNumber !== undefined && ownNumber !== ownAt + 1) return null;
-  }
   return places;
 }
+
+/** Part 2c item 6: the name part of a list line ("4500 Harding Pike - big shop" is "4500 Harding Pike"). */
+const lineName = text => String(text ?? '').split(/\s+[-\u2013\u2014]\s+|:\s|\s\(/u)[0].trim();
 
 // The owner test (`isOwnerName`, review 5 item A6: equal, or one letter added, taken out or two neighbors swapped,
 // in any trade) is in competitor-name.js, shared with the "Who AI named" table.
@@ -205,7 +218,7 @@ export function namedCompetitors(grade) {
       seen.add(gid);
       names.push({ name, gid, key });
     }
-    return { a, names, places: unreadable || isCautious(a.answer) ? null : placesFor(a, names, ownKey, spellings, addressKeys) };
+    return { a, names, places: unreadable || isCautious(a.answer) ? null : placesFor(a, names, ownKey, spellings, addressKeys, ctx) };
   });
 
   const rows = new Map();

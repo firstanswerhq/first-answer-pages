@@ -562,7 +562,8 @@ test('V53: a provider stays on the "still answering" list until all of its pendi
   await until(async () => (await storedGrade(env, id)).ai.filter(a => a.provider === 'chatgpt').length >= 2, 'the first extra answer');
   assert.deepEqual(env.ctx.grader.secondPending(id), ['chatgpt'], 'still listed while its other answer is coming');
   const waiting = await (await get(env, `/grade/${id}`)).text();
-  assert.ok(waiting.includes('ChatGPT is still answering. This page updates by itself.'));
+  // Judge fixes part 2c item 2: its first answer is on the page and its other answers are pending (part 2 item E).
+  assert.ok(waiting.includes('ChatGPT is still answering the other questions. This page updates by itself.'));
   assert.ok(waiting.includes('<noscript><meta http-equiv="refresh"'));
 
   // After the last answer arrives the list is empty and every answer is on the report.

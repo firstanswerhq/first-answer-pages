@@ -8,7 +8,7 @@
 
 import { plainName } from './text-clean.js';
 import { nameTokens } from './health-compare.js';
-import { isShortOwnerName } from './answer-names.js';
+import { isShortOwnerName, isShorterName } from './answer-names.js';
 
 const NAMED_ENTITIES = Object.freeze({
   amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ', rsquo: '\u2019', lsquo: '\u2018', ldquo: '\u201C',
@@ -187,5 +187,8 @@ export function isOwnerName(name, owner, ctx = {}) {
   if (a === '' || b === '') return false;
   // Judge fixes part 2 item A: the owner's name written shorter ("Hyde Brothers" for "Hyde Brothers Booksellers").
   // `ctx` holds the typed city and state, so "South Nashville" in Nashville is a place, never the owner.
+  // Part 2c item 10: for an answer name with fewer words than the owner's, the shorter-name rules are the whole test
+  // (the same name written without spaces still counts), as in the answer reader.
+  if (isShorterName(name, owner)) return a === b || isShortOwnerName(name, owner, ctx);
   return a === b || oneLetterApart(a, b) || isShortOwnerName(name, owner, ctx);
 }

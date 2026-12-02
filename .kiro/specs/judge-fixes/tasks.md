@@ -63,4 +63,18 @@ Read `.kiro/steering/rebuild.md` first: the terminal on this laptop returns no o
 - [x] 7. The "escaped wherever printed" test now checks the escaped form is on the report, in the business label and on the print page, the raw form is not, and a CSV cell with a comma is quoted. Code unchanged. Updated: "judge 3: the typed address is escaped wherever it is printed".
 - [x] 8. The description drops a trailing period on the service, adds no second "in {City}", and never says the state twice (`place`, `plainDescription` in `fix-kit.js`). The 300 character path limit counts decoded characters. Relative links resolve against the page that was read (`internalPages` in `health-signals.js`). Tests: "judge 1b-8" in `test/judge-fixes-1.test.js`.
 
+## Part 2c (fixes-2026-12-01-part2c.md)
+
+- [x] 1. The "didn't answer" sentences print the assistant's name escaped and a plain apostrophe, as before part 2 (`noAnswerLine(h(label), ...)` in `grade-html.js`). `test/grade-load.test.js` V46 passes unchanged. Updated: `test/judge-fixes-1.test.js` (`MISSED`, `showsMissed`) and the item E tests in `test/judge-fixes-2.test.js`, whose "not shown" checks look for both spellings.
+- [x] 2. Updated `test/grade-load.test.js` V53 to "ChatGPT is still answering the other questions. This page updates by itself." The page is unchanged.
+- [x] 3. Updated `test/stamp-display.test.js` "tamper check note" to "This isn&#39;t proof of ownership.", as printed.
+- [x] 4. Updated `test/grade-reader-notes.test.js` V213 to compare the sentence as the page prints it, in all four places.
+- [x] 5. A named answer whose list can't be read from its text puts the business at its stored place among the stored names, then the same rules run. The number is the rows printed, the place is among those rows, and the CSV order matches. `answerRows` moved to the new `server/lib/answer-rows.js`, and the Checking page's step line uses `listedCount` from it. Tests: "part 2c 5".
+- [x] 6. "The other businesses AI named" finds address lines in the answer text, and reads the owner's place from its own line when it is there. "Ace Drains" is first again, and the two Perenn spellings are one entry at place 1. Tests: "part 2c 6".
+- [x] 7. An assistant that answered nothing is told once, in the top AI section. Under a question in "Every answer" only "didn't answer this question in time" is printed, and never for question 1. Tests: "part 2c 7" (two).
+- [x] 8. A direction or a unit after the street word is still an address (`AFTER_STREET` in `answer-names.js`). A state code counts only in capitals. Tests: "part 2c 8".
+- [x] 9. Two names with the same number of words never merge unless equal; the doubled letter is allowed only in the one-word rule; "coffee" is on the closed list. The never pairs now include names of the same length and a name plus one word that isn't on the list. Tests: "part 2c 9". Updated: "judge B: the merges that must happen" (Hollister / Holister no longer merges; Frothy Monkey / Frothy Monkey Coffee does).
+- [x] 10. The street words joined the place last-word list. "Main Street", "Nolensville Pike" and "Bell Road" are in the "must NOT" table. For a shorter answer name, `isOwnerName` now uses only the shorter-name rules, and the test checks the reader's "named" and `isOwnerName` for every row.
+- [x] 11. The print step says "invoice" (already restored in part 2b, now tested). A locked report with an assistant still pending shows the plain "still answering" notice. `createNameGroups` cleans each name once and compares it only with the groups that could take it. Tests: "part 2c 11" (three).
+
 - [ ] Run the full suite in the cloud.

@@ -37,6 +37,7 @@ import { sitemapAddress } from './sitemap-read.js';
 import { PLACES_ERROR_REASON } from './places.js';
 import { cleanPreparedBy } from './agency-report.js';
 import { BING_ERROR_REASON } from './azure-maps.js';
+import { listedCount } from './answer-rows.js';
 
 // ---- constants -------------------------------------------------------------------
 
@@ -1979,8 +1980,10 @@ export function createGrader({
         if (outcome.asked < outcome.planned) cut = { planned: outcome.planned, asked: outcome.asked };
       } else {
         const first = main[0];
-        finding = first && first.total > 0
-          ? `${providerLabel(first.provider)} listed ${first.total} business${first.total === 1 ? '' : 'es'}`
+        // Part 2c item 5: the same number the report prints under the answer (`listedCount`), not the raw list.
+        const n = first && first.total > 0 ? listedCount(first, input) : 0;
+        finding = n > 0
+          ? `${providerLabel(first.provider)} listed ${n} business${n === 1 ? '' : 'es'}`
           : 'Read the AI answer';
       }
       await step(3, state, finding, clock.now() - t);

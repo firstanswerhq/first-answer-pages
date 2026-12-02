@@ -17,6 +17,7 @@ import { watchBlock, watchDay } from './watch-html.js';
 import { competitorReasons } from './named-competitors-html.js';
 import { listName, isOwnerName, mergeKey } from './competitor-name.js';
 import { createNameGroups, isStreetAddress } from './answer-names.js';
+import { answerRows, nameAsWritten } from './answer-rows.js';
 import {
   reviewLinkFor, reviewTemplates, smsLengthWithoutName, fitsQr, INTRO_LINE, POLICY_LINE, NO_LINK_LINE, NO_LINK_NO_SITE_LINE, foundLinkLine,
   otherSiteLine, SAVE_HELP, REMOVE_HELP, SAVED_LINE, REMOVED_LINE, REMOVED_TO_SITE_LINE, PASTE_FOR_CARD, placeholderLine, COPY_LINE, TIP_WHAT_WENT_WRONG,
@@ -327,77 +328,7 @@ function partialReason(grade) {
   return `${midSentence(grade.aiMain?.label ?? 'The assistant')} didn't answer this time, so`;
 }
 
-/**
- * The main ranked list of a named answer, read from the answer text, with the business in it, and the names
- * from separate later lists ("Other names to check:"). Null when the business cannot be found in the text
- * (an empty or cut answer, or a spelling only the second look matched): the stored numbers are used then.
- * The count and the numbered rows come from this one list. When the second look dropped some names, only
- * the names it kept (and the business) are shown.
- */
-function mainList(a, input) {
-  if (!a.named || !Number.isInteger(a.position)) return null;
-  try {
-    const { main, also } = splitLists(String(a.answer ?? ''), {
-      name: input?.name, city: input?.city, state: input?.state, service: input?.service, website: input?.website,
-    });
-    const at = main.findIndex(e => e.own);
-    if (at === -1) return null;
-    const kept = a.nameCheck?.dropped > 0 ? new Set(Array.isArray(a.competitors) ? a.competitors : []) : null;
-    const ok = e => !kept || kept.has(e.name ?? e);
-    const rows = main.filter(e => e.own || ok(e));
-    return { rows, position: rows.findIndex(e => e.own) + 1, also: also.filter(n => ok(n)) };
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Judge fixes part 2 item D: the businesses listed under one answer, the one source for every sentence that counts
- * them ("It listed 5 businesses", "It named these 4 businesses"), the rows printed under it, "Every answer", the
- * printout and the CSV. After items A to C: the owner's own names are one row, at the place of the first of them; a
- * near-misspelling or a shorter form of the owner's name is never another business; a street address is left out; two
- * spellings of one business are one row (the first one used), and the places after it move up.
- * @returns {{ ranked: boolean, rows: Array<{ own: boolean, name: string }>, position: number, also: string[] }}
- *   `ranked` when the rows are the AI's own ranked list with the business in it; `position` is 1-based, or 0.
- */
-function answerRows(a, input) {
-  const owner = String(input?.name ?? '');
-  const ctx = { city: input?.city, state: input?.state };
-  const groups = createNameGroups(ctx);
-  const seen = new Set();
-  // One listed name for another business, or '' when it is not one (or a second spelling of one already listed).
-  const other = raw => {
-    if (typeof raw !== 'string') return '';
-    if (owner.trim() !== '' && isOwnerName(raw, owner, ctx)) return '';
-    if (isStreetAddress(raw, ctx)) return '';
-    const name = listName(raw);
-    if (!name) return '';
-    const gid = groups.add(name, mergeKey(name));
-    if (seen.has(gid)) return '';
-    seen.add(gid);
-    return name;
-  };
-  const lists = mainList(a, input);
-  if (lists) {
-    const rows = [];
-    let ownShown = false;
-    for (const e of lists.rows) {
-      if (e.own) {
-        if (ownShown) continue;
-        ownShown = true;
-        const name = plainName(e.name);
-        if (name) rows.push({ own: true, name });
-        continue;
-      }
-      const name = other(e.name);
-      if (name) rows.push({ own: false, name });
-    }
-    const also = lists.also.map(other).filter(Boolean).slice(0, 5);
-    return { ranked: true, rows, position: rows.findIndex(r => r.own) + 1, also };
-  }
-  const rows = (Array.isArray(a?.competitors) ? a.competitors : []).map(other).filter(Boolean).map(name => ({ own: false, name }));
-  return { ranked: false, rows, position: 0, also: [] };
-}
+// `answerRows` and `nameAsWritten` (judge fixes part 2 item D, part 2c item 5) live in answer-rows.js.
 
 /** Judge fixes part 2 item E: true when the assistant (by its label) answered a question other than `prompt`. */
 function answeredOtherQuestion(all, label, prompt) {
@@ -512,20 +443,6 @@ function answerBlock(a, input = null) {
   return `${a.provider === 'mock' ? '<p class="hint">Demo answer (no AI connected)</p>\n  ' : ''}<details><summary>See the full answer</summary><blockquote class="grade-answer seance-answer">${markedAnswer(a, input)}</blockquote></details>`;
 }
 
-/** The business's name as the AI wrote it in the answer, or the name the owner typed. */
-function nameAsWritten(a, input) {
-  const typed = String(input?.name ?? '');
-  try {
-    const listed = listedNames(String(a.answer ?? ''), input);
-    const mine = listed[a.position - 1];
-    if (mine && mine.own && mine.name) return mine.name;
-    const any = listed.find(e => e.own);
-    if (any && any.name) return any.name;
-  } catch {
-    // fall back to the typed name
-  }
-  return typed;
-}
 
 /**
  * The businesses an answer listed. With a position: every name in the AI's order, numbered as the AI
@@ -656,7 +573,7 @@ function severalAnswers(answers, input, now, cut = null) {
 }
 
 /** The AI part of the free report. */
-function aiFree(grade, { googleLive, requester, now, secondPending = [] }) {
+function aiFree(grade, { googleLive, requester, now, secondPending = [], locked = false }) {
   const all = aiOf(grade);
   const prompt = freeQuestion(grade.input);
   // The free answers are the main answers to the first main answer's own question. Nothing here compares with
@@ -723,11 +640,14 @@ function aiFree(grade, { googleLive, requester, now, secondPending = [] }) {
     .map(m => providerLabel(m.provider)))]
     .filter(label => !pendingLabels.has(label));
   // Judge fixes part 2 item E: one that answered other questions but not this one "didn't answer this question in time".
-  for (const label of missed) parts.push(`<p class="hint">${h(noAnswerLine(label, answeredOtherQuestion(all, label, askedPrompt)))}</p>`);
+  // Part 2c item 1: the name is escaped, the fixed words keep a plain apostrophe (as before part 2).
+  for (const label of missed) parts.push(`<p class="hint">${noAnswerLine(h(label), answeredOtherQuestion(all, label, askedPrompt))}</p>`);
   // The script (and the no-script refresh) reloads the page while this note shows; it goes away when they arrive.
   // Judge fixes part 2 item E: the free view shows only the first question, so an assistant whose answer to it is on the
   // page is not named as still answering here (its other questions are in "Every answer").
-  const answeredHere = new Set(seconds.map(s => providerLabel(s.provider)));
+  // Part 2c item 11: on a locked report "Every answer" isn't shown, so an assistant still answering the other questions
+  // is named here with the plain notice (without saying which questions), and the reload always has a line saying why.
+  const answeredHere = new Set(locked ? [] : seconds.map(s => providerLabel(s.provider)));
   const waitingOn = [...new Set(secondPending.map(providerLabel))].filter(label => !answeredHere.has(label));
   if (waitingOn.length > 0) {
     parts.push(`<p class="notice" role="status" data-grade-rechecking>${h(`${joinAnd(waitingOn)} ${waitingOn.length === 1 ? 'is' : 'are'} still answering. This page updates by itself.`)}</p>`);
@@ -1150,9 +1070,12 @@ function answersSection(grade, { now, secondPending = [] } = {}) {
     const heading = question ? `<strong>${h(question)}</strong>` : '';
     // 13.3: the evidence for each answer, right under the question it answers.
     // Judge fixes part 2 item E: who didn't answer this question in time, under the question itself.
+    // Part 2c item 7: said once. One that answered nothing is told once, in the top AI section; under a question only
+    // "didn't answer this question in time" is printed, and never for the first question, which the top section covers.
     const missedHere = missedFor(p)
       .filter(lbl => !entries.some(a => providerLabel(a.provider) === lbl))
-      .map(lbl => `\n      <p class="hint">${h(noAnswerLine(lbl, answeredOtherQuestion(all, lbl, p)))}</p>`).join('');
+      .filter(lbl => p !== firstPrompt && answeredOtherQuestion(all, lbl, p))
+      .map(lbl => `\n      <p class="hint">${noAnswerLine(h(lbl), true)}</p>`).join('');
     return `<li>${heading}${entries.map(a => `
       <p>${label(a)}: ${h(outcome(a, grade.input))}</p>
       <p class="hint grade-evidence">${h(evidence(a, providerLabel(a.provider)))}</p>
@@ -1721,7 +1644,7 @@ function reportPageHtml(storedGrade, opts = {}) {
   const body = `<section class="grade-report">
 ${top}${jumps ? `\n${jumps}` : ''}
 ${afterTop}
-${aiFree(grade, { googleLive, requester, now, secondPending })}
+${aiFree(grade, { googleLive, requester, now, secondPending, locked: !full })}
 ${claim}
 ${searchPreview(grade)}
 ${groupLines(grade, s)}
