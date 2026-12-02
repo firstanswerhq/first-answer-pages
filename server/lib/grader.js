@@ -38,7 +38,7 @@ import { PLACES_ERROR_REASON } from './places.js';
 import { cleanPreparedBy } from './agency-report.js';
 import { BING_ERROR_REASON } from './azure-maps.js';
 import { listedCount } from './answer-rows.js';
-import { shortNameVeto, isShorterName, nameWords } from './answer-names.js';
+import { secondLookMayAdd, nameWords } from './answer-names.js';
 
 // ---- constants -------------------------------------------------------------------
 
@@ -1374,10 +1374,10 @@ export function createGrader({
         const s = verdict.sameAs.get(name);
         // Judge fixes part 2d item 1: a name the veto rules out ("Green Hills" for "Green Hills Dental") is never added
         // back as the owner by the second look.
-        // A name shorter than the owner's was already decided by our own rules (the reader said no), so it isn't
-        // added either: the second look is for a name spelled a little differently, not for a shorter one.
+        // Part 2e item 2: a shorter name may still be added back, unless the veto rules it out or the owner's name adds
+        // two or more distinctive words ("Hyde" for "Hyde Brothers Booksellers").
         if (typeof s === 'number' && s >= NAMED_ABOVE && looksLikeSameName(name, business)
-          && !shortNameVeto(name, business.name, business) && !isShorterName(name, business.name)) {
+          && secondLookMayAdd(name, business.name, business)) {
           added = name;
           break;
         }

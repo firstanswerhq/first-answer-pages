@@ -1149,3 +1149,20 @@ test('part 2d 6: ", USA" at the end and a full state name before the ZIP code ar
   assert.equal(g.found.address, '');
   assert.equal(g.found.phone, '', 'not its phone');
 });
+
+// ---- judge fixes part 2e, item 4: "your page" never rewords the website's own title -----------------------------------
+
+test('part 2e 4: a page title quoted in a detail keeps "home page" on the report, the printout and the CSV', async () => {
+  const titled = LOCAL.replace('<title>Zephyr Plumbing | Plumbers in Nashville, TN</title>', '<title>Welcome to the home page of Zephyr Plumbing</title>');
+  const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/nashville/': { text: titled } }));
+  const g = await check(await startEnv({ site }), atLocal('https://zephyr.example/nashville/'));
+  assert.equal(g.found.pageRead, true);
+  const quoted = 'Your title is &quot;Welcome to the home page of Zephyr Plumbing&quot;.';
+  for (const [name, text] of [['report', reportPage(g, { leadGate: false })], ['print', printPage(g, {})]]) {
+    assert.ok(text.includes(quoted), name);
+    assert.equal(text.includes('Welcome to your page'), false, name);
+  }
+  const csv = reportCsvFor(g);
+  assert.ok(csv.includes('Welcome to the home page of Zephyr Plumbing'));
+  assert.equal(csv.includes('Welcome to your page'), false);
+});

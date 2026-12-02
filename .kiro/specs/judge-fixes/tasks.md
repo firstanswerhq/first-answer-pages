@@ -88,4 +88,12 @@ Read `.kiro/steering/rebuild.md` first: the terminal on this laptop returns no o
 - [x] 7. The "address takes no place" test asserts that the place and the count exist, then their values (no `if`).
 - [x] 8. The description, the page title and the summary share `serviceAndPlace` in `fix-kit.js`: trailing punctuation is dropped, a service that already ends with the city (with or without the state) gets no second place, and "Washington, D.C." with DC is "Washington, DC". Tests: "part 2d 8" (two) in `test/judge-fixes-1.test.js`.
 
+## Part 2e (fixes-2026-12-02-part2e.md)
+
+- [x] 1. "part 2c 5" in `test/judge-fixes-2.test.js` reads the answer's data row, never the CSV heading row. Test only.
+- [x] 2. A sure second look may add a shorter name back as the owner unless the veto rules it out, or the owner's name adds two or more words that aren't trade, food or generic words, "and", "of", "at", "in", city or state words, or a neighborhood at the end (`secondLookMayAdd` in `answer-names.js`, used in `grader.js`). The typed service doesn't count, and "booksellers" isn't a trade word here, so "Hyde" stays out. "firm", "company" and "home" are generic words now, and "PLLC" is a legal ending. All nine rows pass, Hattie B's included. Tests: "part 2e 2", plus "Merridee's" and "Parnassus" as named rows in `test/grade-lead.test.js`.
+- [x] 3. The answer reader treats a name that differs from the owner's only by an apostrophe (straight or curly, present or missing) as the owner. Tests: "part 2e 3" (four names, both directions).
+- [x] 4. `pageWords` never rewords text inside quotes, so a page title quoted in a detail keeps "home page". Tests: "part 2e 4" (report, printout, CSV).
+- [x] 5. When the service already names the city, the sentence and the summary keep the typed city's capitals, and the state code is in capitals (only as the last word). Tests: "part 2e 5". Updated: `test/judge-fixes-1.test.js` "judge 1b-8" and "part 2d 8" now expect "bakery in Franklin." and "bakery in Franklin, TN.".
+
 - [ ] Run the full suite in the cloud.

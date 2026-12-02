@@ -914,9 +914,15 @@ function textMatches(answer, prep) {
   return prep.candidates.some(c => c && padded.includes(` ${c} `));
 }
 
+/** Part 2e item 3: a name with every apostrophe (straight or curly) taken out, for comparing. */
+const withoutApostrophes = s => normalizeForMatch(String(s ?? '').replace(/['`\u2018\u2019\u02BC]/gu, ''));
+
 function entryMatches(entry, prep) {
   const key = normalizeForMatch(entry);
   if (!key) return false;
+  // Judge fixes part 2e item 3: a name that differs from the owner's only by an apostrophe ("Joes Pizza", "Joe's
+  // Pizza") is the owner, the same as the report's owner check says.
+  if (prep.ownerName && withoutApostrophes(entry) === withoutApostrophes(prep.ownerName)) return true;
   // Judge fixes part 2d item 1: when the answer's name is SHORTER than the owner's, it is the owner when the older
   // rules below say so OR the shorter-name rule does ("Hiller", "Hyde Brothers"), unless the veto rules it out
   // ("Green Hills" for "Green Hills Dental", "Home Depot" for "Home Depot Pro").

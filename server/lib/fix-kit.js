@@ -92,6 +92,24 @@ const plainWords = t => String(t ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu
  * is dropped from the service ("bakery." and "bakery!" are "bakery"); when the service already ends with the city,
  * with or without the state ("bakery in Franklin, TN"), the place isn't added again (`at` is '').
  */
+/**
+ * Judge fixes part 2e item 5: in a service that already names the place ("bakery in franklin, tn"), the words of the
+ * typed city keep the city's capitals and the state code is in capitals ("bakery in Franklin, TN").
+ */
+function keepPlaceCaps(text, city, state) {
+  const forms = new Map();
+  for (const w of String(cityWithoutState(city, state) ?? '').split(/\s+/u)) if (w) forms.set(w.toLowerCase(), w);
+  const st = String(state ?? '').trim();
+  const tokens = String(text).split(' ');
+  return tokens.map((token, i) => {
+    const core = token.replace(/[,;:!?)]+$/u, '');
+    // The state code only as the last word, so "in" is never read as Indiana.
+    const form = i === tokens.length - 1 && st && core.toLowerCase() === st.toLowerCase()
+      ? st.toUpperCase() : forms.get(core.toLowerCase());
+    return form ? `${form}${token.slice(core.length)}` : token;
+  }).join(' ');
+}
+
 function serviceAndPlace(service, city, state) {
   const svc = String(service ?? '').replace(/[\s.!?,;:]+$/u, '');
   const where = place(city, state);
@@ -125,7 +143,7 @@ export function suggestedSummary(found) {
   const where = place(f.city, f.state);
   const sp = serviceAndPlace(f.service, f.city, f.state);
   let s = f.name;
-  if (sp.svc) s += `: ${serviceInSentence(sp.svc)}`;
+  if (sp.svc) s += `: ${sp.at ? serviceInSentence(sp.svc) : keepPlaceCaps(serviceInSentence(sp.svc), f.city, f.state)}`;
   const at = sp.svc ? sp.at : where;
   if (at) s += `${sp.svc ? ' in' : ':'} ${at}`;
   s += '.';
@@ -434,7 +452,8 @@ export function plainDescription(found) {
   // read "bakery in ..."), and a service that already ends with the city, with or without the state ("bakery in
   // Franklin, TN"), gets no second place (`serviceAndPlace`, shared with the page title and summary).
   const sp = serviceAndPlace(p.service, p.city, p.state);
-  const svc = safe(p.service) && sp.svc ? serviceInSentence(sp.svc) : '';
+  const inSentence = sp.svc ? serviceInSentence(sp.svc) : '';
+  const svc = safe(p.service) && sp.svc ? (sp.at ? inSentence : keepPlaceCaps(inSentence, p.city, p.state)) : '';
   const svcAt = sp.at ? at : '';
   const area = otherArea(found, p.city, where);
   const areaLine = area && safe(area) ? `Serving ${area}.` : '';

@@ -186,7 +186,8 @@ test('judge 1b-8: the description sentence: no period before "in", no second cit
   const base = { name: 'A Little Loving Care', city: 'Franklin', state: 'TN' };
   assert.equal(plainDescription({ ...base, service: 'bakery.' }), 'A Little Loving Care: bakery in Franklin, TN.');
   assert.equal(gbpDescription({ ...base, service: 'bakery.' }), 'A Little Loving Care: bakery in Franklin, TN.');
-  assert.equal(plainDescription({ ...base, service: 'bakery in franklin' }), 'A Little Loving Care: bakery in franklin.');
+  // Part 2e item 5: the city keeps its capitals.
+  assert.equal(plainDescription({ ...base, service: 'bakery in franklin' }), 'A Little Loving Care: bakery in Franklin.');
   assert.equal(plainDescription({ ...base, city: 'Franklin, TN', service: 'bakery' }), 'A Little Loving Care: bakery in Franklin, TN.');
   assert.equal(faqPairs({ ...base, city: 'Franklin, TN', service: 'bakery' })[0].answer, 'A Little Loving Care: bakery in Franklin, TN.');
   // Only the city at the end counts, and only the typed state is dropped from the city.
@@ -220,7 +221,8 @@ import { suggestedTitle } from '../server/lib/fix-kit.js';
 
 test('part 2d 8: the description: trailing punctuation, a service that names the place, a city with its state', () => {
   const base = { name: 'A Little Loving Care', city: 'Franklin', state: 'TN' };
-  assert.equal(plainDescription({ ...base, service: 'bakery in Franklin, TN' }), 'A Little Loving Care: bakery in franklin, TN.');
+  // Part 2e item 5: the city keeps its capitals.
+  assert.equal(plainDescription({ ...base, service: 'bakery in Franklin, TN' }), 'A Little Loving Care: bakery in Franklin, TN.');
   assert.equal(plainDescription({ ...base, service: 'bakery!' }), 'A Little Loving Care: bakery in Franklin, TN.');
   assert.equal(plainDescription({ ...base, service: 'bakery?!' }), 'A Little Loving Care: bakery in Franklin, TN.');
   assert.equal(plainDescription({ name: 'Capital Cakes', city: 'Washington, D.C.', state: 'DC', service: 'bakery' }), 'Capital Cakes: bakery in Washington, DC.');
@@ -232,4 +234,16 @@ test('part 2d 8: the suggested page title follows the same three rules', () => {
   assert.equal(suggestedTitle({ ...base, service: 'bakery in Franklin, TN' }), 'A Little Loving Care | Bakery in Franklin, TN');
   assert.equal(suggestedTitle({ ...base, city: 'Franklin, TN', service: 'bakery' }), 'A Little Loving Care | Bakery in Franklin, TN');
   assert.equal(suggestedTitle({ name: 'Capital Cakes', city: 'Washington, D.C.', state: 'DC', service: 'bakery' }), 'Capital Cakes | Bakery in Washington, DC');
+});
+
+// ---- part 2e, item 5: the description keeps the city's capitals -------------------------------------------------------
+
+test('part 2e 5: a service that names the city keeps the city and state capitals, in the sentence and the summary', () => {
+  const base = { name: 'A Little Loving Care', city: 'Franklin', state: 'TN' };
+  assert.equal(plainDescription({ ...base, service: 'bakery in franklin, tn' }), 'A Little Loving Care: bakery in Franklin, TN.');
+  assert.equal(plainDescription({ ...base, city: 'St. Louis', state: 'MO', service: 'bakery in st. louis' }), 'A Little Loving Care: bakery in St. Louis.');
+  assert.equal(plainDescription({ ...base, service: 'plumbers in nashville and franklin' }), 'A Little Loving Care: plumbers in nashville and Franklin.');
+  assert.ok(suggestedSummary({ ...base, service: 'bakery in franklin, tn' }).startsWith('A Little Loving Care: bakery in Franklin, TN.'));
+  // A state code that is also a word ("IN") is only capitalized as the last word.
+  assert.equal(plainDescription({ name: 'Hyde Brothers', city: 'Fort Wayne', state: 'IN', service: 'books in fort wayne' }), 'Hyde Brothers: books in Fort Wayne.');
 });

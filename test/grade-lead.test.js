@@ -891,7 +891,11 @@ test('part 2d 1: with the second look on, a "must NOT" short name is never added
     assert.equal(a.named, false, `${said} / ${owner}`);
     assert.equal(a.nameCheck?.addedNamed ?? false, false, `${said}: not added back`);
   }
-  for (const [said, owner, service] of [['Hiller', 'Hiller Plumbing, Heating, Cooling & Electrical', 'plumbers'], ['Perenn', 'Perenn Bakery', 'bakery']]) {
+  for (const [said, owner, service] of [
+    ['Hiller', 'Hiller Plumbing, Heating, Cooling & Electrical', 'plumbers'], ['Perenn', 'Perenn Bakery', 'bakery'],
+    // Part 2e item 2: a sure second look adds these shorter names back as the owner.
+    ["Merridee's", "Merridee's Breadbasket", 'bakery'], ['Parnassus', 'Parnassus Books', 'bookstore'],
+  ]) {
     const env = await startEnv({ assistantProvider: stubAssistant(`1. Ledger Lane\n2. ${said}`), nameChecker: sure() });
     const id = await startGrade(env, { ...NO_SITE, name: owner, service });
     const a = (await readJson(env, 'grades.json', [])).find(x => x.id === id).ai[0];

@@ -677,7 +677,8 @@ test('part 2c 5: the fallback list counts the rows printed, with the owner at it
     assert.ok(html.includes(rows), `${name}: the 3 rows, the owner 2nd`);
   }
   // The CSV puts the names in the same order as the page.
-  const line = reportCsvFor(g).split('\r\n').find(l => l.includes(',answer,'));
+  // Part 2e item 1: the answer's data row, never the heading row (which also holds ",answer,").
+  const line = reportCsvFor(g).split('\r\n').slice(1).find(l => l.includes(',answer,'));
   assert.ok(line.includes('Perenn Plumbing; Zephyr Plumbing; Ridge Drains'), line);
   assert.equal(line.includes('Plumbing; 4500 Harding Pike'), false, 'no address in the businesses cell');
   // The Checking page's step line uses the same count.
@@ -792,4 +793,44 @@ test('part 2d 2: one business, one spelling on a report: its list, its summary l
   const csv = reportCsvFor(g);
   assert.equal(/Perenn Bakery; Ridge Cafe/u.test(csv), false);
   assert.ok(csv.includes('Perenn; Ridge Cafe'));
+});
+
+// ---- part 2e (2026-12-02) ----------------------------------------------------------------------------------------------
+
+import { secondLookMayAdd } from '../server/lib/answer-names.js';
+
+test('part 2e 2: a sure second look may add these shorter names back; never a "must NOT" row', () => {
+  for (const [said, owner, ctx] of [
+    ["Merridee's", "Merridee's Breadbasket", { ...NASHVILLE, service: 'bakery' }],
+    ['Parnassus', 'Parnassus Books', { ...NASHVILLE, service: 'bookstore' }],
+    ['Dozen', 'Dozen Bakery', { ...NASHVILLE, service: 'bakery' }],
+    ["Hattie B's", "Hattie B's Hot Chicken", { ...NASHVILLE, service: 'restaurant' }],
+    ['Midas', 'Midas of Memphis', { city: 'Memphis', state: 'TN', service: 'auto repair' }],
+    ['Great Clips', 'Great Clips Cool Springs', { city: 'Franklin', state: 'TN', service: 'hair salon' }],
+    ['Rob Hardin Law', 'Rob Hardin Law Firm, PLLC', { ...NASHVILLE, service: 'lawyer' }],
+    ['Lee Company', 'Lee Company Home Services', { ...NASHVILLE, service: 'hvac' }],
+    ['Perenn', 'Perenn Bakery', { ...NASHVILLE, service: 'cafe' }],
+  ]) assert.equal(secondLookMayAdd(said, owner, ctx), true, `${said} / ${owner}`);
+  for (const [said, owner] of NOT_OWNER_ROWS) {
+    assert.equal(secondLookMayAdd(said, owner, ctxFor(owner)), false, `must NOT: ${said} / ${owner}`);
+  }
+  assert.equal(secondLookMayAdd('Zephyr Plumbng', 'Zephyr Plumbing', NASHVILLE), true, 'not shorter: as before');
+});
+
+test('part 2e 3: an apostrophe left out or added is still the owner, for the reader and the report alike', () => {
+  for (const [a, b, service] of [
+    ["Joe's Pizza", 'Joes Pizza', 'pizza'], ["Muddy's Bake Shop", 'Muddys Bake Shop', 'bakery'],
+    ["Merridee's Breadbasket", 'Merridees Breadbasket', 'bakery'], ["Hattie B's Hot Chicken", 'Hattie Bs Hot Chicken', 'restaurant'],
+  ]) {
+    for (const [owner, said] of [[a, b], [b, a]]) {
+      const input = { name: owner, ...NASHVILLE, service, website: '' };
+      const text = `1. Ridge Drains\n2. ${said}\n3. Ace Plumbing`;
+      const r = analyzeAnswer(text, input);
+      assert.equal(r.named, true, `named: ${said} for ${owner}`);
+      assert.equal(r.position, 2, `place: ${said}`);
+      assert.equal(isOwnerName(said, owner, { ...NASHVILLE, service }), true, `report check: ${said}`);
+      const html = page(grade(input, [entry(input, freeQuestion(input), text)]));
+      assert.ok(html.includes('and yours was 2nd'), `report: ${said}`);
+    }
+  }
 });

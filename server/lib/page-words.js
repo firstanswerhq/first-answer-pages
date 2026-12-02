@@ -14,7 +14,11 @@
  */
 export function pageWords(text, readPage) {
   if (readPage !== true || typeof text !== 'string') return text;
-  return text.replace(/\b(the|your) home page\b/giu, (_m, word) => (word[0] === word[0].toUpperCase() ? 'Your page' : 'your page'));
+  // Part 2e item 4: text quoted from the owner's own site inside one of our sentences (`Your title is "..."`) is never
+  // reworded; only our own words around it are. The odd pieces of the split are the quoted parts.
+  return text.split(/("[^"]*"|\u201C[^\u201D]*\u201D)/u)
+    .map((part, i) => (i % 2 === 1 ? part : part.replace(/\b(the|your) home page\b/giu, (_m, word) => (word[0] === word[0].toUpperCase() ? 'Your page' : 'your page'))))
+    .join('');
 }
 
 /** True when a Grade's input carries the display-only flag that a typed page was read (set by the report code). */

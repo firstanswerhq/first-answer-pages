@@ -17,7 +17,7 @@
 import { US_STATE_CODES } from './listing-fields.js';
 
 /** Legal endings left out before names are compared (part 2b item 0). */
-const LEGAL_TAIL = new Set(['llc', 'inc', 'co', 'corp', 'ltd', 'company']);
+const LEGAL_TAIL = new Set(['llc', 'pllc', 'inc', 'co', 'corp', 'ltd', 'company']);
 
 /**
  * Part 2b item 0, the one clean-up for names: lower case; "&" is "and"; a trailing 's is dropped ("Merridee's" is the
@@ -45,6 +45,8 @@ const GENERIC_WORDS = new Set([
   'and', 'of', 'at', 'in', 'best', 'top', 'good', 'great', 'quality', 'affordable', 'local', 'family', 'pro', 'pros',
   'professional', 'professionals', 'service', 'services', 'group', 'team', 'solutions', 'expert', 'experts', 'shop',
   'store', 'stores', 'place', 'house', 'studio', 'agency', 'office', 'associates', 'partners', 'enterprises',
+  // Part 2e item 2: "Rob Hardin Law Firm", "Lee Company Home Services".
+  'firm', 'company', 'home',
 ]);
 
 /** Trade words: what a business does (item A rule 3). The typed service's words count too. */
@@ -113,6 +115,30 @@ export function shortNameVeto(name, owner, ctx = {}) {
   if (PLACE_ENDINGS.has(short[short.length - 1])) return true;
   const said = new Set(short);
   return full.some(w => !said.has(w) && DIFFERENT_BUSINESS.has(w));
+}
+
+/** Part 2e item 2: food words count like trade words when a second look decides ("Hattie B's Hot Chicken"). */
+const FOOD_WORDS = new Set(['hot', 'chicken', 'bbq', 'barbecue', 'taco', 'tacos', 'burger', 'burgers', 'wings', 'sushi', 'donuts', 'bagels', 'biscuits']);
+
+/**
+ * Judge fixes part 2e item 2: true when a sure second look may add a name back as the owner. A name that isn't shorter
+ * than the owner's always may. A shorter one may unless the veto rules it out, or the owner's name adds two or more
+ * words that are not trade, food or generic business words, "and", "of", "at", "in", words of the typed city or
+ * state, or a neighborhood at the end ("Cool Springs"). That keeps "Hyde" (adds "brothers", "booksellers") and
+ * "State Farm" (adds "jane", "doe") out. "booksellers" names the people, so it isn't a trade word here.
+ */
+export function secondLookMayAdd(name, owner, ctx = {}) {
+  const short = nameWords(name);
+  const full = nameWords(owner);
+  if (short.length === 0 || short.length >= full.length) return true;
+  if (shortNameVeto(name, owner, ctx)) return false;
+  const said = new Set(short);
+  let added = full.filter(w => !said.has(w));
+  if (isPlaceName(added)) added = [];
+  const place = cityStateWords(ctx);
+  // The typed service doesn't count here: "Hyde" with the service "booksellers" stays out.
+  const plain = w => (TRADE_WORDS.has(w) && w !== 'booksellers') || FOOD_WORDS.has(w) || GENERIC_WORDS.has(w) || place.has(w);
+  return added.filter(w => !plain(w)).length < 2;
 }
 
 /** True when the answer's name has fewer words than the owner's (after the clean-up). */
