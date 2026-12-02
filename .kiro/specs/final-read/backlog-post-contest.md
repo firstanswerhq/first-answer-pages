@@ -36,3 +36,11 @@ From the final verification on 2026-11-30. None of these block shipping.
 - Addresses kept as businesses: "1000 Broadway", "501 Broadway Nashville", "99 Seaboard Ln", "1 Titans Way", "2 Victory Ave", "12 Public Square".
 - A one-string address in the same state but another city is still offered to the owner.
 - "Edley's" and "Edley's Bar-B-Que" stay two rows.
+
+## From the Dec 2 review of judge-fixes part 2e
+
+- The apostrophe rule covers names in a list or in bold, not a name in a plain sentence ("I'd suggest Joes Pizza.").
+- The description sentence capitalizes only the typed city ("plumbers in nashville and Franklin."); words the owner typed with a capital should keep it. A service that names a different city gives two cities.
+- The suggested page title still shows a lower-case city when the service names it.
+- A city word is capitalized wherever it appears in the service ("Mobile detailing in Mobile").
+- A page title that contains one straight double quote is still reworded by the "your page" wording.
