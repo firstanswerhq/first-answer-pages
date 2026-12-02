@@ -56,7 +56,7 @@ export function shareOfVoice(grade) {
       // Judge fixes part 2 item A: nor is the owner's name written shorter ("Hyde Brothers").
       if (isOwnerName(raw, rawOwn, ctx)) continue;
       // Judge fixes part 2 item C: a street address is never a business.
-      if (isStreetAddress(raw)) continue;
+      if (isStreetAddress(raw, ctx)) continue;
       // Review 4 item 1, review 5 item A1: answer text that is not a business name ("Rooter-Man (Avoid", "Top pick")
       // is never a row, here, in "The other businesses AI named" or in an answer's own list (one helper).
       const name = listName(raw);

@@ -44,7 +44,7 @@ import {
 import { DEFAULT_SITE_NAME } from './config.js';
 import {
   providerLabel, freeQuestion, extraQuestions, stepNames, foundOf, isSecondOpinion, schemaHours, readableHours, isPartialScore,
-  HOME_UNREADABLE, WEBSITE_UNREACHED, freeAnswersOf, scoredResults, AI_LIMIT_REACHED, AI_FAILED, typedWebsite,
+  HOME_UNREADABLE, WEBSITE_UNREACHED, freeAnswersOf, scoredResults, AI_LIMIT_REACHED, AI_FAILED, websiteShown, csvWebsite,
 } from './grader.js';
 
 const ROBOTS_META = '<meta name="robots" content="noindex, nofollow">';
@@ -369,7 +369,7 @@ function answerRows(a, input) {
   const other = raw => {
     if (typeof raw !== 'string') return '';
     if (owner.trim() !== '' && isOwnerName(raw, owner, ctx)) return '';
-    if (isStreetAddress(raw)) return '';
+    if (isStreetAddress(raw, ctx)) return '';
     const name = listName(raw);
     if (!name) return '';
     const gid = groups.add(name, mergeKey(name));
@@ -789,7 +789,7 @@ function previewCard(grade) {
     // A business that goes to its customers shows its area, never an address, even when the page has one.
     ? `<p>Serves the ${h(i.city)} area</p>`
     : `<p>Address: ${address}</p>`}
-    <p>Website: ${i.website ? h(typedWebsite(i)) : blank('Add your website')}</p>
+    <p>Website: ${i.website ? h(websiteShown(grade)) : blank('Add your website')}</p>
   </div>`;
 }
 
@@ -1196,7 +1196,7 @@ function fixKit(grade, contactEmail, { offer = true } = {}) {
   const found = foundOf(grade);
   const kit = {
     name: i.name, service: i.service, city: i.city, state: i.state,
-    phone: found.phone ?? '', website: typedWebsite(i), address: found.address ?? '', hours: readableHours(found.hours),
+    phone: found.phone ?? '', website: websiteShown(grade), address: found.address ?? '', hours: readableHours(found.hours),
   };
   // The business label wants schema.org's own hours format; free text like "Monday to Friday, 8 am to 5 pm" is left out of it.
   const labelKit = { ...kit, hours: schemaHours(found.hours), noStorefront: i.noStorefront === true, sameAs: profileLinks(grade) };
@@ -1254,13 +1254,23 @@ export function fixPackFacts(grade) {
   const noStorefront = i.noStorefront === true;
   return {
     name: i.name, service: i.service, city: i.city, state: i.state, about: i.about ?? '',
-    phone: found.phone ?? '', website: typedWebsite(i), address: noStorefront ? '' : (found.address ?? ''),
+    phone: found.phone ?? '', website: websiteShown(grade), address: noStorefront ? '' : (found.address ?? ''),
     hours: readableHours(found.hours), noStorefront, sameAs: profileLinks(grade),
   };
 }
 
 /** The plain-text download of the fix pack (`GET /grade/:id/fix-pack.txt`). */
-export const fixPackTextFor = grade => fixPackText(fixPackFacts(grade));
+export const fixPackTextFor = grade => ownPageWords(fixPackText(fixPackFacts(grade)), grade);
+
+/**
+ * Judge fixes part 1b item 6: when the check read the page the owner typed (a franchise location page, never the
+ * root), "your home page" and "the home page" say "your page" ("Not on your page", "Hours on your page"), so the owner
+ * isn't sent to change the national home page. When the root was read, the words stay as they are.
+ */
+export function ownPageWords(text, grade) {
+  if (foundOf(grade ?? {})?.pageRead !== true) return text;
+  return String(text).replace(/\b(the|your) home page\b/gi, (_m, word) => (word[0] === word[0].toUpperCase() ? 'Your page' : 'your page'));
+}
 
 /** Where each pack box goes (requirement 2; reader pass 2026-11-27). */
 export const PACK_HELP = Object.freeze({
@@ -1546,6 +1556,10 @@ function recheckBlock(grade, rechecking) {
  * }} [opts] `unlocked` is true when this visitor opened the full report; `leadGate: false` shows it to everyone.
  */
 export function reportPage(storedGrade, opts = {}) {
+  return ownPageWords(reportPageHtml(storedGrade, opts), storedGrade);
+}
+
+function reportPageHtml(storedGrade, opts = {}) {
   // One number everywhere (Requirement 26): every part of the page reads the results with the `ai-named` result
   // worked out from the stored answers by the one rule (the free question's answers only). Nothing is written.
   const grade = { ...storedGrade, results: scoredResults(storedGrade) };
@@ -1966,6 +1980,10 @@ function downloadBlock(grade) {
  * stylesheet that hides the site's menu, buttons, forms and animation. The browser's own print window saves the PDF.
  */
 export function printPage(grade, opts = {}) {
+  return ownPageWords(printPageHtml(grade, opts), grade);
+}
+
+function printPageHtml(grade, opts = {}) {
   const prepared = cleanPreparedBy(grade.preparedBy);
   // Batch 5 K4: with "Prepared by" set, the printout is the agency's: none of our sales lines, one "Powered by" line.
   const page = reportPage(grade, { ...opts, leadGate: false, agency: prepared !== '', print: true })
@@ -1990,6 +2008,10 @@ export function printPage(grade, opts = {}) {
 
 /** 13.4: the report's data as CSV: one row per health row, one per answer. The same facts as the page. */
 export function reportCsvFor(grade) {
+  return ownPageWords(reportCsvText(grade), grade);
+}
+
+function reportCsvText(grade) {
   const g = { ...grade, results: scoredResults(grade) };
   const prepared = cleanPreparedBy(grade.preparedBy) !== '';
   // K4: an agency's CSV has no sales lines of ours (no "claim it below").
@@ -1997,7 +2019,7 @@ export function reportCsvFor(grade) {
   const s = currentScore(g);
   // Batch 5 K17: the report's own columns on every row, so many clients can sit in one sheet.
   const report = {
-    business: g.input?.name ?? '', website: g.input?.websitePage || g.input?.website || '', city: g.input?.city ?? '',
+    business: g.input?.name ?? '', website: csvWebsite(g), city: g.input?.city ?? '',
     state: g.input?.state ?? '', checkDate: g.finishedAt || g.createdAt || '', score: Number.isInteger(s.score) ? s.score : null,
   };
   const groupLabel = id => GROUPS.find(x => x.id === id)?.label ?? '';
@@ -2173,7 +2195,7 @@ export function aboutPage({ contactEmail = '', userAgent = '', indexable = false
   <p>This is our free <a href="/grade">AI Visibility Check</a>. Someone types in a business name, city, state and what the business does, and a website if it has one. This page says exactly what the check does, so anyone whose website was checked can see why.</p>
   <h2>What we visit</h2>
   <ul>
-    <li>Our server visits the website once per check. It reads the home page, /robots.txt and /llms.txt. Each is read at most once per check.</li>
+    <li>Our server visits the website once per check. It reads the page you typed (your home page if you typed none), plus /robots.txt and /llms.txt. If the page you typed doesn't load, it reads your home page instead. Each is read at most once per check.</li>
     <li>It reads public pages only, on the public internet.</li>
     <li>It doesn't log in, fill in forms, run scripts or send cookies.</li>
     ${userAgent ? `<li>Our visits identify themselves as: <code>${h(userAgent)}</code></li>` : ''}

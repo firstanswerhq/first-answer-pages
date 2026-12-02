@@ -73,7 +73,7 @@ import { createBingLookup } from './lib/azure-maps.js';
 
 /** Judge fixes part 2 item H: the 404 page's second link, shown only while the AI Visibility Check is on. */
 export const NOT_FOUND_CHECK_HREF = '/grade';
-export const NOT_FOUND_CHECK_TEXT = 'Try the free AI Visibility Check';
+export const NOT_FOUND_CHECK_TEXT = 'Check if AI can find your business';
 
 export function createApp(deps = {}) {
   const config = { ...configFromEnv(process.env), ...(deps.config ?? {}) };

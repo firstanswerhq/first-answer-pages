@@ -392,7 +392,7 @@ export function createRiseRouter(ctx) {
         return sendPage(res, 422, reviewPage(found.draft, ctx.store.getCategories(), {
           missingFields: result.missingFields ?? [],
           // Judge fixes part 2 item G: "tap" and the button's own name.
-          notice: 'Please fix the highlighted fields, then tap Confirm and send for review again.',
+          notice: 'Please fix the highlighted fields, then tap Confirm again.',
         }));
       }
       if (result.status === 404) {

@@ -285,13 +285,21 @@ function textSignal(id, ok, fix, { input, facts }) {
 }
 
 /** The internal pages a site shows, from its sitemap and its links: { path, text }. */
-function internalPages({ input, facts, sitemapInfo }) {
+export function internalPages({ input, facts, sitemapInfo, found }) {
   const pages = [];
   let base;
   try {
     base = new URL(input.website);
   } catch {
     return pages;
+  }
+  // Judge fixes part 1b item 8: a relative link ("drain-cleaning" on /nashville/) is resolved against the page that was
+  // read, the typed page when the check read it; only an address on the same host is used for that.
+  if (found?.pageRead === true && typeof found.website === 'string') {
+    try {
+      const read = new URL(found.website);
+      if (read.host === base.host && read.protocol === base.protocol) base = read;
+    } catch { /* the root, as before */ }
   }
   const domain = registeredDomain(base.href);
   const add = (href, text) => {
@@ -308,10 +316,10 @@ function internalPages({ input, facts, sitemapInfo }) {
   return pages;
 }
 
-function pagePerServiceSignal({ input, facts, sitemapInfo }) {
+function pagePerServiceSignal({ input, facts, sitemapInfo, found }) {
   if (!input.website) return unknown('pagePerService', REASONS.noWebsite);
   if (!facts) return unknown('pagePerService', REASONS.unreadable);
-  const pages = internalPages({ input, facts, sitemapInfo });
+  const pages = internalPages({ input, facts, sitemapInfo, found });
   const indexReason = "Your sitemap is split into parts we didn't open, so we couldn't count your pages.";
   if (pages.length === 0) {
     return unknown('pagePerService', sitemapInfo?.isIndex ? indexReason : "We couldn't see enough of your website to tell.");
@@ -714,7 +722,7 @@ export function buildSignals(args = {}) {
     saysWhatYouDo: textSignal('saysWhatYouDo', () => textHasService(args.facts.text, input.service), saysWhatYouDoFix(input), { input, facts: args.facts ?? null }),
     saysWhereYouWork: textSignal('saysWhereYouWork', () => wholePhrase(args.facts.text, input.city), FIXES.saysWhereYouWork, { input, facts: args.facts ?? null }),
     answersQuestions: textSignal('answersQuestions', () => args.facts.faq === true || linksToQuestions(args.facts.links), FIXES.answersQuestions, { input, facts: args.facts ?? null }),
-    pagePerService: pagePerServiceSignal({ input, facts: args.facts ?? null, sitemapInfo }),
+    pagePerService: pagePerServiceSignal({ input, facts: args.facts ?? null, sitemapInfo, found: args.found }),
     recentlyUpdated: recentlyUpdatedSignal({ input, sitemapInfo, now }),
   }), websiteIds);
   part('google', () => googleSignals({ input, facts: args.facts ?? null, found: args.found, places: args.places ?? null, websiteHours: args.websiteHours, now }),

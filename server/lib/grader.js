@@ -129,7 +129,7 @@ function readWebsiteInput(text) {
   // Judge fixes part 1 item 3: on an own domain the page the owner typed (a franchise location such as
   // mrrooter.com/nashville/) is kept too, and the page-level checks read it. Scheme, host and path only: the query and
   // the #part are dropped, and a path longer than 300 characters is ignored (the home page is read).
-  const ownPage = !shared && url.pathname !== '/' && url.pathname.length <= TYPED_PATH_MAX
+  const ownPage = !shared && url.pathname !== '/' && pathChars(url.pathname) <= TYPED_PATH_MAX
     ? `${url.protocol}//${url.host}${url.pathname}` : null;
   const page = shared ? (path !== '' ? `${url.protocol}//${url.host}${path}${id}` : null) : ownPage;
   return { value: `${url.protocol}//${url.host}/`, ...(page ? { page } : {}) };
@@ -137,6 +137,18 @@ function readWebsiteInput(text) {
 
 /** Judge fixes part 1 item 3: a typed path longer than this is ignored and the home page is read. */
 export const TYPED_PATH_MAX = 300;
+
+/**
+ * Judge fixes part 1b item 8: the length of a path in decoded characters (60 accented letters are 60, not the 360 of
+ * their percent-encoded form). A path that can't be decoded counts as written.
+ */
+function pathChars(pathname) {
+  try {
+    return Array.from(decodeURIComponent(pathname)).length;
+  } catch {
+    return Array.from(String(pathname)).length;
+  }
+}
 
 /**
  * Judge fixes part 1 item 3: the page the owner typed on their own domain, as stored in `input.websitePage`, or ''.
@@ -152,7 +164,7 @@ export function typedPage(input) {
     const r = new URL(root);
     if (p.host !== r.host || p.protocol !== r.protocol) return '';
     if (SHARED_DOMAINS.has(registeredDomain(root))) return '';
-    if (p.pathname === '/' || p.pathname.length > TYPED_PATH_MAX) return '';
+    if (p.pathname === '/' || pathChars(p.pathname) > TYPED_PATH_MAX) return '';
     return `${p.protocol}//${p.host}${p.pathname}`;
   } catch {
     return '';
@@ -161,6 +173,41 @@ export function typedPage(input) {
 
 /** Judge fixes part 1 item 3: the website as the owner typed it (their page), for every place that prints it. */
 export const typedWebsite = input => typedPage(input) || (typeof input?.website === 'string' ? input.website : '');
+
+/**
+ * Judge fixes part 1b item 4: the website a report, a business label, a claim and the CSV show: the address that was
+ * read (the typed page when it loaded, else the root). Only the root or the typed page is ever shown; a Grade stored
+ * before this rule shows the typed website, as before. '' when no website was given.
+ */
+export function websiteShown(grade) {
+  const input = grade?.input ?? {};
+  const root = typeof input.website === 'string' ? input.website : '';
+  if (!root) return '';
+  const read = grade?.found?.website;
+  if (typeof read === 'string' && read !== '' && (read === root || read === typedPage(input))) return read;
+  return typedWebsite(input);
+}
+
+/**
+ * Judge fixes part 1b item 4: the CSV's website: the address that was read. A page on a shared host (a Facebook page)
+ * is kept, since that page is the business; a posted page value that was ignored (an `http:` page beside an `https:`
+ * website, a page on another host) never is.
+ */
+export function csvWebsite(grade) {
+  const input = grade?.input ?? {};
+  const root = typeof input.website === 'string' ? input.website : '';
+  const page = typeof input.websitePage === 'string' ? input.websitePage : '';
+  if (root && page && SHARED_DOMAINS.has(registeredDomain(root))) {
+    try {
+      const p = new URL(page);
+      const r = new URL(root);
+      if (p.protocol === r.protocol && p.host === r.host) return page;
+    } catch {
+      // an unreadable page value is never printed
+    }
+  }
+  return websiteShown(grade);
+}
 
 /**
  * Clean and check the grade form. Direction-flipping marks and control
@@ -225,6 +272,12 @@ export function sameBusinessInput(earlier, next) {
       return a === b;
     }
     if (registeredDomain(earlier.website) !== domain) return false;
+    // Judge fixes part 1b item 2: two different typed pages on one own-domain host (zephyr.example/nashville/ and
+    // zephyr.example/memphis/) are two businesses, and so are the root and a page on that host. The same typed page
+    // twice is the same business. (Older inputs with no typed page compare as the root, as before.)
+    const pageA = typedPage(next);
+    const pageB = typedPage(earlier);
+    if ((pageA || pageB) && hostKey(wanted) === hostKey(earlier.website) && pageKey(pageA) !== pageKey(pageB)) return false;
     // Batch 3 X5 (owner decision): the same website AND (the same host, or the same city and state). Franchise
     // locations on their own subdomains in other cities (nashville.x.com and memphis.x.com) are different businesses;
     // another page of the same host (zephyr.example/about) is the same one. The host ignores www. and m.
@@ -841,19 +894,30 @@ const PHONE_IN_TEXT = /\(?\d{3}\)?[\s.\-\u2013]+\d{3}[\s.\-\u2013]\d{4}/g;
 // ---- what the scan found on the website ---------------------------------------------------
 
 /** Phone, hours and address from the page: the business label first, then tap-to-call links, then the text. */
-function foundFromFacts(facts, input) {
-  // Judge fixes part 1 item 3: the website is the page the owner typed.
-  const found = { phone: '', hours: [], address: '', website: typedWebsite(input), reviewsLink: '' };
+function foundFromFacts(facts, input, read) {
+  // Judge fixes part 1 item 3: the website is the page the owner typed. Part 1b item 4: when the check fell back to
+  // the root (the typed page didn't load), it is the root that was read (`read`).
+  const found = { phone: '', hours: [], address: '', website: typeof read === 'string' ? read : typedWebsite(input), reviewsLink: '' };
+  // Part 1b item 6: marked only when a typed page (not the root) was read, so the report says "your page".
+  if (typeof read === 'string' && read !== '' && read === typedPage(input)) found.pageRead = true;
   if (!facts) return found;
   found.reviewsLink = bestReviewsLink(facts.reviewLinks);
-  const business = facts.jsonLd?.business ?? null;
   const text = String(facts.text ?? '').slice(0, MAX_TEXT_FOR_PATTERNS);
   // Judge fixes part 1 item 7: a business label for another place (a head office in Atlanta, GA on a Franklin, TN
   // bakery's page) is never offered as the owner's: its address counts as not found and its phone isn't used.
-  const elsewhere = labelIsElsewhere(business?.address, input);
-  const labelPhone = elsewhere ? normalizePhone(business?.telephone ?? '') : '';
+  // Part 1b item 5: with several labels (a bakery with three locations), the one whose city and state match what the
+  // owner typed is used; only when none matches, the first label that isn't for another place. Nothing from a label
+  // that was ruled out is offered: not its address, its phone or its hours.
+  const labels = Array.isArray(facts.jsonLd?.businesses) && facts.jsonLd.businesses.length > 0
+    ? facts.jsonLd.businesses
+    : (facts.jsonLd?.business ? [facts.jsonLd.business] : []);
+  const business = labels.find(b => labelIsHere(b?.address, input))
+    ?? labels.find(b => !labelIsElsewhere(b?.address, input)) ?? null;
+  const ruledOut = labels.filter(b => b !== business && labelIsElsewhere(b?.address, input));
+  const elsewhere = business === null && ruledOut.length > 0;
+  const otherPhones = new Set(ruledOut.map(b => normalizePhone(b?.telephone ?? '')).filter(Boolean));
 
-  found.phone = elsewhere ? '' : normalizePhone(business?.telephone ?? '');
+  found.phone = business ? normalizePhone(business.telephone ?? '') : '';
   if (!found.phone) {
     for (const href of facts.telLinks ?? []) {
       found.phone = normalizePhone(String(href).replace(/^tel:/i, ''));
@@ -864,7 +928,7 @@ function foundFromFacts(facts, input) {
     for (const m of text.matchAll(PHONE_IN_TEXT)) {
       const phone = normalizePhone(m[0]);
       // The other place's number written out in the page text is still that place's number.
-      if (phone && phone === labelPhone) continue;
+      if (phone && otherPhones.has(phone)) continue;
       found.phone = phone;
       if (found.phone) break;
     }
@@ -884,27 +948,81 @@ function foundFromFacts(facts, input) {
     }
   }
 
-  found.address = elsewhere ? '' : (business?.address?.text || (STREET_PATTERN.exec(text)?.[0] ?? ''));
+  // With a label ruled out, a street in the page text may well be that other place's, so it is not offered either.
+  found.address = business?.address?.text || (ruledOut.length > 0 ? '' : (STREET_PATTERN.exec(text)?.[0] ?? ''));
   // Marked only then, so the listing preview says plainly "Add your street address" (never "we saw one").
-  if (elsewhere) found.labelElsewhere = true;
+  if (elsewhere || (ruledOut.length > 0 && !found.address)) found.labelElsewhere = true;
   return found;
+}
+
+/** A two-letter US state as written (upper case), '' when it is not one. */
+function stateCode(text) {
+  const code = normalizeState(String(text ?? '').trim());
+  return US_STATE_CODES.has(code) ? code : '';
+}
+
+/**
+ * Part 1b item 5: a city for matching. "Saint" and "St." are the same word ("Saint Louis", "St. Louis"), and a city
+ * written with its state after a comma ("Franklin, TN") is the city, with that state. Nothing further.
+ */
+function cityParts(text) {
+  let city = String(text ?? '').trim();
+  let state = '';
+  const tail = /^(.+),\s*([^,]+)$/.exec(city);
+  if (tail && stateCode(tail[2])) {
+    city = tail[1].trim();
+    state = stateCode(tail[2]);
+  }
+  return { city: normalizeForMatch(city).replace(/\bsaint\b/g, 'st'), state };
+}
+
+/**
+ * Part 1b item 5: the city and state a business label's address names ('' for what it doesn't). An address written as
+ * one string ("100 Peachtree Street, Atlanta, GA 30303") names its state with two capital letters before a ZIP code
+ * or at the end; its city is not read from the string.
+ */
+function labelPlace(address) {
+  const text = typeof address === 'string' ? address
+    : address && typeof address === 'object' && typeof address.text === 'string' ? address.text : '';
+  if (address && typeof address === 'object') {
+    const regionText = typeof address.region === 'string' ? address.region.trim() : '';
+    const cityText = typeof address.city === 'string' ? address.city.trim() : '';
+    if (regionText || cityText) {
+      const parts = cityParts(cityText);
+      return { city: parts.city, state: stateCode(regionText) || parts.state };
+    }
+  }
+  const m = /\b([A-Z]{2})\.?\s+\d{5}(?:-\d{4})?\s*$/.exec(text) ?? /,\s*([A-Z]{2})\.?\s*$/.exec(text);
+  return { city: '', state: m ? stateCode(m[1]) : '' };
+}
+
+/** The typed city and state, read the same way as a label's. */
+function typedPlace(input) {
+  const parts = cityParts(input?.city ?? '');
+  return { city: parts.city, state: stateCode(input?.state ?? '') || parts.state };
 }
 
 /**
  * Judge fixes part 1 item 7: true when a business label's address is for another place than the one the owner typed:
  * its state (read as a US state) differs from the typed state, or its city differs from the typed city. An address
- * with no readable state or city is kept, as before.
+ * with no readable state or city is kept, as before. Part 1b item 5: an address written as one string is read for
+ * its state too, "Saint" and "St." are the same, and "Franklin, TN" is the city Franklin.
  */
 export function labelIsElsewhere(address, input) {
-  if (!address || typeof address !== 'object') return false;
-  const regionText = typeof address.region === 'string' ? address.region.trim() : '';
-  const cityText = typeof address.city === 'string' ? address.city.trim() : '';
-  const region = regionText ? normalizeState(regionText) : '';
-  const typedState = String(input?.state ?? '').trim().toUpperCase();
-  if (US_STATE_CODES.has(region) && typedState && region !== typedState) return true;
-  const typedCity = normalizeForMatch(input?.city ?? '');
-  if (cityText && typedCity && normalizeForMatch(cityText) !== typedCity) return true;
+  if (!address || (typeof address !== 'object' && typeof address !== 'string')) return false;
+  const label = labelPlace(address);
+  const typed = typedPlace(input);
+  if (label.state && typed.state && label.state !== typed.state) return true;
+  if (label.city && typed.city && label.city !== typed.city) return true;
   return false;
+}
+
+/** Part 1b item 5: true when a business label's address names both the typed city and the typed state. */
+export function labelIsHere(address, input) {
+  if (!address || (typeof address !== 'object' && typeof address !== 'string')) return false;
+  const label = labelPlace(address);
+  const typed = typedPlace(input);
+  return label.city !== '' && label.state !== '' && label.city === typed.city && label.state === typed.state;
 }
 
 /** The facts kept on a Grade: only what the business published on its own website. */
@@ -1477,7 +1595,7 @@ export function createGrader({
    * finishes on its own is ignored.
    */
   async function readWebsiteWithin(input, step, budget) {
-    const nothing = { facts: null, found: foundFromFacts(null, input), results: null, homeOk: false };
+    const nothing = { facts: null, found: foundFromFacts(null, input, input.website ?? ''), results: null, homeOk: false };
     if (!input.website) {
       await step(0, 'skipped', 'No website given', 0);
       await step(1, 'skipped', 'No website given', 0);
@@ -1499,7 +1617,10 @@ export function createGrader({
     if (page) {
       try {
         const res = await within(budget, safeFetcher.fetchText(page, { strictSize: true }));
-        if (res && res.status >= 200 && res.status < 300 && looksLikeHtml(res)) pageRes = res;
+        // Judge fixes part 1b item 3: a typed page whose final address is on another host (www. and the bare name are
+        // the same host) counts as "didn't load", so the host-level checks never move to that other host.
+        const sameHost = hostKey(res?.finalUrl || page) === hostKey(input.website);
+        if (res && sameHost && res.status >= 200 && res.status < 300 && looksLikeHtml(res)) pageRes = res;
       } catch {
         pageRes = null; // the home page is read below
       }
@@ -1546,7 +1667,8 @@ export function createGrader({
     if (budget.expired) {
       tooSlow = true;
     } else {
-      const base = home?.finalUrl || input.website;
+      // Judge fixes part 1b item 3: when the typed page was read, the host files start from the typed host's root.
+      const base = pageRes ? input.website : (home?.finalUrl || input.website);
       const fetchOne = async path => {
         const res = await safeFetcher.fetchText(new URL(path, base).href);
         return { status: res.status, text: res.text, contentType: res.contentType };
@@ -1590,7 +1712,9 @@ export function createGrader({
       await step(2, 'failed', bots?.detail ?? "We couldn't read your robots.txt file.", clock.now() - t);
     }
 
-    return { facts, found: foundFromFacts(facts, input), results, robots, sitemap, alive, homeOk: Boolean(home && facts) };
+    // Part 1b item 4: the stored website is the address that was read: the typed page when it loaded, else the root.
+    const readAddress = pageRes ? page : input.website;
+    return { facts, found: foundFromFacts(facts, input, readAddress), results, robots, sitemap, alive, homeOk: Boolean(home && facts), pageRead: Boolean(pageRes) };
   }
 
   // ---- the health map's signals (high-tech-look Requirements 3 and 7) -------------------------------------------------
@@ -1788,7 +1912,8 @@ export function createGrader({
 
     const website = readWebsite(input, step).catch(() => {
       log(`website-failed id=${id}`);
-      return { facts: null, found: foundFromFacts(null, input), results: runWebsiteChecks({ facts: null, robots: null, llms: null, input, failure: undefined }), homeOk: false };
+      // Part 1b item 4: nothing was read, so the stored website is the root the check started from.
+      return { facts: null, found: foundFromFacts(null, input, input.website ?? ''), results: runWebsiteChecks({ facts: null, robots: null, llms: null, input, failure: undefined }), homeOk: false };
     });
 
     // Carried answers are read again by Gemini here, in the background and all at once, so
@@ -2235,8 +2360,9 @@ export function createGrader({
         reviewsLink: typeof found.reviewsLink === 'string' ? found.reviewsLink : '',
         // The website the owner typed on the check, as a clean https address (validateFields checks it once more);
         // empty when none was given or it cannot be a listing website. Nothing is fetched.
-        // Judge fixes part 1 item 3: the page the owner typed (their location page), when they typed one.
-        website: normalizeWebsite(claimWebsite(typedWebsite(input))),
+        // Judge fixes part 1 item 3: the page the owner typed (their location page), when they typed one. Part 1b item
+        // 4: when that page didn't load, the root that was read.
+        website: normalizeWebsite(claimWebsite(websiteShown(grade))),
       }, categories);
       const created = await draftStore.create({
         fields: checked.fields, missingFields: checked.missingFields, provider: 'grader',

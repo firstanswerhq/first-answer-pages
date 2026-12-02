@@ -108,17 +108,23 @@ function firstNumberedList(answer) {
  * numbered list, or one of its stored names sits at a different number in the text than in the stored list (with
  * the owner's stored place counted in).
  */
-function placesFor(a, names, ownKey, spellings = []) {
+function placesFor(a, names, ownKey, spellings = [], addressKeys = []) {
   const raw = firstNumberedList(a.answer);
   if (raw.length === 0) return null;
   // Judge fixes part 2 item B: a second spelling of a business already in the list ("1. Perenn ... 3. Perenn Bakery")
-  // is the same entry, so it is left out and the places after it move up.
+  // is the same entry, so it is left out and the places after it move up. Part 2b item C: so is a street address.
   const seenGroups = new Set();
   const list = [];
   let skipped = 0;
   // The longest spelling first, so "Ace Plumbing Supply" is never read as a second "Ace Plumbing".
   const byLength = [...spellings].sort((x, y) => y.key.length - x.key.length);
+  let ownSkippedBefore = null;
   for (const [num, text] of raw) {
+    if (ownSkippedBefore === null && ownKey && startsWithName(text, ownKey)) ownSkippedBefore = skipped;
+    if (addressKeys.some(k => startsWithName(text, k))) {
+      skipped += 1;
+      continue;
+    }
     const hit = byLength.find(s => startsWithName(text, s.key));
     if (hit && seenGroups.has(hit.gid)) {
       skipped += 1;
@@ -128,7 +134,9 @@ function placesFor(a, names, ownKey, spellings = []) {
     list.push([num - skipped, text]);
   }
   const numberOf = key => list.find(([, text]) => startsWithName(text, key))?.[0];
-  const ownAt = a.named === true && Number.isInteger(a.position) && a.position >= 1 ? a.position - 1 : Infinity;
+  // Part 2b item C: the owner's place moves up too, past an address or a second spelling before it.
+  const ownAt = a.named === true && Number.isInteger(a.position) && a.position >= 1
+    ? a.position - 1 - (ownSkippedBefore ?? 0) : Infinity;
   const places = new Map();
   for (let idx = 0; idx < names.length; idx += 1) {
     const { key } = names[idx];
@@ -174,9 +182,15 @@ export function namedCompetitors(grade) {
     const spellings = [];
     const seen = new Set();
     let unreadable = false;
+    const addressKeys = [];
     for (const raw of Array.isArray(a.competitors) ? a.competitors : []) {
       if (typeof raw !== 'string') continue;
-      if (isStreetAddress(raw)) continue;
+      // Part 2b item C: an address takes no place in the list; the entries after it move up.
+      if (isStreetAddress(raw, ctx)) {
+        const k = normalizeForMatch(cleanName(raw));
+        if (k) addressKeys.push(k);
+        continue;
+      }
       if (!isListableName(raw)) {
         unreadable = true;
         continue;
@@ -191,7 +205,7 @@ export function namedCompetitors(grade) {
       seen.add(gid);
       names.push({ name, gid, key });
     }
-    return { a, names, places: unreadable || isCautious(a.answer) ? null : placesFor(a, names, ownKey, spellings) };
+    return { a, names, places: unreadable || isCautious(a.answer) ? null : placesFor(a, names, ownKey, spellings, addressKeys) };
   });
 
   const rows = new Map();

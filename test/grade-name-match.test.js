@@ -247,9 +247,10 @@ test('real Claude answer: bold names with sentences, honorable mentions, and tip
     '- Read recent Google and BBB reviews.',
   ].join('\n');
   const r = analyzeAnswer(answer, HILLER);
-  assert.equal(r.named, true);
-  assert.equal(r.position, 5);
-  assert.deepEqual(r.competitors, ['Doctor Drips Plumbing', '100 Percent Plumbing', 'Hoffmann Brothers', 'Honest Plumbing']);
+  // Judge fixes part 2b item A: "Hiller" is SHORTER than the owner's name, so the shorter-name rules are the whole
+  // test, and a one-word short name is never the owner (it used to count through the "core name" rule).
+  assert.equal(r.position, null);
+  assert.deepEqual(r.competitors, ['Doctor Drips Plumbing', '100 Percent Plumbing', 'Hoffmann Brothers', 'Honest Plumbing', 'Hiller']);
 });
 
 test('real ChatGPT answer: bold words inside a sentence are not names', () => {

@@ -457,9 +457,9 @@ test('review2 6: a site link with a non-ASCII letter is used, percent-encoded; a
 });
 
 test('review2 7 and 11: the too-long card still shows the print steps; the card page says "use Ctrl+P"', () => {
-  // Judge fixes part 2 item F: "after the visit or the work", never "when the job is done".
-  assert.equal(CARD_PRINT_HELP, 'To print: on a computer use Ctrl+P (Windows) or Command+P (Mac); on a phone tap Share, then Print. Hand the card over with the receipt or leave it with the customer after the visit or the work.');
-  assert.equal(CARD_HELP, "Test it first: open your phone's camera, point it at the square, and tap the link that pops up. It should open your Google review page. Then print: on a computer use Ctrl+P (Windows) or Command+P (Mac); on a phone tap Share, then Print. Hand the card over with the receipt or leave it with the customer after the visit or the work.");
+  // Judge fixes part 2 item F, part 2b: "at the end of the visit", never "when the job is done".
+  assert.equal(CARD_PRINT_HELP, 'To print: on a computer use Ctrl+P (Windows) or Command+P (Mac); on a phone tap Share, then Print. Hand the card over with the invoice or leave it with the customer at the end of the visit.');
+  assert.equal(CARD_HELP, "Test it first: open your phone's camera, point it at the square, and tap the link that pops up. It should open your Google review page. Then print: on a computer use Ctrl+P (Windows) or Command+P (Mac); on a phone tap Share, then Print. Hand the card over with the invoice or leave it with the customer at the end of the visit.");
   const long = reviewCardPage(storedGrade({ reviewLink: LONG }));
   assert.ok(long.includes(esc(TOO_LONG_LINE)));
   assert.ok(long.includes(esc(CARD_PRINT_HELP)));

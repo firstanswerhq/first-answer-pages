@@ -87,7 +87,9 @@ test('11.1, 11.2: the same website within 7 days gets the "checked recently" pag
 
   // The same browser, a few days later: the message and the link to its own report.
   env.clock.t += 3 * DAY;
-  const again = await check(env, { ...ZEPHYR, name: 'Zephyr Plumbing LLC', website: 'http://www.zephyr.example/contact' }, { cookie });
+  // Judge fixes part 1b item 2: a typed page (/contact) would be a different business from the root, so the same
+  // site is typed here as its root, with http and www.
+  const again = await check(env, { ...ZEPHYR, name: 'Zephyr Plumbing LLC', website: 'http://www.zephyr.example/' }, { cookie });
   assert.equal(again.status, 200);
   const text = await again.text();
   assert.ok(text.includes(`This business was checked on ${fairUseDay(new Date(START).toISOString())}.`));
@@ -353,4 +355,29 @@ test('judge 5: the "checked recently" page for someone who didn\'t run the check
   assert.ok(text.includes(REPEAT_NOT_YOURS_LINE));
   assert.equal(text.includes('Open that report and use Check again'), false);
   assert.ok(text.includes('This business was checked on'), 'the date lines stay');
+});
+
+// ---- judge fixes part 1b, item 2: two location pages on one website are two businesses for "checked recently" ----------
+
+test('part 1b 2: the Nashville page then the Memphis page on one site is not "checked recently"', async () => {
+  const env = await startEnv();
+  assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://zephyr.example/nashville/' })).status, 303);
+  assert.equal((await check(env, { name: 'Zephyr Plumbing of Memphis', city: 'Memphis', website: 'https://zephyr.example/memphis/' })).status, 303);
+  // Even with the same name and city, another page on the host is another business.
+  assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://zephyr.example/memphis/' })).status, 303);
+});
+
+test('part 1b 2: the same typed page twice is "checked recently"', async () => {
+  const env = await startEnv();
+  assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://zephyr.example/nashville/' })).status, 303);
+  assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://www.zephyr.example/nashville/' })).status, 200);
+});
+
+test('part 1b 2: the root then /nashville/ is not "checked recently"', async () => {
+  const env = await startEnv();
+  assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://zephyr.example/' })).status, 303);
+  assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://zephyr.example/nashville/' })).status, 303);
+  // Nothing changes for a business with no website.
+  assert.equal((await check(env, { name: 'Ace Accounting', city: 'Nashville' })).status, 303);
+  assert.equal((await check(env, { name: 'Ace Accounting', city: 'Nashville' })).status, 200);
 });

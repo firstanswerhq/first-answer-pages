@@ -66,7 +66,7 @@ export const CARD_TIPS_HEADING = "Tips for you (these don't print)";
 /** The card (reader 1, 4, 5, 12). */
 export const CARD_HOW = "Point your phone's camera at the square below and tap the link. It opens our Google review page, where you can leave an honest review.";
 // Review 2 item 11: "use Ctrl+P", never "press". Item 7: the print steps also show on a card with no code.
-const PRINT_STEPS = 'on a computer use Ctrl+P (Windows) or Command+P (Mac); on a phone tap Share, then Print. Hand the card over with the receipt or leave it with the customer after the visit or the work.';
+const PRINT_STEPS = 'on a computer use Ctrl+P (Windows) or Command+P (Mac); on a phone tap Share, then Print. Hand the card over with the invoice or leave it with the customer at the end of the visit.';
 export const CARD_HELP = `Test it first: open your phone's camera, point it at the square, and tap the link that pops up. It should open your Google review page. Then print: ${PRINT_STEPS}`;
 /** The print steps on a card with the link only (no "test the square" sentence). */
 export const CARD_PRINT_HELP = `To print: ${PRINT_STEPS}`;

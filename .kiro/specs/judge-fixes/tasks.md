@@ -40,4 +40,27 @@ Read `.kiro/steering/rebuild.md` first: the terminal on this laptop returns no o
   - Tests: "judge G". Updated: `test/polish.test.js`, `test/grade-reader-notes.test.js`, `test/grade-reader-notes2.test.js`, `test/trust.test.js`, `test/admin-waive-fee.test.js`, `test/seance-history.test.js`, `test/health-drill.test.js`.
 - [x] H. The home page "Category" label stays on one line, and a button link keeps dark text on hover. "Page not found" links to the free check only while it is on. Tests: "judge H".
 - [x] I. The `mcp/index.js` comment is true, and the README gives 1 as the `GRADE_MAIN_ASKS` default in all three places. Tests: "judge I".
+## Part 2b (fixes-2026-12-01-part2b.md)
+
+- [x] 0. One clean-up for names (`nameWords` in `server/lib/answer-names.js`): lower case, "&" is "and", a trailing 's dropped, a leading "the" and a trailing LLC, Inc, Co, Corp, Ltd or Company dropped. Place words are the typed city and state, north, south, east, west and the last-word list. Tests: "part 2b 0" in `test/judge-fixes-2.test.js`.
+- [x] A. A shorter answer name is the owner only by the new rules (`isShortOwnerName`, `isShorterName`), and that overrides the older core and short-name rules. A stored report keeps its score and "named"; only its list of other businesses drops the shorter name. Tests: "part 2b A". Updated: `test/grade-name-match.test.js` "real Claude answer" ("Hiller" is no longer the owner).
+- [x] B. Two spellings, one row: the closed generic list, doubled letters only, rule 4, and the "never the same business" pairs (`neverSameBusiness`). A name joins a group only when it matches the group's first name and makes no never-pair with a member. Tests: "part 2b B".
+- [x] C. A house number is digits only, the EITHER rule decides an address (`isStreetAddress(name, ctx)`), and an address takes no place in a list, so the owner's place moves up. Tests: "part 2b C".
+- [x] E. The two "still answering" sentences, each for its own assistants. Tests: "part 2b E".
+- [x] F. The exact sentences: the button tip, the print step ending ("Hand the card over with the invoice or leave it with the customer at the end of the visit."), and the new plurals. Tests: "judge F" in `test/judge-fixes-2.test.js`. Updated: `test/review-kit.test.js` (the print steps).
+- [x] G. "This one's good. No changes needed." with a straight apostrophe, "Please fix the highlighted fields, then tap Confirm again.", and the sweep for the whole word "press" on public pages. Tests: "part 2b G". Updated: `test/health-drill.test.js` line 113, `test/polish.test.js` (the notice).
+- [x] H. The 404 page's second link reads "Check if AI can find your business" (`NOT_FOUND_CHECK_TEXT` in `server/app.js`). Tests: "judge H".
+- [x] I. The README numbers that follow from the `GRADE_MAIN_ASKS` default of 1 (done with part 2 item I). Tests: "judge I".
+
+## Part 1b (fixes-2026-12-01-part1b.md)
+
+- [x] 1. The missed-answer tests look for the sentence exactly as the page prints it, and the "not shown" checks look for both spellings, so an assistant shown both ways fails a test. Tests: "judge 2" in `test/judge-fixes-1.test.js`. Updated: its `MISSED` helper.
+- [x] 2. For the 7 day rule, two different typed pages on one own-domain host are different businesses, and so are the root and a page (`sameBusinessInput`). Tests: "part 1b 2" in `test/grade-fair-use.test.js`. Updated: its 11.1 second check now uses the root.
+- [x] 3. A typed page whose final address is on another host counts as not loaded; the host files always start from the typed host's root (www. and the bare name are one host). Tests: "judge 1b-3" in `test/grade-signals-flow.test.js`.
+- [x] 4. The website shown and stored is the address that was read: the root when the typed page didn't load (`websiteShown`, `csvWebsite` in `server/lib/grader.js`). This covers the preview, the business label, the claim prefill, the fix pack and the CSV. The CSV never prints an ignored page value. Tests: "judge 1b-4".
+- [x] 5. A one-string label address is read for its state; with several labels, the one for the typed city and state is used (`jsonLd.businesses` in `page-facts.js`, `labelIsHere`); nothing from a ruled-out label is offered, hours included; "Saint" is "St." and "Franklin, TN" is Franklin. Scores don't change. Tests: "judge 1b-5".
+- [x] 6. With a typed page read, the report, the print page, the fix pack and the CSV say "your page" instead of "your home page" or "the home page" (`ownPageWords` in `grade-html.js`). With the root read the words are as before. The About page says which page is read in both cases. Tests: "judge 1b-6".
+- [x] 7. The "escaped wherever printed" test now checks the escaped form is on the report, in the business label and on the print page, the raw form is not, and a CSV cell with a comma is quoted. Code unchanged. Updated: "judge 3: the typed address is escaped wherever it is printed".
+- [x] 8. The description drops a trailing period on the service, adds no second "in {City}", and never says the state twice (`place`, `plainDescription` in `fix-kit.js`). The 300 character path limit counts decoded characters. Relative links resolve against the page that was read (`internalPages` in `health-signals.js`). Tests: "judge 1b-8" in `test/judge-fixes-1.test.js`.
+
 - [ ] Run the full suite in the cloud.

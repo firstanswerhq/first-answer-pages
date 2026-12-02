@@ -59,15 +59,19 @@ test('judge 1: a second opinion may take 45 seconds by default; SECOND_OPINION_T
 
 // ---- 2. an assistant is never shown in two states ---------------------------------------------------------------------
 
-const MISSED = name => esc(`${name} didn't answer in time.`);
+// Part 1b item 1: the sentences exactly as the page prints them. The page escapes the whole sentence (part 2 item E),
+// so the apostrophe is written &#39;. A "not shown" check looks for BOTH spellings, so it can never pass just because
+// the page wrote the apostrophe another way.
+const MISSED = name => `${name} didn&#39;t answer in time.`;
 const STILL = text => esc(text);
+const showsMissed = (html, name) => html.includes(MISSED(name)) || html.includes(`${name} didn't answer in time.`);
 const missed = (...providers) => ({ secondMissed: providers.map(provider => ({ provider, prompt: freeQuestion(INPUT) })) });
 const page = (g, secondPending = []) => reportPage(g, { leadGate: false, secondPending });
 
 test('judge 2: pending only shows "still answering" and no "didn\'t answer in time"', () => {
   const html = page(grade(), ['chatgpt']);
   assert.ok(html.includes(STILL('ChatGPT is still answering. This page updates by itself.')));
-  assert.equal(html.includes(MISSED('ChatGPT')), false);
+  assert.equal(showsMissed(html, 'ChatGPT'), false);
 });
 
 test('judge 2: missed only shows "didn\'t answer in time" and no "still answering"', () => {
@@ -80,15 +84,15 @@ test('judge 2: one of each: each assistant in its own one state', () => {
   const html = page(grade({ extra: missed('chatgpt') }), ['grok']);
   assert.ok(html.includes(MISSED('ChatGPT')));
   assert.ok(html.includes(STILL('Grok is still answering. This page updates by itself.')));
-  assert.equal(html.includes(MISSED('Grok')), false);
+  assert.equal(showsMissed(html, 'Grok'), false);
   assert.equal(html.includes('ChatGPT and Grok are still answering'), false);
 });
 
 test('judge 2: an assistant that missed question 1 while its other questions are pending shows only as still answering', () => {
   const html = page(grade({ extra: missed('chatgpt', 'grok') }), ['chatgpt', 'grok']);
   assert.ok(html.includes(STILL('ChatGPT and Grok are still answering. This page updates by itself.')));
-  assert.equal(html.includes(MISSED('ChatGPT')), false);
-  assert.equal(html.includes(MISSED('Grok')), false);
+  assert.equal(showsMissed(html, 'ChatGPT'), false);
+  assert.equal(showsMissed(html, 'Grok'), false);
   // Once nothing of theirs is pending, the missed line shows.
   assert.ok(page(grade({ extra: missed('chatgpt') }), ['grok']).includes(MISSED('ChatGPT')));
 });
@@ -171,4 +175,41 @@ test('judge 9: health-interact.js is under 16,000 characters and keeps its drawi
   assert.ok(js.includes('const clear = rNode * 1.06 + 3 * 8 * scale + rSub + 4 * scale;'));
   assert.ok(js.includes("full: { view: 1000, off: 0, rMain: 280, rNode: 86, inward: false }"));
   for (const args of [...js.matchAll(/\.arc\(([^;]*)\);/gu)].map(m => m[1])) assert.match(args, /^[^,]+, [^,]+, Math\.max\(0, /u);
+});
+
+// ---- part 1b, item 8: small ones --------------------------------------------------------------------------------------
+
+import { normalizeGradeInput, typedPage, TYPED_PATH_MAX } from '../server/lib/grader.js';
+import { internalPages } from '../server/lib/health-signals.js';
+
+test('judge 1b-8: the description sentence: no period before "in", no second city, no state twice', () => {
+  const base = { name: 'A Little Loving Care', city: 'Franklin', state: 'TN' };
+  assert.equal(plainDescription({ ...base, service: 'bakery.' }), 'A Little Loving Care: bakery in Franklin, TN.');
+  assert.equal(gbpDescription({ ...base, service: 'bakery.' }), 'A Little Loving Care: bakery in Franklin, TN.');
+  assert.equal(plainDescription({ ...base, service: 'bakery in franklin' }), 'A Little Loving Care: bakery in franklin.');
+  assert.equal(plainDescription({ ...base, city: 'Franklin, TN', service: 'bakery' }), 'A Little Loving Care: bakery in Franklin, TN.');
+  assert.equal(faqPairs({ ...base, city: 'Franklin, TN', service: 'bakery' })[0].answer, 'A Little Loving Care: bakery in Franklin, TN.');
+  // Only the city at the end counts, and only the typed state is dropped from the city.
+  assert.equal(plainDescription({ ...base, service: 'franklin bakery' }), 'A Little Loving Care: franklin bakery in Franklin, TN.');
+  assert.equal(plainDescription({ ...base, city: 'Franklin, KY', service: 'bakery' }), 'A Little Loving Care: bakery in Franklin, KY, TN.');
+});
+
+test('judge 1b-8: the 300 character limit on a typed path counts decoded characters', () => {
+  const fields = { name: 'Zephyr Plumbing', city: 'Nashville', state: 'TN', service: 'plumbers' };
+  const accented = normalizeGradeInput({ ...fields, website: `https://zephyr.example/${'\u00e9'.repeat(60)}/` });
+  assert.equal(accented.ok, true);
+  assert.ok(accented.input.websitePage, '60 accented letters are kept as a typed page');
+  assert.notEqual(typedPage(accented.input), '');
+  const long = normalizeGradeInput({ ...fields, website: `https://zephyr.example/${'\u00e9'.repeat(TYPED_PATH_MAX)}/` });
+  assert.equal(long.ok, true);
+  assert.equal('websitePage' in long.input, false, 'over 300 decoded characters: the home page is read');
+});
+
+test('judge 1b-8: a relative link on a typed page is resolved against the page that was read', () => {
+  const input = { website: 'https://zephyr.example/' };
+  const facts = { links: [{ href: 'drain-cleaning', text: 'Drain cleaning' }, { href: '/water-heaters', text: 'Water heaters' }] };
+  const paths = found => internalPages({ input, facts, sitemapInfo: null, found }).map(p => p.path);
+  assert.deepEqual(paths({ pageRead: true, website: 'https://zephyr.example/nashville/' }), ['/nashville/drain-cleaning', '/water-heaters']);
+  assert.deepEqual(paths({ website: 'https://zephyr.example/' }), ['/drain-cleaning', '/water-heaters'], 'the root read: as before');
+  assert.deepEqual(paths({ pageRead: true, website: 'https://other.example/nashville/' }), ['/drain-cleaning', '/water-heaters'], 'never another host');
 });

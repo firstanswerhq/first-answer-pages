@@ -65,10 +65,26 @@ function serviceInSentence(service) {
     .join(' ');
 }
 
-function place(city, state) {
-  if (city && state) return `${city}, ${state}`;
-  return city || state;
+/**
+ * Judge fixes part 1b item 8: a city typed with its state after a comma ("Franklin, TN" with the state TN) is the city
+ * alone, so the state is never said twice.
+ */
+function cityWithoutState(city, state) {
+  const c = String(city ?? '');
+  const st = String(state ?? '').trim().toUpperCase();
+  if (!st) return c;
+  const m = /^(.*\S)\s*,\s*([A-Za-z.]{2,3})$/.exec(c);
+  return m && m[2].replace(/\./g, '').toUpperCase() === st ? m[1] : c;
 }
+
+function place(city, state) {
+  const c = cityWithoutState(city, state);
+  if (c && state) return `${c}, ${state}`;
+  return c || state;
+}
+
+/** Words for comparing: lower case, anything but letters and digits as one space. */
+const plainWords = t => String(t ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 export function suggestedTitle(found) {
   const f = clean(found);
@@ -393,15 +409,20 @@ export function plainDescription(found) {
   const safe = s => s !== '' && unsafeKinds(s).length === 0;
   const where = place(p.city, p.state);
   const at = where && safe(where) ? where : '';
-  const svc = safe(p.service) ? serviceInSentence(p.service) : '';
+  // Judge fixes part 1b item 8: a trailing period on the service is dropped ("bakery." reads "bakery in ..."), and a
+  // service that already ends with the city ("bakery in franklin") gets no second "in {City}".
+  const svc = safe(p.service) ? serviceInSentence(p.service).replace(/[\s.]+$/u, '') : '';
+  const cityWords = plainWords(cityWithoutState(p.city, p.state));
+  const endsWithCity = cityWords !== '' && ` ${plainWords(svc)}`.endsWith(` ${cityWords}`);
+  const svcAt = endsWithCity ? '' : at;
   const area = otherArea(found, p.city, where);
   const areaLine = area && safe(area) ? `Serving ${area}.` : '';
   let first;
   let after = areaLine;
   if (svc) {
     first = safe(p.name)
-      ? (at ? `${p.name}: ${svc} in ${at}.` : `${p.name}: ${svc}.`)
-      : (at ? `We offer ${svc} in ${at}.` : `We offer ${svc}.`);
+      ? (svcAt ? `${p.name}: ${svc} in ${svcAt}.` : `${p.name}: ${svc}.`)
+      : (svcAt ? `We offer ${svc} in ${svcAt}.` : `We offer ${svc}.`);
   } else {
     // No usable service: the name, then the place sentence, as before.
     first = safe(p.name) ? endSentence(p.name) : '';

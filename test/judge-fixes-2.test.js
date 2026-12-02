@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import fc from 'fast-check';
 
 import {
-  isShortOwnerName, sameBusinessName, createNameGroups, isStreetAddress,
+  isShortOwnerName, sameBusinessName, neverSameBusiness, createNameGroups, isStreetAddress, nameWords,
 } from '../server/lib/answer-names.js';
 import { analyzeAnswer } from '../server/lib/name-match.js';
 import { isOwnerName } from '../server/lib/competitor-name.js';
@@ -63,37 +63,50 @@ function grade(input, ai, extra = {}) {
 
 // ---- A. the owner's own name, written shorter ------------------------------------------------------------------------
 
+// Part 2b item A: every row is run with city Nashville, state TN and the service equal to the owner name's last word.
+const ctxFor = owner => ({ ...NASHVILLE, service: owner.split(' ').at(-1) });
 const OWNER_ROWS = [
-  ['Hyde Brothers', 'Hyde Brothers Booksellers', { city: 'Fort Wayne', state: 'IN' }],
-  ['Mr. Rooter Plumbing', 'Mr. Rooter Plumbing of South Nashville', NASHVILLE],
-  ['Ace Hardware', 'Ace Hardware of Franklin', { city: 'Franklin', state: 'TN' }],
+  ['Hyde Brothers', 'Hyde Brothers Booksellers'],
+  ['Mr. Rooter Plumbing', 'Mr. Rooter Plumbing of South Nashville'],
+  ['Ace Hardware', 'Ace Hardware of Franklin'],
 ];
 const NOT_OWNER_ROWS = [
-  ['Green Hills', 'Green Hills Family Dentistry', NASHVILLE],
-  ['Green Hills', 'Green Hills Dental', NASHVILLE],
-  ['South Nashville', 'South Nashville Plumbing', NASHVILLE],
-  ['12 South', '12 South Taproom', NASHVILLE],
-  ['State Farm', 'State Farm Jane Doe Agency', NASHVILLE],
-  ['Keller Williams', 'Keller Williams Realty Nashville', NASHVILLE],
-  ['The Home Depot', 'Home Depot Pro', NASHVILLE],
-  ['Smith Plumbing', 'Smith Plumbing Supply', NASHVILLE],
-  ['Hyde', 'Hyde Brothers Booksellers', { city: 'Fort Wayne', state: 'IN' }],
+  ['Green Hills', 'Green Hills Family Dentistry'],
+  ['Green Hills', 'Green Hills Dental'],
+  ['South Nashville', 'South Nashville Plumbing'],
+  ['12 South', '12 South Taproom'],
+  ['State Farm', 'State Farm Jane Doe Agency'],
+  ['Keller Williams', 'Keller Williams Realty Nashville'],
+  ['The Home Depot', 'Home Depot Pro'],
+  ['Smith Plumbing', 'Smith Plumbing Supply'],
+  ['Hyde', 'Hyde Brothers Booksellers'],
+  // Part 2b additions.
+  ['Music City', 'Music City Roofing'],
+  ['Five Points', 'Five Points Pizza'],
+  ['Berry Hill', 'Berry Hill Dental'],
+  ['Cool Springs', 'Cool Springs Plumbing'],
+  ['Old Hickory', 'Old Hickory Hardware'],
 ];
 
 test('judge A: the owner\'s name written shorter counts as the owner (every row of the first table)', () => {
-  for (const [said, owner, ctx] of OWNER_ROWS) {
+  for (const [said, owner] of OWNER_ROWS) {
+    const ctx = ctxFor(owner);
     assert.equal(isShortOwnerName(said, owner, ctx), true, `${said} / ${owner}`);
     assert.equal(isOwnerName(said, owner, ctx), true, `isOwnerName: ${said}`);
-    const r = analyzeAnswer(`1. ${said}\n2. Other Shop`, { name: owner, ...ctx, service: 'stores' });
+    const r = analyzeAnswer(`1. ${said}\n2. Other Shop`, { name: owner, ...ctx });
     assert.equal(r.named, true, `named: ${said}`);
     assert.equal(r.position, 1, `place: ${said}`);
     assert.equal(r.competitors.includes(said), false, `not another business: ${said}`);
   }
 });
 
-test('judge A: never the owner (every row of the second table)', () => {
-  for (const [said, owner, ctx] of NOT_OWNER_ROWS) {
+test('judge A: never the owner (every row of the second table), in the list reading too', () => {
+  for (const [said, owner] of NOT_OWNER_ROWS) {
+    const ctx = ctxFor(owner);
     assert.equal(isShortOwnerName(said, owner, ctx), false, `${said} / ${owner}`);
+    // Part 2b: for a SHORTER answer name, rules 1 to 5 are the whole test, so the list never counts it as the owner.
+    const r = analyzeAnswer(`1. ${said}\n2. Ridge Drains`, { name: owner, ...ctx });
+    assert.equal(r.position === 1, false, `not the owner's place: ${said}`);
   }
   // When the answer's name is the longer one, today's rule decides: nothing new matches.
   assert.equal(isShortOwnerName('Hyde Brothers Booksellers Annex', 'Hyde Brothers Booksellers', {}), false);
@@ -143,14 +156,47 @@ test('judge B: never the same business, in both orders', () => {
 });
 
 test('judge B: no chaining: a name joins a group only if it matches the group\'s first name', () => {
+  // (Part 2b item 0: a trailing "Co" is dropped in the clean-up, so "Perenn Bakery Co" IS "Perenn Bakery".)
   assert.equal(sameBusinessName('Perenn Bakery', 'Perenn Bakery Co', FRANKLIN), true);
-  assert.equal(sameBusinessName('Perenn', 'Perenn Bakery Co', FRANKLIN), false);
+  assert.equal(sameBusinessName('Perenn Bakery', 'Perenn Bakery Shop', FRANKLIN), true);
+  assert.equal(sameBusinessName('Perenn', 'Perenn Bakery Shop', FRANKLIN), false);
   const groups = createNameGroups(FRANKLIN);
   const a = groups.add('Perenn');
   const b = groups.add('Perenn Bakery');
-  const c = groups.add('Perenn Bakery Co');
+  const c = groups.add('Perenn Bakery Shop');
   assert.equal(a, b);
   assert.notEqual(a, c);
+});
+
+test('part 2b B: "Perenn", "Perenn Bakery", "Perenn Cafe": the Bakery joins Perenn, the Cafe stays its own row', () => {
+  assert.equal(sameBusinessName('Perenn', 'Perenn Cafe', FRANKLIN), true, 'Cafe alone would match the first name');
+  assert.equal(neverSameBusiness('Perenn Bakery', 'Perenn Cafe', FRANKLIN), true);
+  const groups = createNameGroups(FRANKLIN);
+  const perenn = groups.add('Perenn');
+  assert.equal(groups.add('Perenn Bakery'), perenn);
+  assert.notEqual(groups.add('Perenn Cafe'), perenn);
+  const g = grade(BAKERY, [plainAnswer(['Perenn', 'Perenn Bakery', 'Perenn Cafe'])]);
+  assert.equal(shareOfVoice(g).rows.filter(r => /Perenn/u.test(r.name)).length, 2);
+  assert.equal(namedCompetitors(g).rows.filter(r => /Perenn/u.test(r.name)).length, 2);
+});
+
+test('part 2b B: the closed generic list, doubled letters only, rule 4, and the new "never" pairs', () => {
+  const town = { city: 'Germantown', state: 'TN' };
+  for (const [a, b, ctx] of [
+    ['Johnson Plumbing', 'Johnston Plumbing', FRANKLIN], ['Anderson Roofing', 'Andersen Roofing', FRANKLIN],
+    ['Germantown', 'Germantown Cafe', town], ['Perenn', 'Perenn Kitchen', FRANKLIN], ['Perenn', 'Perenn Eatery', FRANKLIN],
+    ['Hollister Plumbing', 'Hallister Plumbing', FRANKLIN], ['Merridee', 'Merridee Bakery Shop', FRANKLIN],
+  ]) {
+    assert.equal(sameBusinessName(a, b, ctx), false, `${a} / ${b}`);
+    assert.equal(sameBusinessName(b, a, ctx), false, `${b} / ${a}`);
+  }
+  // Rule 4: a single word of 7 or more letters and two words starting with it (or its doubled-letter spelling).
+  assert.equal(sameBusinessName("Merridee's", "Meridee's Breadbasket", FRANKLIN), true);
+  assert.equal(sameBusinessName('Bastion', 'Bastion Nashville', FRANKLIN), true);
+  assert.equal(sameBusinessName('Husk', 'Husk Nashville', FRANKLIN), false, 'too short for rule 4');
+  for (const w of ['bakery', 'cafe', 'restaurant', 'plumbing', 'shop', 'store', 'services', 'service', 'market', 'grill', 'bar', 'salon', 'studio', 'bookstore', 'books']) {
+    assert.equal(sameBusinessName('Perenn', `Perenn ${w}`, FRANKLIN), true, w);
+  }
 });
 
 const BAKERY = { name: 'A Little Loving Care', city: 'Franklin', state: 'TN', service: 'bakery', website: '' };
@@ -196,6 +242,34 @@ test('judge C: street addresses are dropped; names that look a little like them 
   const g = grade(BAKERY, [plainAnswer(['Perenn Bakery', '900 Library Plaza, Fort Wayne', '4500 Harding Pike'])]);
   assert.equal(shareOfVoice(g).rows.some(r => /Plaza|Pike/u.test(r.name)), false);
   assert.equal(namedCompetitors(g).rows.some(r => /Plaza|Pike/u.test(r.name)), false);
+});
+
+test('part 2b C: house numbers are digits only; the new EITHER rule; more names that are kept', () => {
+  for (const name of ['100 Oaks Plaza Dental', '5 Star Drive In', '4500 Harding Pike Animal Hospital', '5th Avenue Bakery', '12th Street Grill']) {
+    assert.equal(isStreetAddress(name, NASHVILLE), false, name);
+  }
+  // A comma after the street word; a state code or ZIP at the end; the typed city next.
+  assert.equal(isStreetAddress('12 Main Street, Suite 2'), true);
+  assert.equal(isStreetAddress('12 Main Street Franklin TN'), true);
+  assert.equal(isStreetAddress('12 Main Street 37064'), true);
+  assert.equal(isStreetAddress('12 Main Street Nashville', NASHVILLE), true);
+  assert.equal(isStreetAddress('12 Main Street Nashville', { city: 'Memphis', state: 'TN' }), false, 'not the typed city');
+  assert.equal(isStreetAddress('12 Main Street'), false, 'a short house number with nothing after');
+});
+
+test('part 2b C: an address takes no place in a list: the entries after it move up, the owner\'s place included', () => {
+  const text = '1. 4500 Harding Pike\n2. Ridge Drains - Drain work.\n3. Zephyr Plumbing - Water heaters.\n4. Ace Plumbing - Leaks.';
+  const g = grade(ZEPHYR, [entry(ZEPHYR, freeQuestion(ZEPHYR), text)]);
+  const html = reportPage(g, { leadGate: false });
+  const ol = /<ol class="grade-competitors">([\s\S]*?)<\/ol>/u.exec(html)?.[1] ?? '';
+  assert.equal(ol.includes('Harding Pike'), false);
+  if (g.ai[0].position === 3) {
+    // The answer listed the address as an entry: the owner moves up from 3rd to 2nd.
+    assert.ok(html.includes('and yours was 2nd'));
+    assert.ok(/<li>Ridge Drains<\/li><li class="grade-you">/u.test(ol));
+  }
+  const ridge = namedCompetitors(g).rows.find(r => r.name === 'Ridge Drains');
+  if (ridge && ridge.positionCount > 0) assert.equal(ridge.firstCount, 1, 'Ridge Drains is first once the address is left out');
 });
 
 // ---- D. "It listed N businesses" equals the rows shown -----------------------------------------------------------------
@@ -296,18 +370,37 @@ test('judge F: no "who to hire" or "the job"; the call button example is "Call o
   assert.ok(t.smsLong.includes('choose where to go or who to call'));
   assert.ok(t.email.includes('choose where to go or who to call'));
   assert.ok(checkById('call-button').fix.includes('"Call or visit us"'));
-  assert.ok(CARD_PRINT_HELP.includes('after the visit or the work'));
+  // Part 2b item F: the print step ends "at the end of the visit".
+  assert.ok(CARD_PRINT_HELP.endsWith('or leave it with the customer at the end of the visit.'));
 });
 
 // ---- G. wording rules on the other pages ------------------------------------------------------------------------------
 
-const UNCONTRACTED = /\b(?:do not|does not|did not|is not|are not|was not|cannot|will not|could not|we are|it is|there is|that is all)\b/iu;
+// Part 2b item G: the list of final-read item 19 (did, do, does, will, was, is, are, could and can + not), plus cannot,
+// we are, it is and we will.
+const UNCONTRACTED = /\b(?:(?:did|do|does|will|was|is|are|could|can) not|cannot|we are|it is|we will|there is|that is all)\b/iu;
+
+test('part 2b G: the whole word "press" is on no public page (code lines of server/ and public/js)', async () => {
+  const files = [
+    'server/lib/grade-html.js', 'server/lib/rise-html.js', 'server/lib/html.js', 'server/lib/health-map.js',
+    'server/lib/review-kit.js', 'server/lib/watch-html.js', 'server/lib/seance-html.js', 'server/routes/rise.js',
+    'server/routes/verify.js', 'server/routes/home.js', 'server/routes/listings.js', 'server/routes/grade.js',
+    'public/js/grade.js', 'public/js/report-tools.js', 'public/js/rise.js',
+  ];
+  for (const file of files) {
+    const src = await read(file);
+    for (const line of src.split('\n').filter(l => !/^\s*(?:\/\/|\/\*|\*)/u.test(l))) {
+      // The whole word only: never "express" or "WordPress".
+      assert.equal(/\bpress\b/u.test(line), false, `${file}: ${line.trim().slice(0, 100)}`);
+    }
+  }
+});
 
 test('judge G: the listing form names its button, and "tap" everywhere on the listing pages', async () => {
   const riseHtml = await read('server/lib/rise-html.js');
   assert.ok(riseHtml.includes('Fill in your business details, then tap Confirm and send for review. Nobody can see it until we review it.'));
   const riseRoute = await read('server/routes/rise.js');
-  assert.ok(riseRoute.includes('Please fix the highlighted fields, then tap Confirm and send for review again.'));
+  assert.ok(riseRoute.includes('Please fix the highlighted fields, then tap Confirm again.'));
   for (const src of [riseHtml, riseRoute]) assert.equal(/\bpress (?:Confirm|Check)/u.test(src), false);
 });
 
@@ -330,7 +423,7 @@ test('judge G: "press" is "tap" on public pages; the health map pop-up has no da
     assert.equal(/\bpress (?:Check|Run|Confirm|Save)/u.test(line), false, line.trim().slice(0, 80));
   }
   const map = await read('server/lib/health-map.js');
-  assert.ok(map.includes('This one’s good. No changes needed.'));
+  assert.ok(map.includes("This one's good. No changes needed."));
   assert.equal(/drill-fix-good">[^<]*[\u2013\u2014]/u.test(map), false);
   const route = await read('server/routes/grade.js');
   assert.ok(route.includes(`{ heading: "That's all for today" }`));
@@ -357,6 +450,7 @@ async function startApp(config) {
 
 test('judge H: "Page not found" links to the free check only while the check is on', async () => {
   const on = await (await fetch(`${await startApp({ graderEnabled: true })}/no-such-page`)).text();
+  assert.equal(NOT_FOUND_CHECK_TEXT, 'Check if AI can find your business');
   assert.ok(on.includes(`<a href="${NOT_FOUND_CHECK_HREF}">${NOT_FOUND_CHECK_TEXT}</a>`));
   assert.ok(on.includes('Back to the directory'));
   const off = await (await fetch(`${await startApp({ graderEnabled: false })}/no-such-page`)).text();
@@ -385,4 +479,56 @@ test('judge I: the mcp comment is true, and the README never gives 3 as the GRAD
   assert.ok(lines.some(l => l.includes('`GRADE_MAIN_ASKS` | `1`')));
   assert.ok(lines.some(l => l.includes('`GRADE_MAIN_ASKS=1` (the default)')));
   assert.ok(lines.some(l => l.includes('the default `GRADE_MAIN_ASKS=1`')));
+});
+
+// ---- part 2b (2026-12-01): corrections to part 2 ----------------------------------------------------------------------
+
+test('part 2b 0: one clean-up for names', () => {
+  assert.deepEqual(nameWords("Merridee's"), ['merridee']);
+  assert.deepEqual(nameWords('The Smith & Sons Plumbing, LLC'), ['smith', 'and', 'sons', 'plumbing']);
+  assert.deepEqual(nameWords('Ace Plumbing Inc.'), ['ace', 'plumbing']);
+  assert.deepEqual(nameWords('Ace Plumbing Company'), ['ace', 'plumbing']);
+  assert.deepEqual(nameWords('Joe\u2019s Pizza Co'), ['joe', 'pizza']);
+});
+
+test('part 2b A: a shorter answer name that fails the rules is not the owner, even where the older rules said so', () => {
+  const hiller = { name: 'Hiller Plumbing, Heating, Cooling & Electrical', city: 'Nashville', state: 'TN', service: 'plumbers' };
+  const r = analyzeAnswer('1. **Doctor Drips Plumbing**\n2. **Hiller** - big jobs', hiller);
+  assert.equal(r.position, null, '"Hiller" alone is one word, so it is not the owner');
+  const green = analyzeAnswer('1. **Green Hills**\n2. **Ridge Drains**', { name: 'Green Hills Dental', ...NASHVILLE, service: 'dentists' });
+  assert.equal(green.position, null);
+  // The longer name: nothing changes.
+  const longer = analyzeAnswer('1. **Hyde Brothers Booksellers of Fort Wayne**', { name: 'Hyde Brothers Booksellers', city: 'Fort Wayne', state: 'IN', service: 'bookstores' });
+  assert.equal(longer.named, true);
+});
+
+test('part 2b A: a stored report keeps its score and "named"; only its list of other businesses drops the shorter name', () => {
+  const input = { name: 'Hyde Brothers Booksellers', city: 'Fort Wayne', state: 'IN', service: 'used bookstore', website: '' };
+  // Stored before rule A: not named, and "Hyde Brothers" kept as a competitor.
+  const stored = {
+    prompt: freeQuestion(input), provider: 'anthropic', model: 'stub', webSearch: true, at: AT,
+    answer: '1. Mad Anthony Books\n2. Hyde Brothers', named: false, position: null, total: 2, competitors: ['Mad Anthony Books', 'Hyde Brothers'],
+  };
+  const g = grade(input, [stored], { score: { score: 41 } });
+  assert.equal(g.ai[0].named, false, 'the stored value is kept');
+  const html = reportPage(g, { leadGate: false });
+  assert.equal(html.includes('<li>Hyde Brothers</li>'), false);
+  assert.ok(html.includes('It named this business, not yours.'));
+  assert.equal(shareOfVoice(g).rows.some(r => !r.own && /Hyde/u.test(r.name)), false);
+  assert.equal(shareOfVoice(g).rows.find(r => r.own).count, 0, 'the stored "named" is not changed');
+});
+
+test('part 2b E: the two "still answering" sentences, each for its own assistants', () => {
+  const g = grade(ZEPHYR, [
+    plain(Q1), plain(Q2, { extra: true }), plain(Q1, { provider: 'chatgpt', second: true }), plain(Q1, { provider: 'gemini', second: true }),
+  ]);
+  const two = page(g, ['chatgpt', 'gemini']);
+  assert.ok(two.includes(esc('ChatGPT and Gemini are still answering the other questions. This page updates by itself.')));
+  const withNew = page(g, ['chatgpt', 'grok']);
+  assert.ok(withNew.includes(esc('ChatGPT is still answering the other questions. This page updates by itself.')));
+  assert.ok(withNew.includes(esc('Grok is still answering. This page updates by itself.')));
+  // Never "didn't answer" while anything is pending.
+  const missedButPending = page({ ...g, secondMissed: [{ provider: 'grok', prompt: Q1 }] }, ['grok']);
+  assert.equal(missedButPending.includes("Grok didn't answer"), false);
+  assert.equal(missedButPending.includes(esc("Grok didn't answer")), false);
 });
