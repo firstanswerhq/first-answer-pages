@@ -20,3 +20,8 @@ From the final verification on 2026-11-30. None of these block shipping.
 - A name ending in punctuation gives "Yum!: plumbers in Nashville, TN."
 - "Who AI named": near-duplicate names stay separate rows ("Merridee's Breadbasket" / "Meridee's Breadbasket", "Perenn" / "Perenn Bakery").
 - Phone health map: when a circle is open, its ring of small dots sits toward the middle and brushes the neighboring circles.
+
+## From the Dec 1 review of judge-fixes part 2 (owner decision needed)
+
+- A parent brand or host institution named by an answer still counts as the owner: "Vanderbilt University" for "Vanderbilt University Bookstore", "Nissan Stadium" for "Nissan Stadium Parking", "Walmart Supercenter" for "Walmart Supercenter Pharmacy", "Wells Fargo" for "Wells Fargo Advisors". A rule strict enough to stop these would also stop real cases such as "Hyde Brothers" for "Hyde Brothers Booksellers", so it needs a decision.
+- Neighborhoods and nearby towns with no place-word ending still count: "Belle Meade" for "Belle Meade Dental", "Mount Juliet" for "Mount Juliet Plumbing". A list of place names per city would fix it.
