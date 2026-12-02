@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import fc from 'fast-check';
 
 import {
-  isShortOwnerName, sameBusinessName, neverSameBusiness, createNameGroups, isStreetAddress, nameWords,
+  isShortOwnerName, sameBusinessName, neverSameBusiness, createNameGroups, isStreetAddress, nameWords, shortNameVeto,
 } from '../server/lib/answer-names.js';
 import { analyzeAnswer } from '../server/lib/name-match.js';
 import { isOwnerName } from '../server/lib/competitor-name.js';
@@ -76,7 +76,8 @@ const NOT_OWNER_ROWS = [
   ['South Nashville', 'South Nashville Plumbing'],
   ['12 South', '12 South Taproom'],
   ['State Farm', 'State Farm Jane Doe Agency'],
-  ['Keller Williams', 'Keller Williams Realty Nashville'],
+  // (Part 2d item 1: "Keller Williams" for "Keller Williams Realty Nashville" was removed: a parent brand can't be told
+  // from the owner's own short name; it is on the after-contest list.)
   ['The Home Depot', 'Home Depot Pro'],
   ['Smith Plumbing', 'Smith Plumbing Supply'],
   ['Hyde', 'Hyde Brothers Booksellers'],
@@ -117,6 +118,66 @@ test('judge A: never the owner (every row of the second table), in the list read
   }
   // When the answer's name is the longer one, today's rule decides: nothing new matches.
   assert.equal(isShortOwnerName('Hyde Brothers Booksellers Annex', 'Hyde Brothers Booksellers', {}), false);
+});
+
+// Part 2d item 1: named before part 2b, and named again (the older core-name rule, or rule A, with the veto).
+const OWNER_ROWS_2D = [
+  ['Hiller', 'Hiller Plumbing, Heating, Cooling & Electrical', 'plumbers'],
+  ['Hiller Plumbing', 'Hiller Plumbing, Heating, Cooling & Electrical', 'plumbers'],
+  ['Mr. Rooter', 'Mr. Rooter Plumbing of South Nashville', 'plumbers'],
+  ['Zephyr', 'Zephyr Plumbing', 'plumbers'],
+  ['Zephyr Plumbing', 'Zephyr Plumbing & Drain', 'plumbers'],
+  ['Zephyr Plumbing', 'Zephyr Plumbing - Nashville, TN', 'plumbers'],
+  ['Perenn', 'Perenn Bakery', 'bakery'],
+  ["Joe's Pizza", "Joe's Pizza & Pasta", 'pizza'],
+  ['A Little Loving Care', 'A Little Loving Care Bakery & Cafe', 'bakery'],
+];
+
+test('part 2d 1: every row of the owner table is named, at its place, and never another business, in every check', () => {
+  for (const [said, owner, service] of OWNER_ROWS_2D) {
+    const input = { name: owner, ...NASHVILLE, service, website: '' };
+    const r = analyzeAnswer(`1. Ridge Drains\n2. ${said}\n3. Ace Plumbing`, input);
+    assert.equal(r.named, true, `named: ${said} / ${owner}`);
+    assert.equal(r.position, 2, `place: ${said}`);
+    assert.equal(r.competitors.includes(said), false, `not another business: ${said}`);
+    assert.equal(isOwnerName(said, owner, { ...NASHVILLE, service }), true, `isOwnerName: ${said}`);
+    const g = grade(input, [entry(input, freeQuestion(input), `1. Ridge Drains\n2. ${said}\n3. Ace Plumbing`)]);
+    const html = page(g);
+    assert.ok(html.includes('and yours was 2nd'), `report place: ${said}`);
+    assert.equal(html.includes(`<li>${esc(said)}</li>`), false, `report row: ${said}`);
+    assert.equal(namedCompetitors(g).rows.some(row => row.name === said), false, `other businesses: ${said}`);
+    assert.equal(shareOfVoice(g).rows.some(row => !row.own && row.name === said), false, `who AI named: ${said}`);
+  }
+});
+
+test('part 2d 1: the veto: place-only names, a place last word, or an added "different business" word', () => {
+  assert.equal(shortNameVeto('South Nashville', 'South Nashville Plumbing', NASHVILLE), true);
+  assert.equal(shortNameVeto('12 South', '12 South Taproom', NASHVILLE), true);
+  assert.equal(shortNameVeto('Music City', 'Music City Plumbing', NASHVILLE), true);
+  assert.equal(shortNameVeto('Main Street', 'Main Street Bakery', NASHVILLE), true);
+  assert.equal(shortNameVeto('Smith Plumbing', 'Smith Plumbing Supply', NASHVILLE), true);
+  assert.equal(shortNameVeto('Home Depot', 'Home Depot Pro', NASHVILLE), true);
+  assert.equal(shortNameVeto('Hiller', 'Hiller Plumbing, Heating, Cooling & Electrical', NASHVILLE), false);
+  assert.equal(shortNameVeto('Zephyr Plumbing', 'Zephyr Plumbing', NASHVILLE), false, 'not shorter: no veto');
+});
+
+test('part 2d 1: the report and the reader decide the same (same service, city and state); the website in a list is the owner', () => {
+  const taco = { name: 'Taco Truck Nashville', ...NASHVILLE, service: 'taco truck', website: '' };
+  const text = '1. Ridge Tacos\n2. Taco Truck\n3. Ace Tacos';
+  const g = grade(taco, [entry(taco, freeQuestion(taco), text)]);
+  const readerSaysOwner = g.ai[0].named === true && g.ai[0].position === 2;
+  const html = page(g);
+  assert.equal(html.includes('<li>Taco Truck</li>'), !readerSaysOwner, 'the list agrees with the reader');
+  assert.equal(namedCompetitors(g).rows.some(r => r.name === 'Taco Truck'), !readerSaysOwner, 'the other businesses agree');
+  assert.equal(shareOfVoice(g).rows.some(r => !r.own && r.name === 'Taco Truck'), !readerSaysOwner, 'who AI named agrees');
+
+  const site = { name: 'Zephyr Plumbing of Nashville', ...NASHVILLE, service: 'plumbers', website: 'https://zephyrplumbing.com/' };
+  const s = grade(site, [entry(site, freeQuestion(site), '1. Ridge Drains\n2. ZephyrPlumbing.com\n3. Ace Plumbing')]);
+  assert.equal(s.ai[0].named, true);
+  assert.equal(s.ai[0].position, 2);
+  assert.equal(s.ai[0].competitors.includes('ZephyrPlumbing.com'), false);
+  assert.equal(page(s).includes('<li>ZephyrPlumbing.com</li>'), false);
+  assert.equal(namedCompetitors(s).rows.some(r => /zephyrplumbing/iu.test(r.name)), false);
 });
 
 test('judge A (property): a one-word answer name never matches by the shorter-name rule', () => {
@@ -193,7 +254,7 @@ test('part 2c 9: two full names never merge by a doubled letter; the new "never"
   for (const [a, b] of [
     ['Hollister Plumbing', 'Holister Plumbing'], ['Hoffman Roofing', 'Hoffmann Roofing'], ['Phillips Plumbing', 'Philips Plumbing'],
     ['Whitaker Dental', 'Whittaker Dental'], ['Hermitage Plumbing', 'Heritage Plumbing'], ['McDonald Plumbing', 'MacDonald Plumbing'],
-    ['Williams Plumbing', 'William Plumbing'], ['Brentwood Dental', 'Brentwood Dental Spa'],
+    ['Williams Plumbing', 'William Plumbing'],
   ]) {
     assert.equal(sameBusinessName(a, b, NASHVILLE), false, `${a} / ${b}`);
     assert.equal(sameBusinessName(b, a, NASHVILLE), false, `${b} / ${a}`);
@@ -201,6 +262,9 @@ test('part 2c 9: two full names never merge by a doubled letter; the new "never"
     const groups = createNameGroups(NASHVILLE);
     assert.notEqual(groups.add(a), groups.add(b), `two rows: ${a} / ${b}`);
   }
+  // Part 2d item 2: "Brentwood Dental Spa" stays apart only because "spa" is not on the closed list (no special case).
+  assert.equal(sameBusinessName('Brentwood Dental', 'Brentwood Dental Spa', NASHVILLE), false);
+  assert.equal(neverSameBusiness('Brentwood Dental', 'Brentwood Dental Spa', NASHVILLE), false);
   // The doubled letter stays only inside rule 4 (one word against a two-word name).
   assert.equal(sameBusinessName("Merridee's", "Meridee's Breadbasket", FRANKLIN), true);
   assert.equal(sameBusinessName('Frothy Monkey', 'Frothy Monkey Coffee', NASHVILLE), true);
@@ -219,7 +283,9 @@ test('part 2b B: the closed generic list, doubled letters only, rule 4, and the 
   }
   // Rule 4: a single word of 7 or more letters and two words starting with it (or its doubled-letter spelling).
   assert.equal(sameBusinessName("Merridee's", "Meridee's Breadbasket", FRANKLIN), true);
-  assert.equal(sameBusinessName('Bastion', 'Bastion Nashville', FRANKLIN), true);
+  // Part 2d item 2: the one-word rule now needs a possessive 's on both first words, so "Bastion" and "Bastion
+  // Nashville" are two rows.
+  assert.equal(sameBusinessName('Bastion', 'Bastion Nashville', FRANKLIN), false);
   assert.equal(sameBusinessName('Husk', 'Husk Nashville', FRANKLIN), false, 'too short for rule 4');
   for (const w of ['bakery', 'cafe', 'coffee', 'restaurant', 'plumbing', 'shop', 'store', 'services', 'service', 'market', 'grill', 'bar', 'salon', 'studio', 'bookstore', 'books']) {
     assert.equal(sameBusinessName('Perenn', `Perenn ${w}`, FRANKLIN), true, w);
@@ -290,13 +356,14 @@ test('part 2b C: an address takes no place in a list: the entries after it move 
   const html = reportPage(g, { leadGate: false });
   const ol = /<ol class="grade-competitors">([\s\S]*?)<\/ol>/u.exec(html)?.[1] ?? '';
   assert.equal(ol.includes('Harding Pike'), false);
-  if (g.ai[0].position === 3) {
-    // The answer listed the address as an entry: the owner moves up from 3rd to 2nd.
-    assert.ok(html.includes('and yours was 2nd'));
-    assert.ok(/<li>Ridge Drains<\/li><li class="grade-you">/u.test(ol));
-  }
+  // Part 2d item 7: no "if": the place and the count must exist, then have these values. The owner moves up from
+  // 3rd to 2nd once the address takes no place.
+  assert.ok(html.includes('and yours was 2nd'));
+  assert.ok(/<li>Ridge Drains<\/li><li class="grade-you">/u.test(ol));
   const ridge = namedCompetitors(g).rows.find(r => r.name === 'Ridge Drains');
-  if (ridge && ridge.positionCount > 0) assert.equal(ridge.firstCount, 1, 'Ridge Drains is first once the address is left out');
+  assert.ok(ridge, 'Ridge Drains is a row');
+  assert.equal(ridge.positionCount, 1, 'it has a place');
+  assert.equal(ridge.firstCount, 1, 'Ridge Drains is first once the address is left out');
 });
 
 // ---- D. "It listed N businesses" equals the rows shown -----------------------------------------------------------------
@@ -545,10 +612,11 @@ test('part 2b 0: one clean-up for names', () => {
   assert.deepEqual(nameWords('Joe\u2019s Pizza Co'), ['joe', 'pizza']);
 });
 
-test('part 2b A: a shorter answer name that fails the rules is not the owner, even where the older rules said so', () => {
+test('part 2b A (as changed by part 2d item 1): the older core-name rule counts again; the veto still rules out places', () => {
   const hiller = { name: 'Hiller Plumbing, Heating, Cooling & Electrical', city: 'Nashville', state: 'TN', service: 'plumbers' };
   const r = analyzeAnswer('1. **Doctor Drips Plumbing**\n2. **Hiller** - big jobs', hiller);
-  assert.equal(r.position, null, '"Hiller" alone is one word, so it is not the owner');
+  // Part 2d item 1: "Hiller" is the owner again (through the core-name rule), at its place.
+  assert.equal(r.position, 2, '"Hiller" is the owner, 2nd');
   const green = analyzeAnswer('1. **Green Hills**\n2. **Ridge Drains**', { name: 'Green Hills Dental', ...NASHVILLE, service: 'dentists' });
   assert.equal(green.position, null);
   // The longer name: nothing changes.
@@ -687,4 +755,41 @@ test('part 2c 11: grouping 500 names is one pass (each name compared with the gr
   assert.equal(g2.add('Perenn Bakery'), perenn);
   assert.notEqual(g2.add('Perenn Cafe'), perenn);
   assert.equal(g2.add("Merridee's"), g2.add("Meridee's Breadbasket"));
+});
+
+// ---- part 2d item 2: two spellings, narrower again ---------------------------------------------------------------------
+
+test('part 2d 2: a one-word name merges with a two-word one only by the possessive rule or the closed list', () => {
+  for (const [a, b] of [['Heritage', 'Heritage Bank'], ['Liberty', 'Liberty Mutual'], ['Sunrise', 'Sunrise Roofing'], ['Merridee', 'Meridee Breadbasket']]) {
+    assert.equal(sameBusinessName(a, b, NASHVILLE), false, `${a} / ${b}`);
+    assert.equal(sameBusinessName(b, a, NASHVILLE), false, `${b} / ${a}`);
+    const groups = createNameGroups(NASHVILLE);
+    assert.notEqual(groups.add(a), groups.add(b), `two rows: ${a} / ${b}`);
+  }
+  // Both written with a possessive 's: one row.
+  assert.equal(sameBusinessName("Merridee's", "Meridee's Breadbasket", NASHVILLE), true);
+  assert.equal(sameBusinessName("Merridee's", "Merridee's Breadbasket", NASHVILLE), true);
+  assert.equal(sameBusinessName("Merridee's", 'Merridee Breadbasket', NASHVILLE), false, 'only one possessive');
+  // The closed list still merges, and "two different endings" is only for names of the same length.
+  assert.equal(sameBusinessName('Perenn Bakery', 'Perenn Bakery Shop', NASHVILLE), true);
+  assert.equal(sameBusinessName('Jones Bar', 'Jones Bar Grill', NASHVILLE), true);
+  assert.equal(sameBusinessName('Franklin Bakery', 'Franklin Cafe', NASHVILLE), false);
+});
+
+test('part 2d 2: one business, one spelling on a report: its list, its summary line and "Who AI named" agree', () => {
+  const q = freeQuestion(BAKERY);
+  const listed = names => ({
+    prompt: q, provider: 'anthropic', model: 'stub', webSearch: true, at: AT,
+    answer: names.join(', '), named: false, position: null, total: names.length, competitors: names,
+  });
+  // "Perenn" twice and "Perenn Bakery" once: "Perenn" is the spelling used most, everywhere.
+  const g = grade(BAKERY, [listed(['Perenn Bakery', 'Ridge Cafe']), listed(['Perenn', 'Ridge Cafe']), listed(['Perenn'])]);
+  const voice = shareOfVoice(g).rows.find(r => /Perenn/u.test(r.name));
+  assert.equal(voice.name, 'Perenn');
+  const html = page(g);
+  assert.equal(html.includes('<li>Perenn Bakery</li>'), false, 'the first answer lists it as "Perenn" too');
+  assert.ok(html.includes('<li>Perenn</li>'));
+  const csv = reportCsvFor(g);
+  assert.equal(/Perenn Bakery; Ridge Cafe/u.test(csv), false);
+  assert.ok(csv.includes('Perenn; Ridge Cafe'));
 });

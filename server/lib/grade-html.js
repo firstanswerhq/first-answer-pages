@@ -17,7 +17,8 @@ import { watchBlock, watchDay } from './watch-html.js';
 import { competitorReasons } from './named-competitors-html.js';
 import { listName, isOwnerName, mergeKey } from './competitor-name.js';
 import { createNameGroups, isStreetAddress } from './answer-names.js';
-import { answerRows, nameAsWritten } from './answer-rows.js';
+import { answerRows, nameAsWritten, rememberSpellings } from './answer-rows.js';
+import { pageWords, readPageOf } from './page-words.js';
 import {
   reviewLinkFor, reviewTemplates, smsLengthWithoutName, fitsQr, INTRO_LINE, POLICY_LINE, NO_LINK_LINE, NO_LINK_NO_SITE_LINE, foundLinkLine,
   otherSiteLine, SAVE_HELP, REMOVE_HELP, SAVED_LINE, REMOVED_LINE, REMOVED_TO_SITE_LINE, PASTE_FOR_CARD, placeholderLine, COPY_LINE, TIP_WHAT_WENT_WRONG,
@@ -380,7 +381,7 @@ function outcome(a, input) {
  * without street addresses (item C) and with one row per business (item B).
  */
 function otherNames(a, input) {
-  return answerRows({ ...a, named: false }, input).rows.map(r => r.name);
+  return answerRows(a, input, { notNamed: true }).rows.map(r => r.name);
 }
 
 /** Final read item 35: the date only ("November 24, 2026"), with no time and no time zone letters. */
@@ -837,6 +838,8 @@ function checkRow(r, input, ctx = {}) {
   }
   // Under "Partly" a leading "Yes. " would sit oddly beside a weak result; it is left off here, never in storage (V153).
   let detail = partly ? String(r.detail ?? '').replace(/^Yes\.\s+/, '') : (r.detail ?? '');
+  // Part 2d item 3: a website check's stored detail is one of our own sentences, worded here for the page that was read.
+  if (r.id !== 'ai-named') detail = pageWords(String(detail), readPageOf(input));
   // Fix B item 5: a "Partly" card that earned every point says so in words, so "Partly, 4 of 4 points" never confuses.
   if (tip) points = FULL_POINTS_TIP;
   let pointsHtml = `<br><span class="grade-points">${points}</span>`;
@@ -856,7 +859,7 @@ function checkRow(r, input, ctx = {}) {
   }
   // Hours found only as plain text are not copied into the listing; the row says so (V241).
   if (r.id === 'hours-shown' && cls === 'pass' && ctx.hoursPlainOnly) {
-    detailHtml = h('Your home page shows your hours in plain text.');
+    detailHtml = h(pageWords('Your home page shows your hours in plain text.', readPageOf(input)));
   }
   // The AI row's advice is not a fix the owner can make, so it reads as what they can do, never as a promise (V205).
   const fixLabel = r.id === 'ai-named' ? 'What you can do:' : 'Fix:';
@@ -1130,12 +1133,12 @@ function fixKit(grade, contactEmail, { offer = true } = {}) {
   const name = (id, fallback) => reportName(id, i, fallback);
   const label = jsonLdBlock(labelKit, { placeholders: true });
   const items = [
-    ['kit-title', name('title-city-service', 'Page title'), 'Use this as your home page title.', suggestedTitle(kit), passed('title-city-service')],
+    ['kit-title', name('title-city-service', 'Page title'), pageWords('Use this as your home page title.', readPageOf(i)), suggestedTitle(kit), passed('title-city-service')],
     ['kit-summary', name('summary', 'Page summary'), 'Use this as the summary Google shows under your title.', suggestedSummary(kit), passed('summary')],
     ['kit-label', name('business-labeled', 'Business label for AI'),
       // K13: the technical term once, the address too, and a plain warning when a placeholder is in the block (V137).
       // V137 stays: with no phone found, the line says to put it in.
-      `Paste this business label (schema.org LocalBusiness markup) into your home page so AI can read your name, phone and address.${kit.phone ? '' : ' Put your phone number in before you paste.'}${hasPlaceholder(label) ? ` ${REPLACE_CAPITALS}` : ''}`,
+      `Paste this business label (schema.org LocalBusiness markup) into ${readPageOf(i) ? 'your page' : 'your home page'} so AI can read your name, phone and address.${kit.phone ? '' : ' Put your phone number in before you paste.'}${hasPlaceholder(label) ? ` ${REPLACE_CAPITALS}` : ''}`,
       label, passed('business-labeled')],
     ['kit-llms', name('info-sheet', 'Info sheet for AI (llms.txt)'), 'Save this as a plain text file named llms.txt on your website.', llmsDraft(kit), passed('info-sheet')],
   ];
@@ -1183,17 +1186,19 @@ export function fixPackFacts(grade) {
 }
 
 /** The plain-text download of the fix pack (`GET /grade/:id/fix-pack.txt`). */
-export const fixPackTextFor = grade => ownPageWords(fixPackText(fixPackFacts(grade)), grade);
+export const fixPackTextFor = grade => fixPackText(fixPackFacts(grade));
 
 /**
- * Judge fixes part 1b item 6: when the check read the page the owner typed (a franchise location page, never the
- * root), "your home page" and "the home page" say "your page" ("Not on your page", "Hours on your page"), so the owner
- * isn't sent to change the national home page. When the root was read, the words stay as they are.
+ * Judge fixes part 2d item 3: the Grade with a display-only flag on its input when the check read the page the owner
+ * typed, so each of our own sentences and labels can choose "your page" where it is written (`pageWords`). Never
+ * stored, and nothing else is changed.
  */
-export function ownPageWords(text, grade) {
-  if (foundOf(grade ?? {})?.pageRead !== true) return text;
-  return String(text).replace(/\b(the|your) home page\b/gi, (_m, word) => (word[0] === word[0].toUpperCase() ? 'Your page' : 'your page'));
+function withReadPage(grade) {
+  if (!grade || foundOf(grade)?.pageRead !== true || grade.input?.readPage === true) return grade;
+  return { ...grade, input: { ...(grade.input ?? {}), readPage: true } };
 }
+
+
 
 /** Where each pack box goes (requirement 2; reader pass 2026-11-27). */
 export const PACK_HELP = Object.freeze({
@@ -1201,6 +1206,9 @@ export const PACK_HELP = Object.freeze({
   faq: 'Put these questions and answers on your website, on your home page or a page called FAQ. Paste them as plain text, one question with its answer under it. If someone built your site for you, send them this box. Read it once before you paste it, because it uses your own words.',
   /** Final read item 4: without the owner's own words in it, no "because it uses your own words". */
   faqPlain: 'Put these questions and answers on your website, on your home page or a page called FAQ. Paste them as plain text, one question with its answer under it. If someone built your site for you, send them this box. Read it once before you paste it.',
+  /** Part 2d item 3: the same two lines when the check read the page the owner typed. */
+  faqOnPage: 'Put these questions and answers on your website, on this page or on a page called FAQ. Paste them as plain text, one question with its answer under it. If someone built your site for you, send them this box. Read it once before you paste it, because it uses your own words.',
+  faqPlainOnPage: 'Put these questions and answers on your website, on this page or on a page called FAQ. Paste them as plain text, one question with its answer under it. If someone built your site for you, send them this box. Read it once before you paste it.',
   /** Final read item 4: no website yet. */
   faqNoWebsite: 'Keep these for whoever builds your website.',
   all: "The same three pieces as above, in one box, with a label over each. Use this to send everything to your web person in one email. Don't paste this whole box into Google. Paste each part where its box says.",
@@ -1256,7 +1264,10 @@ function fixPack(grade, contactEmail, { print = false } = {}) { // eslint-disabl
   if (enough) {
     // Final read item 4: with no website the box is for later; without the owner's words, no "your own words".
     const faqTitle = hasWebsite ? PACK_HEADINGS.faq : PACK_FAQ_NO_WEBSITE_TITLE;
-    const faqHelp = !hasWebsite ? PACK_HELP.faqNoWebsite : own.use ? PACK_HELP.faq : PACK_HELP.faqPlain;
+    // Part 2d item 3: with a typed page read, "on this page or on a page called FAQ".
+    const onPage = readPageOf(grade.input);
+    const faqHelp = !hasWebsite ? PACK_HELP.faqNoWebsite
+      : own.use ? (onPage ? PACK_HELP.faqOnPage : PACK_HELP.faq) : (onPage ? PACK_HELP.faqPlainOnPage : PACK_HELP.faqPlain);
     items.push(box('pack-faq', faqTitle, `<p class="hint">${h(faqHelp)}</p>`, faqText(pairs)));
     // The hidden FAQ code belongs on a page of the website, so it is offered only when there is one (the same rule as
     // the text download). Without one, the owner's line sits outside every box (final read item 4).
@@ -1479,10 +1490,12 @@ function recheckBlock(grade, rechecking) {
  * }} [opts] `unlocked` is true when this visitor opened the full report; `leadGate: false` shows it to everyone.
  */
 export function reportPage(storedGrade, opts = {}) {
-  return ownPageWords(reportPageHtml(storedGrade, opts), storedGrade);
+  return reportPageHtml(withReadPage(storedGrade), opts);
 }
 
 function reportPageHtml(storedGrade, opts = {}) {
+  // Part 2d item 2: one business, one spelling on the whole report.
+  rememberSpellings(storedGrade);
   // One number everywhere (Requirement 26): every part of the page reads the results with the `ai-named` result
   // worked out from the stored answers by the one rule (the free question's answers only). Nothing is written.
   const grade = { ...storedGrade, results: scoredResults(storedGrade) };
@@ -1903,7 +1916,7 @@ function downloadBlock(grade) {
  * stylesheet that hides the site's menu, buttons, forms and animation. The browser's own print window saves the PDF.
  */
 export function printPage(grade, opts = {}) {
-  return ownPageWords(printPageHtml(grade, opts), grade);
+  return printPageHtml(withReadPage(grade), opts);
 }
 
 function printPageHtml(grade, opts = {}) {
@@ -1931,10 +1944,11 @@ function printPageHtml(grade, opts = {}) {
 
 /** 13.4: the report's data as CSV: one row per health row, one per answer. The same facts as the page. */
 export function reportCsvFor(grade) {
-  return ownPageWords(reportCsvText(grade), grade);
+  return reportCsvText(withReadPage(grade));
 }
 
 function reportCsvText(grade) {
+  rememberSpellings(grade);
   const g = { ...grade, results: scoredResults(grade) };
   const prepared = cleanPreparedBy(grade.preparedBy) !== '';
   // K4: an agency's CSV has no sales lines of ours (no "claim it below").
@@ -1959,7 +1973,7 @@ function reportCsvText(grade) {
     return {
       group: groupLabel(c.group), item: reportName(r.id, g.input, c.label),
       status: partlyNow ? 'Partly' : r.result === 'pass' ? 'Pass' : r.result === 'fail' ? 'Needs work' : 'Not checked',
-      earned, points: c.points, detail: String(r.detail ?? ''),
+      earned, points: c.points, detail: r.id === 'ai-named' ? String(r.detail ?? '') : pageWords(String(r.detail ?? ''), readPageOf(g.input)),
     };
   }).filter(Boolean);
   // The health rows name their cluster too ("Website: Search basics"), so the groups read right in a sheet.
@@ -2118,7 +2132,7 @@ export function aboutPage({ contactEmail = '', userAgent = '', indexable = false
   <p>This is our free <a href="/grade">AI Visibility Check</a>. Someone types in a business name, city, state and what the business does, and a website if it has one. This page says exactly what the check does, so anyone whose website was checked can see why.</p>
   <h2>What we visit</h2>
   <ul>
-    <li>Our server visits the website once per check. It reads the page you typed (your home page if you typed none), plus /robots.txt and /llms.txt. If the page you typed doesn't load, it reads your home page instead. Each is read at most once per check.</li>
+    <li>Our server visits the website once per check. It reads the page that was typed (the home page if none was), plus /robots.txt, /llms.txt and the sitemap. If the page that was typed doesn't load, it reads the home page instead. Each is read at most once per check.</li>
     <li>It reads public pages only, on the public internet.</li>
     <li>It doesn't log in, fill in forms, run scripts or send cookies.</li>
     ${userAgent ? `<li>Our visits identify themselves as: <code>${h(userAgent)}</code></li>` : ''}

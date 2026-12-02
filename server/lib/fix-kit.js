@@ -73,7 +73,8 @@ function cityWithoutState(city, state) {
   const c = String(city ?? '');
   const st = String(state ?? '').trim().toUpperCase();
   if (!st) return c;
-  const m = /^(.*\S)\s*,\s*([A-Za-z.]{2,3})$/.exec(c);
+  // Part 2d item 8: "D.C." is DC too ("Washington, D.C." with the state DC is "Washington, DC").
+  const m = /^(.*\S)\s*,\s*([A-Za-z.]{2,5})$/.exec(c);
   return m && m[2].replace(/\./g, '').toUpperCase() === st ? m[1] : c;
 }
 
@@ -86,16 +87,34 @@ function place(city, state) {
 /** Words for comparing: lower case, anything but letters and digits as one space. */
 const plainWords = t => String(t ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
+/**
+ * Judge fixes part 1b item 8, part 2d item 8: the service and the place for one sentence or title. Trailing punctuation
+ * is dropped from the service ("bakery." and "bakery!" are "bakery"); when the service already ends with the city,
+ * with or without the state ("bakery in Franklin, TN"), the place isn't added again (`at` is '').
+ */
+function serviceAndPlace(service, city, state) {
+  const svc = String(service ?? '').replace(/[\s.!?,;:]+$/u, '');
+  const where = place(city, state);
+  const cityWords = plainWords(cityWithoutState(city, state));
+  const words = ` ${plainWords(svc)}`;
+  const stateWords = plainWords(state);
+  const endsWithPlace = cityWords !== '' && (words.endsWith(` ${cityWords}`)
+    || (stateWords !== '' && words.endsWith(` ${cityWords} ${stateWords}`)));
+  return { svc, at: endsWithPlace ? '' : where };
+}
+
 export function suggestedTitle(found) {
   const f = clean(found);
   const tries = [];
   // The service is shown whole or not at all, and the state stays while the city is shown (V118): a shorter
   // try leaves the service out rather than cutting it mid-phrase ("… | Window cleaning and pressure in …").
-  if (f.service) {
-    const svc = capitalizeFirst(f.service);
-    tries.push(`${f.name} | ${svc}${f.city ? ` in ${place(f.city, f.state)}` : ''}`);
+  // Part 2d item 8: the same service and place rules as the description sentence.
+  const sp = serviceAndPlace(f.service, f.city, f.state);
+  if (sp.svc) {
+    const svc = capitalizeFirst(sp.svc);
+    tries.push(`${f.name} | ${svc}${f.city && sp.at ? ` in ${sp.at}` : ''}`);
   }
-  if (f.city && f.state) tries.push(`${f.name} | ${f.city}, ${f.state}`);
+  if (f.city && f.state) tries.push(`${f.name} | ${place(f.city, f.state)}`);
   tries.push(f.city ? `${f.name} | ${f.city}` : f.name);
   for (const t of tries) if (len(t) <= TITLE_MAX) return t;
   return cutAtWord(f.name, TITLE_MAX);
@@ -104,9 +123,11 @@ export function suggestedTitle(found) {
 export function suggestedSummary(found) {
   const f = clean(found);
   const where = place(f.city, f.state);
+  const sp = serviceAndPlace(f.service, f.city, f.state);
   let s = f.name;
-  if (f.service) s += `: ${serviceInSentence(f.service)}`;
-  if (where) s += `${f.service ? ' in' : ':'} ${where}`;
+  if (sp.svc) s += `: ${serviceInSentence(sp.svc)}`;
+  const at = sp.svc ? sp.at : where;
+  if (at) s += `${sp.svc ? ' in' : ':'} ${at}`;
   s += '.';
   if (f.phone) s += ` Call ${f.phone} today.`;
   // Final read item 16: only the place the owner typed, never "and nearby areas". Review 5 item C8: the summary
@@ -409,12 +430,12 @@ export function plainDescription(found) {
   const safe = s => s !== '' && unsafeKinds(s).length === 0;
   const where = place(p.city, p.state);
   const at = where && safe(where) ? where : '';
-  // Judge fixes part 1b item 8: a trailing period on the service is dropped ("bakery." reads "bakery in ..."), and a
-  // service that already ends with the city ("bakery in franklin") gets no second "in {City}".
-  const svc = safe(p.service) ? serviceInSentence(p.service).replace(/[\s.]+$/u, '') : '';
-  const cityWords = plainWords(cityWithoutState(p.city, p.state));
-  const endsWithCity = cityWords !== '' && ` ${plainWords(svc)}`.endsWith(` ${cityWords}`);
-  const svcAt = endsWithCity ? '' : at;
+  // Judge fixes part 1b item 8, part 2d item 8: trailing punctuation on the service is dropped ("bakery." and "bakery!"
+  // read "bakery in ..."), and a service that already ends with the city, with or without the state ("bakery in
+  // Franklin, TN"), gets no second place (`serviceAndPlace`, shared with the page title and summary).
+  const sp = serviceAndPlace(p.service, p.city, p.state);
+  const svc = safe(p.service) && sp.svc ? serviceInSentence(sp.svc) : '';
+  const svcAt = sp.at ? at : '';
   const area = otherArea(found, p.city, where);
   const areaLine = area && safe(area) ? `Serving ${area}.` : '';
   let first;

@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 import { createApp } from '../server/app.js';
 import { configFromEnv, parseGradeAiRepeatDays, DEFAULT_GRADE_AI_REPEAT_DAYS } from '../server/lib/config.js';
-import { sameBusinessInput, normalizeGradeInput } from '../server/lib/grader.js';
+import { sameBusinessInput, normalizeGradeInput, inputAsChecked } from '../server/lib/grader.js';
 import { repeatCheckLines, fairUseDay, REPEAT_NOT_YOURS_LINE } from '../server/lib/grade-html.js';
 import { gradeAdminCookieValue, isGradeAdmin, GRADE_ADMIN_COOKIE } from '../server/lib/admin-auth.js';
 
@@ -87,9 +87,9 @@ test('11.1, 11.2: the same website within 7 days gets the "checked recently" pag
 
   // The same browser, a few days later: the message and the link to its own report.
   env.clock.t += 3 * DAY;
-  // Judge fixes part 1b item 2: a typed page (/contact) would be a different business from the root, so the same
-  // site is typed here as its root, with http and www.
-  const again = await check(env, { ...ZEPHYR, name: 'Zephyr Plumbing LLC', website: 'http://www.zephyr.example/' }, { cookie });
+  // Judge fixes part 2d item 4: back to /contact. The same name and city on the same host is the same business,
+  // whatever page was typed.
+  const again = await check(env, { ...ZEPHYR, name: 'Zephyr Plumbing LLC', website: 'http://www.zephyr.example/contact' }, { cookie });
   assert.equal(again.status, 200);
   const text = await again.text();
   assert.ok(text.includes(`This business was checked on ${fairUseDay(new Date(START).toISOString())}.`));
@@ -363,8 +363,8 @@ test('part 1b 2: the Nashville page then the Memphis page on one site is not "ch
   const env = await startEnv();
   assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://zephyr.example/nashville/' })).status, 303);
   assert.equal((await check(env, { name: 'Zephyr Plumbing of Memphis', city: 'Memphis', website: 'https://zephyr.example/memphis/' })).status, 303);
-  // Even with the same name and city, another page on the host is another business.
-  assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://zephyr.example/memphis/' })).status, 303);
+  // Part 2d item 4: the same name and city on another page of the host is the same business (no way around the rule).
+  assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://zephyr.example/memphis/' })).status, 200);
 });
 
 test('part 1b 2: the same typed page twice is "checked recently"', async () => {
@@ -373,11 +373,35 @@ test('part 1b 2: the same typed page twice is "checked recently"', async () => {
   assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://www.zephyr.example/nashville/' })).status, 200);
 });
 
-test('part 1b 2: the root then /nashville/ is not "checked recently"', async () => {
+test('part 2d 4: the root then /nashville/ with the same name and city is "checked recently" (was part 1b 2)', async () => {
   const env = await startEnv();
   assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://zephyr.example/' })).status, 303);
-  assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://zephyr.example/nashville/' })).status, 303);
+  assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://zephyr.example/nashville/' })).status, 200);
   // Nothing changes for a business with no website.
   assert.equal((await check(env, { name: 'Ace Accounting', city: 'Nashville' })).status, 303);
   assert.equal((await check(env, { name: 'Ace Accounting', city: 'Nashville' })).status, 200);
+});
+
+test('part 2d 4: /x1 then /x2 with the same name and city is "checked recently"', async () => {
+  const env = await startEnv();
+  assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://zephyr.example/x1' })).status, 303);
+  assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://zephyr.example/x2' })).status, 200);
+});
+
+test('part 2d 4: the same page written four ways is one page; a page that fell back to the root is a root check', () => {
+  const form = (website, city = 'Nashville', name = 'Zephyr Plumbing') =>
+    normalizeGradeInput({ name, city, state: 'TN', service: 'plumbers', website }).input;
+  const memphis = (website, name = 'Zephyr Plumbing of Memphis') => form(website, 'Memphis', name);
+  // With another city and name, only a different page makes another business; the four spellings are one page.
+  for (const typed of ['https://zephyr.example/nashville', 'https://zephyr.example/nashville/index.html', 'https://zephyr.example//nashville/']) {
+    assert.equal(sameBusinessInput(form('https://zephyr.example/nashville/'), memphis(typed)), true, typed);
+  }
+  assert.equal(sameBusinessInput(form('https://zephyr.example/nashville/'), memphis('https://zephyr.example/memphis/')), false);
+  // A 404 page whose check read the root instead counts as the root: then the root is "checked recently" even for
+  // another city and name typed with the root.
+  const fellBack = { input: form('https://zephyr.example/nashvile-typo/'), found: { website: 'https://zephyr.example/' } };
+  assert.equal(sameBusinessInput(inputAsChecked(fellBack), memphis('https://zephyr.example/')), true);
+  // A check that read nothing at all keeps its typed page.
+  const nothing = { input: form('https://zephyr.example/nashville/'), found: { website: 'https://zephyr.example/nashville/' } };
+  assert.equal(sameBusinessInput(inputAsChecked(nothing), memphis('https://zephyr.example/memphis/')), false);
 });

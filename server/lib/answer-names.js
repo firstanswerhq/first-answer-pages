@@ -57,6 +57,7 @@ const TRADE_WORDS = new Set([
   'dentist', 'dentistry', 'clinic', 'realty', 'insurance', 'hardware', 'books', 'booksellers', 'bookstore',
   'florist', 'flowers', 'gym', 'fitness', 'spa', 'pharmacy', 'taproom', 'brewery', 'pub', 'tavern', 'boutique',
   'gallery', 'nursery', 'pest', 'moving', 'movers', 'tax', 'accounting', 'handyman', 'flooring', 'pool', 'pools',
+  'pasta',
 ]);
 
 const DIRECTIONS = new Set(['north', 'south', 'east', 'west']);
@@ -96,6 +97,24 @@ export function isPlaceName(words) {
   return list.length === 2 && /^\d+$/u.test(list[0]) && DIRECTIONS.has(last);
 }
 
+/**
+ * Judge fixes part 2d item 1c, the veto: a shorter answer name is NEVER the owner, whatever any other rule says, when
+ *  - it is made only of place words (words of the typed city or state, north, south, east, west, numbers), or its last
+ *    word is on the last-word list (neighborhood endings and street words: "Music City", "Green Hills", "Main Street");
+ *  - or the words the owner's name adds include one that marks a different business (pro, supply, rentals, outlet ...).
+ * Used by the answer reader, the report's owner check and the second look, so they never disagree.
+ */
+export function shortNameVeto(name, owner, ctx = {}) {
+  const short = nameWords(name);
+  const full = nameWords(owner);
+  if (short.length === 0 || short.length >= full.length) return false;
+  const place = cityStateWords(ctx);
+  if (short.every(w => place.has(w) || DIRECTIONS.has(w) || /^\d+$/u.test(w))) return true;
+  if (PLACE_ENDINGS.has(short[short.length - 1])) return true;
+  const said = new Set(short);
+  return full.some(w => !said.has(w) && DIFFERENT_BUSINESS.has(w));
+}
+
 /** True when the answer's name has fewer words than the owner's (after the clean-up). */
 export function isShorterName(name, owner) {
   const a = nameWords(name);
@@ -105,23 +124,29 @@ export function isShorterName(name, owner) {
 /**
  * Judge fixes part 2 item A (part 2b): true when an answer's name is the owner's own name written SHORTER. All hold:
  *  1. it is a whole-word prefix of the owner's name, at least 2 words long;
- *  2. what the owner's name adds is exactly one word, or a run of words whose FIRST word is exactly "of", "at" or "in";
+ *  2. what the owner's name adds is exactly one word, or a run of words whose FIRST word is exactly "of", "at" or "in",
+ *     or (part 2d) only trade, service and generic words, "and" and words of the typed city or state;
  *  3. it has a word that is not a generic business word, a trade word (the typed service's words included) or a place
  *     word;
  *  4. the one added word is not one that marks a different business (pro, supply, rentals, outlet ...);
  *  5. it is not a neighborhood or district name ("Green Hills", "Music City", "12 South").
- * When the answer's name is the shorter one these rules are the whole test (the caller says so); when it is the longer
- * one this says false and the usual rule decides.
+ * Part 2d item 1: a shorter name is the owner when this says so OR the older core-name rule of the answer reader does,
+ * unless `shortNameVeto` rules it out.
  */
 export function isShortOwnerName(name, owner, ctx = {}) {
   const short = nameWords(name);
   const full = nameWords(owner);
   if (short.length < 2 || short.length >= full.length) return false;
   if (!short.every((w, i) => full[i] === w)) return false;
+  if (shortNameVeto(name, owner, ctx)) return false;
   const added = full.slice(short.length);
-  if (!(added.length === 1 || PLACE_JOINS.has(added[0]))) return false;
-  if (added.length === 1 && DIFFERENT_BUSINESS.has(added[0])) return false;
   const service = new Set(nameWords(ctx?.service));
+  // Part 2d item 1b: a third way through rule 2: every added word is a trade or service word, a generic business word,
+  // "and", or a word of the typed city or state ("A Little Loving Care" for "A Little Loving Care Bakery & Cafe").
+  const place = cityStateWords(ctx);
+  const plainAdded = added.every(w => TRADE_WORDS.has(w) || service.has(w) || GENERIC_WORDS.has(w) || w === 'and' || place.has(w));
+  if (!(added.length === 1 || PLACE_JOINS.has(added[0]) || plainAdded)) return false;
+  if (added.length === 1 && DIFFERENT_BUSINESS.has(added[0])) return false;
   const distinctive = short.some(w => !GENERIC_WORDS.has(w) && !TRADE_WORDS.has(w) && !service.has(w)
     && !isPlaceWord(w, ctx) && !/^\d+$/u.test(w));
   if (!distinctive) return false;
@@ -159,12 +184,22 @@ export function doubledLetterPair(a, b) {
  *  2. one is the other plus exactly ONE trailing word from the closed list (bakery, cafe, coffee, restaurant, plumbing,
  *     shop, store, services, service, market, grill, bar, salon, studio, bookstore, books), and the shorter is not a
  *     single place word ("Franklin" is never "Franklin Bakery" in Franklin);
- *  3. one is a single word of 7 or more letters that is not a place word, the other is exactly two words, and its first
- *     word is that word or differs from it only by a doubled letter ("Merridee's" and "Meridee's Breadbasket"). This
- *     is the only place a doubled letter is allowed.
+ *  3. (part 2d) both were written with a possessive 's on their first word, one is that single word and the other is
+ *     exactly two words, and the two first words are equal or one doubled letter apart ("Merridee's" and "Meridee's
+ *     Breadbasket"). This is the only place a doubled letter is allowed.
  */
 export function sameBusinessName(a, b, ctx = {}) {
-  return sameWords(nameWords(a), nameWords(b), placeTest(ctx));
+  return sameWords(cleanedName(a), cleanedName(b), placeTest(ctx));
+}
+
+/** Part 2d item 2: true when the name's first word is written with a possessive 's ("Merridee's", "The Joe's Diner"). */
+const POSSESSIVE_FIRST = /^\s*(?:the\s+)?[\p{L}\p{N}]+['\u2018\u2019\u02BC]s(?![\p{L}\p{N}])/iu;
+
+/** The cleaned words of a name, marked `possessive` when its first word had a possessive 's. */
+function cleanedName(name) {
+  const w = nameWords(name);
+  w.possessive = POSSESSIVE_FIRST.test(String(name ?? '').normalize('NFKC'));
+  return w;
 }
 
 /** Part 2c item 11: the place-word test for one city and state, worked out once. */
@@ -183,20 +218,21 @@ function sameWords(x, y, isPlace) {
   if (l.length - s.length === 1 && TAIL_WORDS.has(l[l.length - 1]) && s.join(' ') === l.slice(0, -1).join(' ')) {
     return !(s.length === 1 && isPlace(s[0]));
   }
-  if (s.length === 1 && l.length === 2) {
-    const word = s[0];
-    if (Array.from(word).length >= 7 && /^\p{L}+$/u.test(word) && !isPlace(word)
-      && (l[0] === word || doubledLetterPair(l[0], word))) return true;
+  // Part 2d item 2, the possessive rule: both written with a possessive 's on the first word, one that single word and
+  // the other exactly two words, the first words equal or one doubled letter apart ("Merridee's", "Meridee's
+  // Breadbasket"). Nothing else merges a one-word name with a two-word one except the closed-list rule above.
+  if (s.length === 1 && l.length === 2 && s.possessive === true && l.possessive === true) {
+    return l[0] === s[0] || doubledLetterPair(l[0], s[0]);
   }
   return false;
 }
 
 /**
- * Part 2b item B, part 2c item 9: a pair that is never one business: names that end in two different words of the
- * closed list ("Franklin Bakery", "Franklin Cafe"); names whose digits differ ("Studio 1", "Studio 11"); two different
- * names with the same number of words ("Johnson" and "Johnston", "Hoffman" and "Hoffmann", "Williams" and "William",
- * "Hermitage" and "Heritage"); and a name of 2 or more words with one more word that is not on the closed list
- * ("Brentwood Dental" and "Brentwood Dental Spa").
+ * Part 2b item B, part 2c item 9, part 2d item 2: a pair that is never one business: two names of the same length that
+ * end in two different words of the closed list ("Franklin Bakery", "Franklin Cafe"); names whose digits differ
+ * ("Studio 1", "Studio 11"); and two different names with the same number of words ("Johnson" and "Johnston",
+ * "Hoffman" and "Hoffmann", "Williams" and "William", "Hermitage" and "Heritage"). "Brentwood Dental" and "Brentwood
+ * Dental Spa" are not a never pair: they stay apart only because "spa" is not on the closed list.
  */
 export function neverSameBusiness(a, b, ctx = {}) {
   void ctx;
@@ -213,8 +249,6 @@ function neverWords(x, y) {
   if (x.length === y.length && lastX !== lastY && TAIL_WORDS.has(lastX) && TAIL_WORDS.has(lastY)) return true;
   if (digitsOf(x) !== digitsOf(y)) return true;
   if (x.length === y.length) return true;
-  const [s, l] = x.length < y.length ? [x, y] : [y, x];
-  if (s.length >= 2 && l.length - s.length === 1 && s.join(' ') === l.slice(0, -1).join(' ') && !TAIL_WORDS.has(l[l.length - 1])) return true;
   return false;
 }
 
@@ -233,7 +267,7 @@ export function createNameGroups(ctx = {}) {
   const words = name => {
     let w = wordsOf.get(name);
     if (!w) {
-      w = nameWords(name);
+      w = cleanedName(name);
       wordsOf.set(name, w);
     }
     return w;
@@ -265,6 +299,15 @@ export function createNameGroups(ctx = {}) {
       }
       if (!g.names.includes(name)) g.names.push(name);
       g.uses.set(name, (g.uses.get(name) ?? 0) + 1);
+      return id;
+    },
+    /** Part 2d item 2: the group `add` would put the name in, or -1 for a new one. Nothing is changed. */
+    peek(name, key = '') {
+      const w = words(name);
+      const fits = g => !g.names.some(n => neverWords(words(n), w));
+      let id = -1;
+      if (key) id = (byKey.get(key) ?? []).find(gid => fits(groups[gid])) ?? -1;
+      if (id === -1) id = (byStart.get(startOf(w)) ?? []).find(gid => sameWords(words(groups[gid].first), w, isPlace) && fits(groups[gid])) ?? -1;
       return id;
     },
     shown(id) {

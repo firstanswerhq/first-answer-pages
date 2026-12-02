@@ -38,6 +38,7 @@ import { PLACES_ERROR_REASON } from './places.js';
 import { cleanPreparedBy } from './agency-report.js';
 import { BING_ERROR_REASON } from './azure-maps.js';
 import { listedCount } from './answer-rows.js';
+import { shortNameVeto, isShorterName, nameWords } from './answer-names.js';
 
 // ---- constants -------------------------------------------------------------------
 
@@ -273,12 +274,14 @@ export function sameBusinessInput(earlier, next) {
       return a === b;
     }
     if (registeredDomain(earlier.website) !== domain) return false;
-    // Judge fixes part 1b item 2: two different typed pages on one own-domain host (zephyr.example/nashville/ and
-    // zephyr.example/memphis/) are two businesses, and so are the root and a page on that host. The same typed page
-    // twice is the same business. (Older inputs with no typed page compare as the root, as before.)
-    const pageA = typedPage(next);
-    const pageB = typedPage(earlier);
-    if ((pageA || pageB) && hostKey(wanted) === hostKey(earlier.website) && pageKey(pageA) !== pageKey(pageB)) return false;
+    // Judge fixes part 2d item 4 (correcting part 1b item 2): two checks on one own-domain host are different
+    // businesses only when the typed pages differ AND the business name or the city differs too (the franchise case:
+    // /nashville/ in Nashville and /memphis/ in Memphis). The same name, city and state on one host is the same
+    // business whatever page was typed, so /contact or /x1 never gets around the 7 day rule. The root counts as a page.
+    const pageA = samePageKey(typedPage(next));
+    const pageB = samePageKey(typedPage(earlier));
+    const sameName = nameWords(next?.name).join(' ') === nameWords(earlier?.name).join(' ');
+    if (hostKey(wanted) === hostKey(earlier.website) && pageA !== pageB && (!sameName || !sameCity || !sameState)) return false;
     // Batch 3 X5 (owner decision): the same website AND (the same host, or the same city and state). Franchise
     // locations on their own subdomains in other cities (nashville.x.com and memphis.x.com) are different businesses;
     // another page of the same host (zephyr.example/about) is the same one. The host ignores www. and m.
@@ -287,6 +290,39 @@ export function sameBusinessInput(earlier, next) {
   // X7: with no website, the same name, city and state.
   const name = normalizeForMatch(next?.name);
   return name !== '' && sameCity && sameState && normalizeForMatch(earlier?.name) === name;
+}
+
+/**
+ * Judge fixes part 2d item 4: a typed page for comparing ('' for the root): "/nashville/", "/nashville",
+ * "/nashville/index.html" and "//nashville/" are the same page. Lower case; the host is compared elsewhere.
+ */
+function samePageKey(page) {
+  if (!page) return '';
+  try {
+    const path = new URL(page).pathname.toLowerCase()
+      .replace(/\/{2,}/gu, '/')
+      .replace(/\/index\.html?$/u, '/')
+      .replace(/\/+$/u, '');
+    return path;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Judge fixes part 2d item 4: a stored check's input as it was really checked. A typed page that didn't load, where the
+ * check read the root instead, counts as a check of the root.
+ */
+export function inputAsChecked(grade) {
+  const input = grade?.input;
+  if (!input || !typedPage(input)) return input;
+  const found = grade?.found;
+  // Only a check that really read the root instead (its stored website is the root) counts as a root check; one that
+  // read nothing at all keeps its typed page (part 2d item 5).
+  if (!found || found.pageRead === true || found.website !== input.website) return input;
+  const { websitePage: _dropped, ...root } = input;
+  void _dropped;
+  return root;
 }
 
 /** A website's host, lower case, without a trailing dot and without www. or m. in front ('' when unreadable). */
@@ -556,7 +592,8 @@ export function extraQuestions(input) {
 export function stepNames(input) {
   return [
     'Finding your website',
-    'Reading your home page',
+    // Judge fixes part 2d item 3: "Reading your page" when the owner typed a page.
+    typedPage(input) ? 'Reading your page' : 'Reading your home page',
     'Checking what AI is allowed to read',
     usableAbout(input)
       ? `Asking AI who does what you described in ${input.city}`
@@ -895,12 +932,13 @@ const PHONE_IN_TEXT = /\(?\d{3}\)?[\s.\-\u2013]+\d{3}[\s.\-\u2013]\d{4}/g;
 // ---- what the scan found on the website ---------------------------------------------------
 
 /** Phone, hours and address from the page: the business label first, then tap-to-call links, then the text. */
-function foundFromFacts(facts, input, read) {
+function foundFromFacts(facts, input, read, pageWasRead = false) {
   // Judge fixes part 1 item 3: the website is the page the owner typed. Part 1b item 4: when the check fell back to
   // the root (the typed page didn't load), it is the root that was read (`read`).
   const found = { phone: '', hours: [], address: '', website: typeof read === 'string' ? read : typedWebsite(input), reviewsLink: '' };
   // Part 1b item 6: marked only when a typed page (not the root) was read, so the report says "your page".
-  if (typeof read === 'string' && read !== '' && read === typedPage(input)) found.pageRead = true;
+  // Part 2d item 5: only when the typed page itself was read (not when nothing could be read at all).
+  if (pageWasRead === true && typeof read === 'string' && read !== '' && read === typedPage(input)) found.pageRead = true;
   if (!facts) return found;
   found.reviewsLink = bestReviewsLink(facts.reviewLinks);
   const text = String(facts.text ?? '').slice(0, MAX_TEXT_FOR_PATTERNS);
@@ -993,8 +1031,13 @@ function labelPlace(address) {
       return { city: parts.city, state: stateCode(regionText) || parts.state };
     }
   }
-  const m = /\b([A-Z]{2})\.?\s+\d{5}(?:-\d{4})?\s*$/.exec(text) ?? /,\s*([A-Z]{2})\.?\s*$/.exec(text);
-  return { city: '', state: m ? stateCode(m[1]) : '' };
+  // Part 2d item 6: a country at the end (", USA", ", US", ", United States") is looked past, and a full state name
+  // before the ZIP code ("Georgia 30303") counts too. A lower-case code ("ga 30303") does not.
+  const bare = text.replace(/,\s*(?:USA|U\.S\.A\.|US|U\.S\.|United States(?: of America)?)\.?\s*$/iu, '').trim();
+  const m = /\b([A-Z]{2})\.?\s+\d{5}(?:-\d{4})?\s*$/.exec(bare) ?? /,\s*([A-Z]{2})\.?\s*$/.exec(bare);
+  if (m) return { city: '', state: stateCode(m[1]) };
+  const named = /,\s*([A-Z][a-z]+(?:\s[A-Z][a-z]+){0,2})\s+\d{5}(?:-\d{4})?\s*$/u.exec(bare);
+  return { city: '', state: named ? stateCode(named[1]) : '' };
 }
 
 /** The typed city and state, read the same way as a label's. */
@@ -1329,7 +1372,12 @@ export function createGrader({
       for (const name of names) {
         if (dropped.has(name)) continue;
         const s = verdict.sameAs.get(name);
-        if (typeof s === 'number' && s >= NAMED_ABOVE && looksLikeSameName(name, business)) {
+        // Judge fixes part 2d item 1: a name the veto rules out ("Green Hills" for "Green Hills Dental") is never added
+        // back as the owner by the second look.
+        // A name shorter than the owner's was already decided by our own rules (the reader said no), so it isn't
+        // added either: the second look is for a name spelled a little differently, not for a shorter one.
+        if (typeof s === 'number' && s >= NAMED_ABOVE && looksLikeSameName(name, business)
+          && !shortNameVeto(name, business.name, business) && !isShorterName(name, business.name)) {
           added = name;
           break;
         }
@@ -1596,7 +1644,7 @@ export function createGrader({
    * finishes on its own is ignored.
    */
   async function readWebsiteWithin(input, step, budget) {
-    const nothing = { facts: null, found: foundFromFacts(null, input, input.website ?? ''), results: null, homeOk: false };
+    const nothing = { facts: null, found: foundFromFacts(null, input, typedWebsite(input)), results: null, homeOk: false };
     if (!input.website) {
       await step(0, 'skipped', 'No website given', 0);
       await step(1, 'skipped', 'No website given', 0);
@@ -1615,19 +1663,27 @@ export function createGrader({
     // read instead, exactly as before. The host files (robots.txt, llms.txt, the sitemap) stay at the host root.
     const page = typedPage(input);
     let pageRes = null;
+    // Judge fixes part 2d item 5: a typed page that redirects to the root is a root check (this answer is the root's).
+    let rootRes = null;
     if (page) {
       try {
         const res = await within(budget, safeFetcher.fetchText(page, { strictSize: true }));
         // Judge fixes part 1b item 3: a typed page whose final address is on another host (www. and the bare name are
         // the same host) counts as "didn't load", so the host-level checks never move to that other host.
         const sameHost = hostKey(res?.finalUrl || page) === hostKey(input.website);
-        if (res && sameHost && res.status >= 200 && res.status < 300 && looksLikeHtml(res)) pageRes = res;
+        if (res && sameHost && res.status >= 200 && res.status < 300 && looksLikeHtml(res)) {
+          // Part 2d item 5: inside the host, the typed page itself was read; the root means a root check; any other
+          // page counts as "didn't load", and the root is read below.
+          const finalKey = samePageKey(res.finalUrl || page);
+          if (finalKey === samePageKey(page)) pageRes = res;
+          else if (finalKey === '') rootRes = res;
+        }
       } catch {
         pageRes = null; // the home page is read below
       }
     }
     try {
-      const res = pageRes ?? await within(budget, safeFetcher.fetchText(input.website, { strictSize: true }));
+      const res = pageRes ?? rootRes ?? await within(budget, safeFetcher.fetchText(input.website, { strictSize: true }));
       alive = {
         reached: true,
         https: /^https:/i.test(String(res.finalUrl ?? input.website ?? '')),
@@ -1669,7 +1725,7 @@ export function createGrader({
       tooSlow = true;
     } else {
       // Judge fixes part 1b item 3: when the typed page was read, the host files start from the typed host's root.
-      const base = pageRes ? input.website : (home?.finalUrl || input.website);
+      const base = pageRes || rootRes ? input.website : (home?.finalUrl || input.website);
       const fetchOne = async path => {
         const res = await safeFetcher.fetchText(new URL(path, base).href);
         return { status: res.status, text: res.text, contentType: res.contentType };
@@ -1713,9 +1769,10 @@ export function createGrader({
       await step(2, 'failed', bots?.detail ?? "We couldn't read your robots.txt file.", clock.now() - t);
     }
 
-    // Part 1b item 4: the stored website is the address that was read: the typed page when it loaded, else the root.
-    const readAddress = pageRes ? page : input.website;
-    return { facts, found: foundFromFacts(facts, input, readAddress), results, robots, sitemap, alive, homeOk: Boolean(home && facts), pageRead: Boolean(pageRes) };
+    // Part 1b item 4, part 2d item 5: the stored website is the address that was read: the typed page when it loaded,
+    // the root when the root was read instead, and the typed page when nothing could be read at all.
+    const readAddress = pageRes ? page : (home ? input.website : typedWebsite(input));
+    return { facts, found: foundFromFacts(facts, input, readAddress, Boolean(pageRes)), results, robots, sitemap, alive, homeOk: Boolean(home && facts), pageRead: Boolean(pageRes) };
   }
 
   // ---- the health map's signals (high-tech-look Requirements 3 and 7) -------------------------------------------------
@@ -1913,8 +1970,8 @@ export function createGrader({
 
     const website = readWebsite(input, step).catch(() => {
       log(`website-failed id=${id}`);
-      // Part 1b item 4: nothing was read, so the stored website is the root the check started from.
-      return { facts: null, found: foundFromFacts(null, input, input.website ?? ''), results: runWebsiteChecks({ facts: null, robots: null, llms: null, input, failure: undefined }), homeOk: false };
+      // Part 2d item 5: nothing was read, so the stored website is the typed page, as before part 1b.
+      return { facts: null, found: foundFromFacts(null, input, typedWebsite(input)), results: runWebsiteChecks({ facts: null, robots: null, llms: null, input, failure: undefined }), homeOk: false };
     });
 
     // Carried answers are read again by Gemini here, in the background and all at once, so
@@ -2164,7 +2221,7 @@ export function createGrader({
       : g.status === 'done' && freeAnswersOf(Array.isArray(g.ai) ? g.ai : []).some(a => !a.reusedFrom));
     const earlier = list
       .filter(g => g && typeof g === 'object' && ['running', 'done'].includes(g.status) && g.byAdmin !== true
-        && Date.parse(g.createdAt) >= cutoff && sameBusinessInput(g.input, input) && (g.input?.about ?? '') === (input.about ?? '') && askedAi(g))
+        && Date.parse(g.createdAt) >= cutoff && sameBusinessInput(inputAsChecked(g), input) && (g.input?.about ?? '') === (input.about ?? '') && askedAi(g))
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
     if (!earlier) return null;
     const at = Date.parse(earlier.createdAt);

@@ -1046,6 +1046,106 @@ test('judge 1b-6: with the root read, or a typed page that fell back to the root
 
 test('judge 1b-6: the About page says which page is read, for both cases', () => {
   const html = aboutPage();
-  assert.ok(html.includes("It reads the page you typed (your home page if you typed none), plus /robots.txt and /llms.txt. If the page you typed doesn't load, it reads your home page instead. Each is read at most once per check."));
+  // Part 2d item 3: about a website someone else may have checked ("the page that was typed"), and the sitemap too.
+  assert.ok(html.includes("It reads the page that was typed (the home page if none was), plus /robots.txt, /llms.txt and the sitemap. If the page that was typed doesn't load, it reads the home page instead. Each is read at most once per check."));
   assert.equal(html.includes('It reads the home page, /robots.txt and /llms.txt.'), false);
+});
+
+// ---- judge fixes part 2d, item 3: "your page" changes only our own sentences -----------------------------------------
+
+import { PACK_HELP } from '../server/lib/grade-html.js';
+import { stepNames } from '../server/lib/grader.js';
+
+test(`part 2d 3: with a typed page read, AI answers, business names and the owner's own words keep "home page"`, async () => {
+  const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/nashville/': { text: LOCAL } }));
+  const g0 = await check(await startEnv({ site }), atLocal('https://zephyr.example/nashville/'));
+  assert.equal(g0.found.pageRead, true);
+  const answer = '1. Your Home Page Designs\n2. Ridge Drains\n\nCheck the home page of each before you call.';
+  const g = {
+    ...g0,
+    input: { ...g0.input, about: 'We built the home page ourselves.' },
+    ai: [{ ...g0.ai[0], answer, named: false, position: null, total: 2, competitors: ['Your Home Page Designs', 'Ridge Drains'] }],
+  };
+  const report = reportPage(g, { leadGate: false });
+  // An AI answer is never reworded (this fails if a replace is ever run over finished output again).
+  assert.ok(report.includes('Check the home page of each before you call.'));
+  assert.equal(report.includes('Check your page of each'), false);
+  // A business name, in the answer's list, in "Who AI named" and in the CSV.
+  assert.ok(report.includes('<li>Your Home Page Designs</li>'));
+  assert.equal(report.includes('Your page Designs'), false);
+  const csv = reportCsvFor(g);
+  assert.ok(csv.includes('Your Home Page Designs'));
+  assert.equal(csv.includes('Your page Designs'), false);
+  assert.ok(csv.includes('Check the home page of each'), 'the answer text in the CSV is as the AI wrote it');
+  // The owner's own words: the Google description, the FAQ and the FAQ code.
+  const pack = fixPackTextFor(g);
+  assert.ok(pack.includes('We built the home page ourselves.'));
+  assert.equal(pack.includes('We built your page ourselves'), false);
+  assert.ok(report.includes('We built the home page ourselves.'));
+  assert.equal(report.includes('We built your page ourselves'), false);
+  // Our own sentences do change.
+  assert.ok(report.includes('Use this as your page title.'));
+  assert.ok(report.includes(PACK_HELP.faqOnPage), 'the FAQ hint says "on this page or on a page called FAQ"');
+  assert.equal(report.includes('on your page or a page called FAQ'), false);
+});
+
+test('part 2d 3: the Checking page step says "Reading your page" when a page was typed', () => {
+  assert.equal(stepNames(INPUT)[1], 'Reading your home page');
+  assert.equal(stepNames({ ...INPUT, websitePage: 'https://zephyr.example/nashville/' })[1], 'Reading your page');
+});
+
+// ---- judge fixes part 2d, item 5: which address is shown as the website ------------------------------------------------
+
+import { websiteShown } from '../server/lib/grader.js';
+
+test('part 2d 5: nothing could be read at all: the typed page is shown, as before part 1b', async () => {
+  const site = { calls: [], async fetchText(url) { site.calls.push(url); throw Object.assign(new Error('no answer'), { code: 'timeout' }); } };
+  const typed = 'https://zephyr.example/nashville/';
+  const g = await check(await startEnv({ site }), atLocal(typed));
+  assert.equal(g.status, 'done');
+  assert.equal(g.found.website, typed);
+  assert.equal(g.found.pageRead, undefined, 'nothing was read, so no "your page" wording');
+  assert.equal(websiteShown(g), typed);
+});
+
+test('part 2d 5: a typed page that redirects to the root is a root check', async () => {
+  const toRoot = () => ({ status: 200, text: NATIONAL, contentType: 'text/html', finalUrl: ROOT });
+  const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/nashville/': toRoot }));
+  const g = await check(await startEnv({ site }), atLocal('https://zephyr.example/nashville/'));
+  assert.equal(g.found.website, ROOT, 'the stored website is the root');
+  assert.equal(g.found.pageRead, undefined);
+  assert.equal(site.calls.filter(u => u === ROOT).length, 0, 'the redirect already gave the root page');
+  assert.ok(reportPage(g, { leadGate: false }).includes('Use this as your home page title.'), 'the wording says "home page"');
+});
+
+test(`part 2d 5: a typed page that redirects to another page on the host counts as "didn't load"`, async () => {
+  const elsewhere = () => ({ status: 200, text: LOCAL, contentType: 'text/html', finalUrl: 'https://zephyr.example/locations/' });
+  const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/nashville/': elsewhere }));
+  const g = await check(await startEnv({ site }), atLocal('https://zephyr.example/nashville/'));
+  assert.deepEqual(site.calls.slice(0, 2), ['https://zephyr.example/nashville/', ROOT], 'the root is read instead');
+  assert.equal(g.found.website, ROOT);
+  assert.equal(g.found.phone, '(404) 555-0199', 'read as the root');
+});
+
+test('part 2d 5: the typed page read is shown; the root read instead is shown', async () => {
+  const read = await check(await startEnv({ site: fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/nashville/': { text: LOCAL } })) }),
+    atLocal('https://zephyr.example/nashville/'));
+  assert.equal(websiteShown(read), 'https://zephyr.example/nashville/');
+  const fell = await check(await startEnv({ site: fakeSite(defaultRoutes({ '/': { text: NATIONAL } })) }), atLocal('https://zephyr.example/nashville/'));
+  assert.equal(websiteShown(fell), ROOT);
+});
+
+// ---- judge fixes part 2d, item 6: a one-string address that ends with the country -------------------------------------
+
+test('part 2d 6: ", USA" at the end and a full state name before the ZIP code are read; a lower-case code is not', async () => {
+  const input = { city: 'Franklin', state: 'TN' };
+  for (const text of [
+    '100 Peachtree Street, Atlanta, GA 30303, USA', '100 Peachtree Street, Atlanta, GA 30303, US',
+    '100 Peachtree Street, Atlanta, GA 30303, United States', '100 Peachtree Street, Atlanta, Georgia 30303',
+  ]) assert.equal(labelIsElsewhere(text, input), true, text);
+  assert.equal(labelIsElsewhere('100 Peachtree Street, atlanta, ga 30303', input), false, 'lower case is not read');
+  assert.equal(labelIsElsewhere('400 Church Street, Franklin, TN 37064, USA', input), false);
+  const g = await bakery(labelsPage([{ telephone: '(404) 555-0123', address: '100 Peachtree Street, Atlanta, GA 30303, USA' }]));
+  assert.equal(g.found.address, '');
+  assert.equal(g.found.phone, '', 'not its phone');
 });

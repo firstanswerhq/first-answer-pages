@@ -181,7 +181,8 @@ export function namedCompetitors(grade) {
   const i = grade?.input ?? {};
   const owner = String(i.name ?? '');
   const ownKey = normalizeForMatch(cleanName(owner));
-  const ctx = { city: i.city, state: i.state };
+  // Part 2d item 1: the owner check gets the same service, city, state and website as the answer reader.
+  const ctx = { city: i.city, state: i.state, service: i.service, website: i.website };
   const isOwner = name => isOwnerName(name, owner, ctx);
   // Judge fixes part 2 item B: one group per business across every answer ("Perenn" and "Perenn Bakery"), each name
   // compared with the group's first name only (no chaining), shown under the spelling used most.

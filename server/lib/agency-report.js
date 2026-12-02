@@ -29,12 +29,36 @@ export const answersOf = grade => (Array.isArray(grade?.ai) ? grade.ai : [])
  * @returns {{ total: number, rows: Array<{ name: string, count: number, own: boolean }> }}
  */
 export function shareOfVoice(grade) {
+  const { answers, groups, counts } = voiceGroups(grade);
+  const rows = [...counts.values()]
+    .map(r => (r.own ? r : { name: groups.shown(r.id), count: r.count, own: false }))
+    .sort((x, y) => y.count - x.count || (x.own ? -1 : y.own ? 1 : x.name.localeCompare(y.name)));
+  return { total: answers.length, rows };
+}
+
+/**
+ * Judge fixes part 2d item 2: one business, one spelling on a report. The spelling "Who AI named" shows for a listed
+ * name (the most used of its spellings; ties: the longer), so an answer's own list and its summary line show the same
+ * one. A name that isn't another business comes back unchanged.
+ * @returns {(name: string) => string}
+ */
+export function spellingFor(grade) {
+  const { groups } = voiceGroups(grade);
+  return name => {
+    const id = groups.peek(name, mergeKey(name));
+    return id === -1 ? name : (groups.shown(id) || name);
+  };
+}
+
+/** The groups behind "Who AI named": every answer's listed names, in answer order. */
+function voiceGroups(grade) {
   const answers = answersOf(grade);
   // Review 5 item A7: the owner's name as one plain line (no direction or tag characters).
   const rawOwn = String(grade?.input?.name ?? '');
   const ownName = plainName(rawOwn);
   const ownKey = normalizeForMatch(ownName);
-  const ctx = { city: grade?.input?.city, state: grade?.input?.state };
+  // Part 2d item 1: the same service, city, state and website as the answer reader.
+  const ctx = { city: grade?.input?.city, state: grade?.input?.state, service: grade?.input?.service, website: grade?.input?.website };
   // Judge fixes part 2 item B: two spellings of one business ("Perenn", "Perenn Bakery") are one row, counted once per
   // answer and shown under the spelling used most (the same groups as "The other businesses AI named").
   const groups = createNameGroups(ctx);
@@ -67,10 +91,7 @@ export function shareOfVoice(grade) {
     }
     for (const id of seen) counts.get(id).count += 1;
   }
-  const rows = [...counts.values()]
-    .map(r => (r.own ? r : { name: groups.shown(r.id), count: r.count, own: false }))
-    .sort((x, y) => y.count - x.count || (x.own ? -1 : y.own ? 1 : x.name.localeCompare(y.name)));
-  return { total: answers.length, rows };
+  return { answers, groups, counts };
 }
 
 /** Directories profile-links already recognizes, with the signal that says whether the website links to them. */

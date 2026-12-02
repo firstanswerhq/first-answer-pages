@@ -213,3 +213,23 @@ test('judge 1b-8: a relative link on a typed page is resolved against the page t
   assert.deepEqual(paths({ website: 'https://zephyr.example/' }), ['/drain-cleaning', '/water-heaters'], 'the root read: as before');
   assert.deepEqual(paths({ pageRead: true, website: 'https://other.example/nashville/' }), ['/drain-cleaning', '/water-heaters'], 'never another host');
 });
+
+// ---- part 2d, item 8: the description sentence and the page title ------------------------------------------------------
+
+import { suggestedTitle } from '../server/lib/fix-kit.js';
+
+test('part 2d 8: the description: trailing punctuation, a service that names the place, a city with its state', () => {
+  const base = { name: 'A Little Loving Care', city: 'Franklin', state: 'TN' };
+  assert.equal(plainDescription({ ...base, service: 'bakery in Franklin, TN' }), 'A Little Loving Care: bakery in franklin, TN.');
+  assert.equal(plainDescription({ ...base, service: 'bakery!' }), 'A Little Loving Care: bakery in Franklin, TN.');
+  assert.equal(plainDescription({ ...base, service: 'bakery?!' }), 'A Little Loving Care: bakery in Franklin, TN.');
+  assert.equal(plainDescription({ name: 'Capital Cakes', city: 'Washington, D.C.', state: 'DC', service: 'bakery' }), 'Capital Cakes: bakery in Washington, DC.');
+});
+
+test('part 2d 8: the suggested page title follows the same three rules', () => {
+  const base = { name: 'A Little Loving Care', city: 'Franklin', state: 'TN' };
+  assert.equal(suggestedTitle({ ...base, service: 'bakery.' }), 'A Little Loving Care | Bakery in Franklin, TN');
+  assert.equal(suggestedTitle({ ...base, service: 'bakery in Franklin, TN' }), 'A Little Loving Care | Bakery in Franklin, TN');
+  assert.equal(suggestedTitle({ ...base, city: 'Franklin, TN', service: 'bakery' }), 'A Little Loving Care | Bakery in Franklin, TN');
+  assert.equal(suggestedTitle({ name: 'Capital Cakes', city: 'Washington, D.C.', state: 'DC', service: 'bakery' }), 'Capital Cakes | Bakery in Washington, DC');
+});

@@ -20,6 +20,7 @@ import { escapeHtml as h } from './html.js';
 import { signalRows, addressOneLine } from './health-signals.js';
 import { plainName } from './text-clean.js';
 import { addressParts } from './health-compare.js';
+import { pageWords, readPageOf } from './page-words.js';
 
 // ---- the words -----------------------------------------------------------------------------------------------------
 
@@ -162,15 +163,28 @@ export function checkTip(id, input, found) {
  * storefront. Null for a check the map doesn't show (the caller keeps its own label).
  */
 /** Batch 6 item 7a: the names of the health rows that show a Check (the CSV has a "check" row for each of those). */
-export const CHECK_ROW_NAMES = Object.freeze(new Set(SUB_NODES.filter(d => d.check).flatMap(d => [d.name, d.serviceAreaName].filter(Boolean))));
+// Part 2d item 3: each name also in its "your page" wording, so a report that read a typed page finds its rows too.
+const bothWordings = n => [...new Set([n, pageWords(n, true)])];
+export const CHECK_ROW_NAMES = Object.freeze(new Set(SUB_NODES.filter(d => d.check)
+  .flatMap(d => [d.name, d.serviceAreaName].filter(Boolean).flatMap(bothWordings))));
 /** Batch 6 fix B: the Check id each of those rows shows (both names of the address row lead to the same id). */
 export const CHECK_ROW_IDS = Object.freeze(new Map(SUB_NODES.filter(d => d.check)
-  .flatMap(d => [d.name, d.serviceAreaName].filter(Boolean).map(n => [n, d.check]))));
+  .flatMap(d => [d.name, d.serviceAreaName].filter(Boolean).flatMap(bothWordings).map(n => [n, d.check]))));
 
 export function checkName(id, input) {
   const def = SUB_NODES.find(d => d.check === id);
   if (!def) return null;
-  return def.serviceAreaName && input?.noStorefront === true ? def.serviceAreaName : def.name;
+  // Part 2d item 3: "Hours on your page" when the check read the page the owner typed.
+  return pageWords(def.serviceAreaName && input?.noStorefront === true ? def.serviceAreaName : def.name, readPageOf(input));
+}
+
+/** Part 2d item 3: one health row in the wording for the page that was read (our own names, labels, reasons, fixes). */
+function wordedSub(sub, readPage) {
+  if (!sub || !readPage) return sub;
+  const out = { ...sub, name: pageWords(sub.name, true), label: pageWords(sub.label, true) };
+  if (typeof sub.reason === 'string') out.reason = pageWords(sub.reason, true);
+  if (typeof sub.fix === 'string') out.fix = pageWords(sub.fix, true);
+  return out;
 }
 
 function checkSub(def, result, input, found) {
@@ -318,7 +332,9 @@ export function healthModel(grade, { score = null, aiRows = [], aiStatus = 'not_
           if (node.id === 'listing') return listingSub(d, rows.get(d.path), old, notListed, agency);
           return signalSub(d, rows.get(d.path), old);
         })
-        .filter(Boolean);
+        .filter(Boolean)
+        // Part 2d item 3: our own words only (the AI rows above are never reworded).
+        .map(sub => wordedSub(sub, readPageOf(input)));
     }
     const status = mainStatus(node.id, subs, { aiStatus, old });
     let label = MAIN_WORDS[status];

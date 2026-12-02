@@ -9,6 +9,7 @@ import { listName, isOwnerName, mergeKey } from './competitor-name.js';
 import { createNameGroups, isStreetAddress } from './answer-names.js';
 import { listedNames, splitLists } from './name-match.js';
 import { plainName } from './text-clean.js';
+import { answersOf, spellingFor } from './agency-report.js';
 
 /**
  * The main ranked list of a named answer, read from the answer text, with the business in it, and the names
@@ -58,9 +59,13 @@ export function nameAsWritten(a, input) {
  * @returns {{ ranked: boolean, rows: Array<{ own: boolean, name: string }>, position: number, also: string[] }}
  *   `ranked` when the rows are a ranked list with the business in it; `position` is 1-based, or 0.
  */
-export function answerRows(a, input) {
+export function answerRows(a0, input, { notNamed = false } = {}) {
+  // Part 2d item 2: the report's one spelling per business (set by `rememberSpellings`), else the name as listed.
+  const spell = SPELLINGS.get(a0) ?? (n => n);
+  const a = notNamed ? { ...a0, named: false } : a0;
   const owner = String(input?.name ?? '');
-  const ctx = { city: input?.city, state: input?.state };
+  // Part 2d item 1: the same service, city, state and website as the answer reader.
+  const ctx = { city: input?.city, state: input?.state, service: input?.service, website: input?.website };
   const groups = createNameGroups(ctx);
   const seen = new Set();
   // One listed name for another business, or '' when it is not one (or a second spelling of one already listed).
@@ -73,7 +78,7 @@ export function answerRows(a, input) {
     const gid = groups.add(name, mergeKey(name));
     if (seen.has(gid)) return '';
     seen.add(gid);
-    return name;
+    return spell(name);
   };
   const lists = mainList(a, input);
   if (lists) {
@@ -111,6 +116,21 @@ export function answerRows(a, input) {
   }
   const rows = stored.map(other).filter(Boolean).map(name => ({ own: false, name }));
   return { ranked: false, rows, position: 0, also: [] };
+}
+
+/** Part 2d item 2: answer entry -> the spelling function of the report it is shown on. */
+const SPELLINGS = new WeakMap();
+
+/**
+ * Part 2d item 2: one business, one spelling on a report. Every answer of the Grade shows each other business under
+ * the spelling "Who AI named" shows (the most used; ties: the longer). Call once before a report, printout or CSV is
+ * built; nothing is stored.
+ */
+export function rememberSpellings(grade) {
+  const answers = answersOf(grade);
+  if (answers.length === 0) return;
+  const spell = spellingFor(grade);
+  for (const a of answers) SPELLINGS.set(a, spell);
 }
 
 /**
