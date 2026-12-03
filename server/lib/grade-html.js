@@ -2126,7 +2126,11 @@ export function messagePage(title, message, link = { href: '/grade', text: 'Back
 export const notFoundPage = () => messagePage('Page not found', "We couldn't find that report. It may have been removed. Reports are deleted after 90 days.");
 
 /** What the Grader reads and why. */
-export function aboutPage({ contactEmail = '', userAgent = '', indexable = false, canonical = '' } = {}) {
+export function aboutPage({ contactEmail = '', userAgent = '', indexable = false, canonical = '', mainAsks = 1 } = {}) {
+  // True for the setting in use: with 1 ask each question is asked once.
+  const asksLine = Number.isInteger(mainAsks) && mainAsks > 1
+    ? `We ask Claude up to 3 questions. We ask the first question up to ${mainAsks} times, because AI answers change.`
+    : 'We ask Claude up to 3 questions, each one once.';
   const body = `<section class="message">
   <h1>About the AI Visibility Check</h1>
   <p>This is our free <a href="/grade">AI Visibility Check</a>. Someone types in a business name, city, state and what the business does, and a website if it has one. This page says exactly what the check does, so anyone whose website was checked can see why.</p>
@@ -2139,7 +2143,7 @@ export function aboutPage({ contactEmail = '', userAgent = '', indexable = false
   </ul>
   <h2>What we ask AI</h2>
   <ul>
-    <li>We ask Claude up to 3 questions. We ask the first question up to 3 times, because AI answers change. The questions name the kind of business and the city, never the business name.</li>
+    <li>${asksLine} The questions name the kind of business and the city, never the business name.</li>
     <li>When it's switched on, we use Google's Gemini as a checker to see whether each answer names the business. Each answer, with the business name, city and state, is sent to it for that. Otherwise we look for the name in the answer ourselves.</li>
     <li>When we can, ChatGPT, Gemini, Grok and Perplexity are asked the same questions so the answers can be compared. Only Claude's answers to the first question count toward the score.</li>
     <li>The person who ran the check can also see what Google's AI says right now. It's private to them, and we never save it, score it or share it.</li>

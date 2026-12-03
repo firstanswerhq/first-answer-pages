@@ -269,6 +269,7 @@ export function createGradeRouter(ctx) {
       const indexable = isOpenPage(req);
       return html(res, 200, aboutPage({
         contactEmail: ctx.config.contactEmail ?? '', userAgent: ctx.graderUserAgent ?? '',
+        mainAsks: ctx.config.gradeMainAsks,
         indexable, canonical: indexable ? canonicalFor('/grade/about') : '',
       }));
     } catch (err) {

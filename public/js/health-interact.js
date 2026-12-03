@@ -1,4 +1,5 @@
 // health-interact.js — canvas interactive drill-down for the health map.
+import { layerRatio, tapToLayer, withoutBack } from './health-tap.js';
 const motion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 const FAST = motion && motion.matches;
 const COLORS = { good:'#4ADE80', partly:'#FBBF24', missing:'#F87171', not_checked:'#94A3B8', info:'#67E8F9' };
@@ -146,7 +147,7 @@ function initInteract() {
   }
 
   function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = layerRatio(window.devicePixelRatio);
     const rect = artHost.getBoundingClientRect();
     const w = Math.round(rect.width * dpr);
     const h = Math.round(rect.height * dpr);
@@ -326,7 +327,7 @@ function initInteract() {
       <button type="button" class="interact-panel-close" aria-label="Close">×</button>
       <h4 class="interact-panel-title"><span class="interact-dot interact-dot-${sub.status}"></span>${escapeText(sub.name)}</h4>
       <p class="interact-panel-label">${escapeText(sub.label)}</p>
-      <div class="interact-panel-body">${sub.panelHtml}</div>
+      <div class="interact-panel-body">${withoutBack(sub.panelHtml)}</div>
     </div>`;
     panelOverlay.hidden = false;
     panelOverlay.focus();
@@ -386,9 +387,7 @@ function initInteract() {
   }
 
   function canvasXY(e) {
-    const rect = canvas.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
-    return [(e.clientX - rect.left) * dpr, (e.clientY - rect.top) * dpr];
+    return tapToLayer(e.clientX, e.clientY, canvas.getBoundingClientRect(), window.devicePixelRatio);
   }
 
   canvas.addEventListener('click', (e) => {

@@ -244,7 +244,10 @@ test('V106: ask numbers that are not whole numbers from 1 to 3 are ignored', () 
 // ---- the about page, escaping and wording ------------------------------------------------------------------
 
 test('E3: the about page says the first question is asked up to 3 times', () => {
-  assert.ok(aboutPage().includes('We ask Claude up to 3 questions. We ask the first question up to 3 times, because AI answers change.'));
+  assert.ok(aboutPage({ mainAsks: 3 }).includes('We ask Claude up to 3 questions. We ask the first question up to 3 times, because AI answers change.'));
+  const dflt = aboutPage();
+  assert.ok(dflt.includes('We ask Claude up to 3 questions, each one once.'));
+  assert.ok(!dflt.includes('up to 3 times'));
 });
 
 test('E3: everything is escaped', () => {

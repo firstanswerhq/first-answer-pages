@@ -104,4 +104,12 @@ Read `.kiro/steering/rebuild.md` first: the terminal on this laptop returns no o
 
 ## Save to GitHub (2f)
 
-- [-] 1. Run these four commands in the terminal, one at a time, in this order. Run nothing else and change no files except checking this line when all four have finished. Command 1: `git add -A`  Command 2: `git -c user.name="Colby Barrett" -c user.email="firstanswerhq@gmail.com" commit -m "Judge fixes part 2f Kiro"`  Command 3: `git -c user.name="Colby Barrett" -c user.email="firstanswerhq@gmail.com" pull --no-rebase --no-edit origin kiro-redo`  Command 4: `git push origin kiro-redo`  If a command fails, stop and say which one and what it printed.
+- [ ] 1. Run these four commands in the terminal, one at a time, in this order. Run nothing else and change no files except checking this line when all four have finished. Command 1: `git add -A`  Command 2: `git -c user.name="Colby Barrett" -c user.email="firstanswerhq@gmail.com" commit -m "Judge fixes part 2f Kiro"`  Command 3: `git -c user.name="Colby Barrett" -c user.email="firstanswerhq@gmail.com" pull --no-rebase --no-edit origin kiro-redo`  Command 4: `git push origin kiro-redo`  If a command fails, stop and say which one and what it printed.
+
+## Part 4 (fixes-2026-12-03-part4.md)
+
+- [x] 1. Applied all four items. (1) New `public/js/health-tap.js` holds `layerRatio` (capped at 2) and `tapToLayer`; `health-interact.js` uses the same ratio for the layer size and the tap position, and the geometry rows, `const clear` line and `.arc(` calls are unchanged. (2) `CLICK_HINT` in `server/lib/health-map.js` now reads "Tap a circle to see its checks." (3) `aboutPage` in `server/lib/grade-html.js` takes `mainAsks` (the route passes `ctx.config.gradeMainAsks`; default 1): "We ask Claude up to 3 questions, each one once." with 1 ask, else "We ask the first question up to {n} times, because AI answers change." (4) The map pop-up is built with `withoutBack(sub.panelHtml)`, so its "Back" button is gone; the list panel keeps its own. The pop-up is built in the browser, so the test checks the pure `withoutBack` function and that the source uses it. Tests: `test/judge-fixes-4.test.js`. Not run: no terminal; the cloud runs the tests.
+
+## Part 4b (fixes-2026-12-03-part4b.md)
+
+- [x] 1. Updated the two older About page tests, keeping their names. In `test/grade-reader-notes.test.js` (V212) and `test/grade-report-asks.test.js` (E3), `aboutPage({ mainAsks: 3 })` must have the "up to 3 times" sentence, and `aboutPage()` must have "We ask Claude up to 3 questions, each one once." and not contain "up to 3 times". The other two V212 assertions are unchanged. Nothing outside `test/` changed. Not run: no terminal; the cloud runs the tests.

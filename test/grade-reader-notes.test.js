@@ -161,7 +161,9 @@ test('V210: the listing text says who sends it and who approves it', () => {
 
 test('V212: the about page says plainly what is asked and who sees Google\'s live answer', () => {
   const html = aboutPage();
-  assert.ok(html.includes('We ask Claude up to 3 questions. We ask the first question up to 3 times, because AI answers change.'));
+  assert.ok(aboutPage({ mainAsks: 3 }).includes('We ask Claude up to 3 questions. We ask the first question up to 3 times, because AI answers change.'));
+  assert.ok(html.includes('We ask Claude up to 3 questions, each one once.'));
+  assert.ok(!html.includes('up to 3 times'));
   assert.ok(html.includes("When it's switched on, we use Google's Gemini as a checker to see whether each answer names the business."));
   assert.ok(html.includes("The person who ran the check can also see what Google's AI says right now. It's private to them, and we never save it, score it or share it."));
 });
