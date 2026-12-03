@@ -126,19 +126,29 @@ const FOOD_WORDS = new Set(['hot', 'chicken', 'bbq', 'barbecue', 'taco', 'tacos'
  * words that are not trade, food or generic business words, "and", "of", "at", "in", words of the typed city or
  * state, or a neighborhood at the end ("Cool Springs"). That keeps "Hyde" (adds "brothers", "booksellers") and
  * "State Farm" (adds "jane", "doe") out. "booksellers" names the people, so it isn't a trade word here.
+ * Part 2f: every word the answer says must also be in the owner's name, and a non-plain added word is allowed
+ * only when it is the single word added.
  */
 export function secondLookMayAdd(name, owner, ctx = {}) {
   const short = nameWords(name);
   const full = nameWords(owner);
   if (short.length === 0 || short.length >= full.length) return true;
   if (shortNameVeto(name, owner, ctx)) return false;
-  const said = new Set(short);
-  let added = full.filter(w => !said.has(w));
+  // Part 2f item 2: a missing or added apostrophe leaves one word ("merridees" is "merridee", "bs" is "b").
+  const sameWord = (a, b) => a === b || a + 's' === b || b + 's' === a;
+  // Part 2f item 1: every word the answer says must be a word of the owner's name ("Rob Smith Law" is not "Rob Hardin Law").
+  if (!short.every(w => full.some(f => sameWord(w, f)))) return false;
+  let added = full.filter(f => !short.some(w => sameWord(w, f)));
   if (isPlaceName(added)) added = [];
   const place = cityStateWords(ctx);
   // The typed service doesn't count here: "Hyde" with the service "booksellers" stays out.
   const plain = w => (TRADE_WORDS.has(w) && w !== 'booksellers') || FOOD_WORDS.has(w) || GENERIC_WORDS.has(w) || place.has(w);
-  return added.filter(w => !plain(w)).length < 2;
+  const other = added.filter(w => !plain(w));
+  // Part 2f item 1: at most one added word that isn't plain, and only when it is the only word added
+  // ("Merridee's" + "Breadbasket" passes; "State Farm" + "Smith Agency" and "Midas" + "Touch Cleaning" don't).
+  if (other.length === 0) return true;
+  // The single other word must come at the end, so "Smith Plumbing" is not "Smith Brothers Plumbing".
+  return other.length === 1 && added.length === 1 && short.every((w, i) => sameWord(w, full[i]));
 }
 
 /** True when the answer's name has fewer words than the owner's (after the clean-up). */

@@ -97,3 +97,11 @@ Read `.kiro/steering/rebuild.md` first: the terminal on this laptop returns no o
 - [x] 5. When the service already names the city, the sentence and the summary keep the typed city's capitals, and the state code is in capitals (only as the last word). Tests: "part 2e 5". Updated: `test/judge-fixes-1.test.js` "judge 1b-8" and "part 2d 8" now expect "bakery in Franklin." and "bakery in Franklin, TN.".
 
 - [ ] Run the full suite in the cloud.
+
+## Part 2f (fixes-2026-12-02-part2f.md)
+
+- [x] 1. Applied both items in `secondLookMayAdd` (`server/lib/answer-names.js`). Item 1: every word of the answer's name must be a word of the owner's name, and an added word that isn't a trade, food or generic word, "and", "of", "at", "in" or a city or state word is allowed only when it is the single word added and comes last (this is stricter than "one such word for a two-word name": the spec's own wish to keep "State Farm" out for "State Farm Smith Agency" and "Smith Plumbing" out for "Smith Brothers Plumbing" needs it, and "Merridee's" for "Merridee's Breadbasket" still passes). All ten refusal rows are refused and the nine part 2e rows still pass. Item 2: a word with an added or missing "s" from an apostrophe counts as the same word, so "Merridees" and "Hattie Bs" pass. Tests: "part 2f 1" and "part 2f 2" in `test/judge-fixes-2.test.js`. Not run: no terminal; the cloud runs the tests.
+
+## Save to GitHub (2f)
+
+- [-] 1. Run these four commands in the terminal, one at a time, in this order. Run nothing else and change no files except checking this line when all four have finished. Command 1: `git add -A`  Command 2: `git -c user.name="Colby Barrett" -c user.email="firstanswerhq@gmail.com" commit -m "Judge fixes part 2f Kiro"`  Command 3: `git -c user.name="Colby Barrett" -c user.email="firstanswerhq@gmail.com" pull --no-rebase --no-edit origin kiro-redo`  Command 4: `git push origin kiro-redo`  If a command fails, stop and say which one and what it printed.

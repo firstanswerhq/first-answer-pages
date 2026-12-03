@@ -817,6 +817,28 @@ test('part 2e 2: a sure second look may add these shorter names back; never a "m
   assert.equal(secondLookMayAdd('Zephyr Plumbng', 'Zephyr Plumbing', NASHVILLE), true, 'not shorter: as before');
 });
 
+test('part 2f 1: a sure second look never adds a different business with fewer words', () => {
+  for (const [said, owner, ctx] of [
+    ['Rob Smith Law', 'Rob Hardin Law Firm, PLLC', { ...NASHVILLE, service: 'lawyer' }],
+    ['Johnson Controls', 'Johnson Family Plumbing', { ...NASHVILLE, service: 'plumber' }],
+    ['Elite Dental', 'Elite Home Services', { ...NASHVILLE, service: 'cleaning' }],
+    ['Lee Air', 'Lee Company Home Services', { ...NASHVILLE, service: 'hvac' }],
+    ['Great Clips Brentwood', 'Great Clips Cool Springs', { city: 'Franklin', state: 'TN', service: 'hair salon' }],
+    ['Smith Plumbing', 'Smith Brothers Plumbing', { ...NASHVILLE, service: 'plumber' }],
+    ['Midas', 'Midas Touch Cleaning', { ...NASHVILLE, service: 'cleaning' }],
+    ['State Farm', 'State Farm Smith Agency', { ...NASHVILLE, service: 'insurance' }],
+    ['Green', 'Green Hills Dental', { ...NASHVILLE, service: 'dentist' }],
+    ['Main', 'Main Street Bakery', { ...NASHVILLE, service: 'bakery' }],
+  ]) assert.equal(secondLookMayAdd(said, owner, ctx), false, `must NOT: ${said} / ${owner}`);
+});
+
+test('part 2f 2: the short form without its apostrophe is accepted by a sure second look', () => {
+  const bakery = { ...NASHVILLE, service: 'bakery' };
+  assert.equal(secondLookMayAdd('Merridees', "Merridee's Breadbasket", bakery), true);
+  assert.equal(secondLookMayAdd('Merridee', "Merridee's Breadbasket", bakery), secondLookMayAdd("Merridee's", "Merridee's Breadbasket", bakery));
+  assert.equal(secondLookMayAdd('Hattie Bs', "Hattie B's Hot Chicken", { ...NASHVILLE, service: 'restaurant' }), true);
+});
+
 test('part 2e 3: an apostrophe left out or added is still the owner, for the reader and the report alike', () => {
   for (const [a, b, service] of [
     ["Joe's Pizza", 'Joes Pizza', 'pizza'], ["Muddy's Bake Shop", 'Muddys Bake Shop', 'bakery'],
