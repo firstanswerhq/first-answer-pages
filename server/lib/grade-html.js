@@ -1638,6 +1638,8 @@ function reportPageHtml(storedGrade, opts = {}) {
     // Step 1F: drill-down panels need the grade ID for the recheck form and the contact email for the help CTA.
     gradeId: grade.id,
     contactEmail,
+    // No website: nothing to read again, so no panel offers "Check again".
+    noRecheck: !grade.input.website,
   });
 
   // Requirement 13 (full report): who AI named across every answer, and the sites the answers used.

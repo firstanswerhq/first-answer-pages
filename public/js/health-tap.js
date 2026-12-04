@@ -19,3 +19,12 @@ export function tapToLayer(clientX, clientY, rect, devicePixelRatio) {
 export function withoutBack(html) {
   return String(html ?? '').replace(/<button\b[^>]*\bclass="drill-back"[^>]*>[\s\S]*?<\/button>/g, '');
 }
+
+/**
+ * After a tap opens a group: how to bring it into view. `top` and `bottom` are the group's edges and `winH` the window
+ * height, all in CSS pixels from the top of the window. Returns 'smooth', 'jump' (reduced motion) or 'none' (top already visible).
+ */
+export function scrollMode(top, bottom, winH, reduced) {
+  if (top >= 0 && top < 0.6 * winH) return 'none';
+  return reduced ? 'jump' : 'smooth';
+}

@@ -1,5 +1,5 @@
 // health-interact.js — canvas interactive drill-down for the health map.
-import { layerRatio, tapToLayer, withoutBack } from './health-tap.js';
+import { layerRatio, tapToLayer, withoutBack, scrollMode } from './health-tap.js';
 const motion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 const FAST = motion && motion.matches;
 const COLORS = { good:'#4ADE80', partly:'#FBBF24', missing:'#F87171', not_checked:'#94A3B8', info:'#67E8F9' };
@@ -363,6 +363,8 @@ function initInteract() {
     const htmlGroup = section.querySelector(`.health-group[data-main-id="${mainNode.id}"]`);
     if (htmlGroup) {
       for (const g of section.querySelectorAll('.health-group[data-main-id]')) {
+        g.classList.remove('drill-expanded', 'drill-faded');
+        g.removeAttribute('aria-expanded');
         if (g === htmlGroup) {
           g.classList.add('drill-expanded');
           g.setAttribute('aria-expanded', 'true');
@@ -370,6 +372,10 @@ function initInteract() {
           g.classList.add('drill-faded');
         }
       }
+      // On a phone the group can open below the screen: bring its top into view.
+      const box = htmlGroup.getBoundingClientRect();
+      const how = scrollMode(box.top, box.bottom, window.innerHeight, FAST);
+      if (how !== 'none') htmlGroup.scrollIntoView({ behavior: how === 'jump' ? 'auto' : 'smooth', block: 'start' });
     }
   }
 
