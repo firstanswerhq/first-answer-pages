@@ -1,92 +1,68 @@
-# first-answer-pages
-The old phone book, resurrected for AI. Free local business listings that AI assistants can read and recommend. Built with Kiro for Kiroween 2026.
+# First Answer Pages
 
-First Answer Pages is a free local business directory with a classic phone-book look. Every listing has a plain HTML page, a JSON API entry, and a line in a plain-text feed (`/llms.txt`) so people and AI assistants can read it. It is part of First Answer (firstanswerhq.com).
+The old phone book, back from the dead and readable by AI. Built with Kiro for Kiroween 2026 (Resurrection).
 
-## Go live on Render, step by step
+**Live:** [firstanswerpages.com](https://firstanswerpages.com) · **Video:** VIDEO LINK · **License:** MIT
 
-The site runs on Render from the `render.yaml` Blueprint in this repository. Render deploys the `main` branch of the GitHub repository, which always holds the finished, reviewed version.
+A plumber with a fridge magnet and no website doesn't exist to an AI assistant. First Answer Pages gives every local business a free listing that people and AI can both read, and a free check that shows an owner whether AI names them today. It is part of First Answer (firstanswerhq.com).
 
-The Starter plan and the 1 GB disk are both paid monthly. See [Render's pricing page](https://render.com/pricing) for the current prices.
+**Try it in a minute**
 
-### 0. Accounts you need
+1. Open [firstanswerpages.com/grade](https://firstanswerpages.com/grade).
+2. Type a real local business, its city and what it does.
+3. Read what the AI assistant answered, who it named, and what the business can fix.
 
-- **GitHub**: the account that owns this repository.
-- **Render**: sign up at render.com with **Sign up with GitHub**, so Render can see the repository.
-- **Anthropic** (step 1) for the photo reader and the Séance.
+To see what an AI agent sees, open `/llms.txt`, or send `tools/list` to `/mcp` (examples further down).
 
-### 1. Get an Anthropic API key
+## What it is
 
-1. Go to the Claude Console (console.anthropic.com) and sign in.
-2. Under **Billing**, add a payment method and buy some credits. The key does not work until the account has credits.
-3. Under **Limits**, set a monthly spend limit you are comfortable with. The site also stops itself after 200 AI calls a day (`MAX_AI_CALLS_PER_DAY`), and each Séance web search costs $10 per 1,000 searches plus normal usage.
-4. Open **API keys** and create a key. Copy it somewhere safe; it is shown once.
-5. The same key goes in two places below (`VISION_API_KEY` for reading photos and `SEANCE_API_KEY` for the Séance). Both are required: the Blueprint turns on the Anthropic provider for both, and the server will not start without the keys.
+First Answer Pages is two things in one. It's a directory that carries the signs AI assistants look for. And it gives a business owner a free check that shows exactly what to fix so AI can find them.
 
-### 2. Create the service
+- **The directory.** Every listing is a plain page with a business label (JSON-LD), a JSON entry, a line in the plain-text feed at `/llms.txt`, and a row an AI agent can reach over MCP at `/mcp`.
+- **List your business from a photo.** Snap a business card, a sign or an old phone book ad at `/rise`. The site fills in a draft; the owner confirms it; nothing goes public until it's approved.
+- **The free AI Visibility Check** at `/grade`. In about a minute it shows whether an AI assistant named the business, who it named instead, what AI can and can't read about the business, and the fixes: words to paste, a ready FAQ, review request messages, and a listing already filled in.
 
-1. In the Render dashboard choose **New**, then **Blueprint**, and pick this repository (branch `main`).
-2. Render asks for the values that are not committed. Type in:
-   - `BASE_URL`: the site's public address with no trailing slash. Use the Render address for now, for example `https://first-answer-pages.onrender.com`. If Render gives the service a different address, fix this value in step 3.
-   - `SITE_NAME`: the name shown on every page.
-   - `VISION_API_KEY` and `SEANCE_API_KEY`: your Anthropic key from step 1 (the same key in both).
-   - `CONTACT_EMAIL`: the email address people can write to. It appears on the About and Privacy pages and in the footer.
-   - Leave `RESEND_API_KEY`, `NOTIFY_FROM` and `ADMIN_EMAIL` blank for now. They are for quote emails (step 6).
-3. Press **Apply**. Render builds and starts the service. It is ready when `https://<your address>/healthz` shows `{"ok":true}`.
+## How Kiro built this
 
-### 3. Check the address
+Two AIs, one rule. Kiro writes the code and the tests. Claude reviews Kiro's work, runs the test suite in the cloud, and writes its findings back into `.kiro/specs` as fix lists with no code in them. The owner decides what the product does and approves every feature.
 
-Open the service in Render. Its address is at the top of the page. If it is not what you typed for `BASE_URL`, go to **Environment**, fix `BASE_URL`, save, and press **Manual Deploy**.
+Kiro's terminal didn't work on the build laptop, so Claude also saved Kiro's work to GitHub. That's why Claude shows as co-author on Kiro's commits. The commit subjects say who did what: "built by Kiro" or "written by Claude".
 
-`autoDeploy` is `false`, so pushing to the repository does not deploy. After each change, open the service and press **Manual Deploy**. A service with a disk restarts in place, so the site is down for a few seconds during each deploy.
+| Kiro feature | Where to look | What it did here |
+| --- | --- | --- |
+| Specs | `.kiro/specs` (10 feature specs and 2 fix-list folders, 71 numbered requirements, more than 540 checked tasks) | The main features: requirements, design, tasks. Every review round after that is a file in the same folder (over 130 of them), behavior and test cases only. |
+| Steering | `.kiro/steering` (6 files) | Product, structure, tech, wording rules, safe website fetching, and a build-process note. |
+| Hooks | `.kiro/hooks` (2 hooks) | An agent hook fixes wording in the report's text files when they're saved. A second hook is set to run the check's tests on save; on the build laptop it couldn't report back, so the suite ran in the cloud after each push. |
+| Property tests | `test/` (63 files use fast-check, 178 property checks) | Address guard, safe fetch, name matching, the daily AI budget. |
+| MCP | `server/routes/mcp.js`, `server/lib/mcp.js` | MCP is the product: the site is an MCP server with `search_listings`, `get_listing` and `request_quote`. |
 
-### 4. Log in as admin
+**Start reading with the rebuild.** The first version of the AI Visibility Check was written by Claude, outside Kiro. On Nov 18 its source (14 files) was deleted and Kiro rebuilt it from `.kiro/specs/ai-visibility-grader`, with the existing tests as the bar. The first day took 17 review rounds, each a dated file in that folder.
 
-Render generates `ADMIN_TOKEN` for you. To read it, open the service, then **Environment**. Then open `/admin/login` on your site, paste the token, and press **Log in**. The login lasts 12 hours. Approve listings at `/admin/pending` and read quote requests at `/admin/quotes`.
+## Tests
 
-### 5. Check TRUST_PROXY
+```
+node --test
+```
 
-Render already sets `TRUST_PROXY` to `1`, which should be right. To check it:
+2,501 tests. 2,491 pass. Tests use a temporary data folder and mock providers and make no network calls. Ten fail, and they're left red on purpose: all ten were broken by drill-down work written outside Kiro on Nov 26 (see below).
 
-1. On your phone, turn off Wi-Fi, log in as admin, and open `/admin/whoami` (it is also in the admin menu as "My IP").
-2. In another tab, open whatismyipaddress.com.
-3. If the address on `/admin/whoami` matches, you're done.
+- `test/health-map.test.js`: "seven main nodes…", "color is never the only cue…", "the CSS: reduced motion…", "V3/H8…", "J5, J6, J10…", "H5…", "V10/V11…"
+- `test/agency-report.test.js`: "K2…"
+- `test/grade-lead.test.js`: "gate on: the report shows the Lead_Form…"
+- `test/grade-review-fixes.test.js`: "a report with no website hides the search preview…"
 
-If it doesn't match, ask for help before changing it. (For developers: the page shows `req.ip` and `req.ips`. Set `TRUST_PROXY` to the smallest hop count that shows the real client IP, then Manual Deploy. At startup in production the server logs `trust proxy = N`, and `Accept: application/json` returns the same answer as JSON.)
+## What was not built by Kiro
 
-### 6. Turn on quote emails (recommended before you promote the site)
+- The first version of the AI Visibility Check (Claude). Kiro replaced it on Nov 18. The tests it was rebuilt against came from that first version.
+- A handful of pieces from Nov 26 and 27 (Claude): the "describe what you do" box on the check form, two settings, the Checking page progress bar, the health list drill-down (`public/js/health-drill.js`), the globe drawing (`public/js/health-orb.js`), and most of the tap layer on the health map (`public/js/health-interact.js`). The full list is in `.kiro/specs/judge-fixes/fixes-2026-12-01-part3.md`. Rebuilding them in Kiro was planned and not finished before the deadline.
+- Seven fixes from Nov 30 (Claude) were reverted on Dec 1 and rebuilt by Kiro.
+- The review notes and fix lists in `.kiro/specs` (Claude). Kiro built from them.
+- No code existed before the contest.
+- At run time the site calls Claude's API to read photos and ask the AI question, and can ask other assistants for a second opinion.
 
-Until this is on, quote requests are saved but nobody is emailed. Open `/admin/quotes` every day and use **Forward this quote to the business** to send each new quote on yourself, or call the business if it gave no email.
+## Run your own copy
 
-1. Create a free Resend account (resend.com). Use the email address you use for this business.
-2. Do this after step 7, once your own domain works. In Resend, add and verify your domain. Resend shows the DNS records to add at your domain registrar. Emails can only be sent from a verified domain.
-3. Create a Resend API key.
-4. In Render, open **Environment** and add `NOTIFIER` = `resend` (when it isn't set, no email is sent). Fill in `RESEND_API_KEY` (the key), `NOTIFY_FROM` (for example `Quotes <quotes@your-domain.example>`) and `ADMIN_EMAIL` (where you want a copy of every quote). Save and press **Manual Deploy**.
-
-The same setting turns on short heads-up emails to `ADMIN_EMAIL` about the AI Visibility Check: one when half of the day's Grader AI calls are used, one at 90%, and one "the human check may be set up wrong" email on a day when the human check has turned away 10 or more checks and passed none. Each is sent at most once a day and holds counts only, never a business name or anyone's details. With `NOTIFIER` unset, none of these are sent.
-
-### 7. Use your own domain
-
-1. In Render, open the service, then **Settings**, then **Custom Domains**, and add your domain. Render shows the DNS records to add.
-2. Add those records at your registrar (for example GoDaddy). It can take up to a day to start working.
-3. Change `BASE_URL` to `https://your-domain` and press **Manual Deploy**.
-
-### 8. Tell the search engines
-
-Do this after step 7, once your own domain works.
-
-1. In Google Search Console, add a **Domain** property for your domain. Google asks you to prove you own it by adding a TXT record at your registrar, and shows the exact record to copy. Then open **Sitemaps** and submit `https://your-domain/sitemap.xml`.
-2. In Bing Webmaster Tools, choose **Import from Google Search Console**, so you don't have to verify again. After that, every listing you approve is sent to Bing automatically (see "Tell Bing about new listings").
-
-### Backups
-
-Every listing, quote and draft lives on the 1 GB disk at `/var/data`. Render takes a snapshot of the disk every 24 hours and keeps each one for seven days. To restore, open the service's **Disk** page. A restore replaces the whole disk, and anything saved after that snapshot is lost.
-
-### Tell Bing about new listings
-
-When you approve a listing, the site tells Bing about it right away using IndexNow, a free, open standard. It sends the listing page, its category page, `/llms.txt` and `/sitemap.xml`, so Bing reads them in days instead of weeks. Bing shares these pings with the other IndexNow search engines. Unpublishing a listing sends its address too, so the removed page drops out sooner. Google doesn't take part in IndexNow, so add the site to Google Search Console once by hand.
-
-It needs no account. On first start the site makes a key, saves it in `DATA_DIR/indexnow-key.txt`, and serves it at `/<key>.txt` so Bing can check the pings are really from this site. The ping never slows down or blocks an approval. The admin queue shows "Bing notified" (or why not) after each approval, and `/admin/indexnow` lists the last 20 pings. Set `INDEXNOW=off` to turn it off.
+Setup on Render, step by step, is at the end of this README ("Go live on Render").
 
 ## Install
 
@@ -116,7 +92,7 @@ The owner tools routes are listed in the next section.
 
 ## Owner tools
 
-Four features help a business owner get listed and help AI assistants use the listing: List your business (`/rise`), Agent-ready (MCP and WebMCP), the "Details confirmed by the business" stamp, and the Séance.
+Four features help a business owner get listed and help AI assistants use the listing: List your business (`/rise`), Agent-ready (MCP and WebMCP), the "Details confirmed by the business" stamp, and the Séance (an admin page that asks an AI assistant about one listing and keeps the answers as history).
 
 ### List your business (`/rise`)
 
@@ -141,8 +117,8 @@ Owner confirmation sends a listing to a pending queue. It is public only after a
 - `POST /admin/pending/:id/approve` makes a pending listing public.
 - `POST /admin/pending/:id/reject` rejects a pending listing.
 - `POST /admin/listings/:id/unpublish` takes a public listing down.
-- `GET /admin/indexnow` shows the last 20 Bing pings (see "Tell Bing about new listings" above).
-- `GET /admin/whoami` shows the client address the server sees (`req.ip`, `req.ips`) and the current `TRUST_PROXY` setting. See "Check TRUST_PROXY" above.
+- `GET /admin/indexnow` shows the last 20 Bing pings (see "Tell Bing about new listings" below).
+- `GET /admin/whoami` shows the client address the server sees (`req.ip`, `req.ips`) and the current `TRUST_PROXY` setting. See "Check TRUST_PROXY" below.
 
 ### Agent-ready: MCP (`/mcp`) and WebMCP
 
@@ -319,7 +295,7 @@ All are optional except in production, where `DATA_DIR` and `BASE_URL` are requi
 | `TURNSTILE_SITE_KEY` | unset | The public key of a free Cloudflare Turnstile widget. The human check on the AI Visibility Check form is on only when this and `TURNSTILE_SECRET_KEY` are both set. Add this site's address to the widget's hostname list in Cloudflare. If a real check fails after you paste the keys, delete either key and the site works as before. |
 | `TURNSTILE_SECRET_KEY` | unset | The secret key of the same widget. Never logged, stored or shown. If Cloudflare says the secret is wrong or has an error of its own, the check is let through and `turnstile=misconfigured` is logged (no key). If Cloudflare cannot be reached, the check is let through too and the limits still apply. |
 | `GRADER_SECRET` | unset | Secret that signs the Grader's form timer and the cookie that opens a full report. Render generates one. Without it the server makes a random one at startup and logs a warning, and opened reports lock again after a restart. Never logged. |
-| `INDEXNOW` | `on` | Set to `off` to stop telling Bing about new and removed listings (see "Tell Bing about new listings" above). It only ever runs on the live site: `NODE_ENV=production`, `DEMO_MODE` off, and an `https` `BASE_URL` that is not a local address. |
+| `INDEXNOW` | `on` | Set to `off` to stop telling Bing about new and removed listings (see "Tell Bing about new listings" below). It only ever runs on the live site: `NODE_ENV=production`, `DEMO_MODE` off, and an `https` `BASE_URL` that is not a local address. |
 | `CONTACT_EMAIL` | (none) | An email address shown as plain text on `/about`, `/privacy` and in every page footer, so people can ask questions or ask for removal. Leave it unset to show no contact line. |
 | `SEANCE_ADMIN_TOKEN` | unset | Older name for `ADMIN_TOKEN`. Used only when `ADMIN_TOKEN` is not set. |
 | `NODE_TEST_CONTEXT` | unset | Set by Node's test runner, not by you. When present, all providers use the mock. Do not set it in production. |
@@ -363,14 +339,6 @@ The per-listing quote limit is counted for each client and each listing together
 
 Counts are kept in memory and reset when the server restarts.
 
-## Test
-
-```
-node --test
-```
-
-Tests use a temporary data folder and mock providers. They make no network calls.
-
 ## Data
 
 Listings live in `data/listings.json` and categories in `data/categories.json`. They are read at startup. Each listing has an id, name, category, phone, hours, services, service area, description, city, state, and an optional address.
@@ -393,6 +361,92 @@ The owner tools are the one place the web layer writes files. It writes only the
 - `indexnow-key.txt` the site's IndexNow key (written once, on the live site only)
 
 `listings.json` and `categories.json` are never written by the app. Published listings from `published.json` appear alongside the seed listings. The `data/` folder is never served over HTTP, so a request such as `/data/listings.json` returns 404. Uploaded images are never written anywhere.
+
+## Go live on Render, step by step
+
+The site runs on Render from the `render.yaml` Blueprint in this repository. Render deploys the `main` branch of the GitHub repository, which always holds the finished, reviewed version.
+
+The Starter plan and the 1 GB disk are both paid monthly. See [Render's pricing page](https://render.com/pricing) for the current prices.
+
+### 0. Accounts you need
+
+- **GitHub**: the account that owns this repository.
+- **Render**: sign up at render.com with **Sign up with GitHub**, so Render can see the repository.
+- **Anthropic** (step 1) for the photo reader and the Séance.
+
+### 1. Get an Anthropic API key
+
+1. Go to the Claude Console (console.anthropic.com) and sign in.
+2. Under **Billing**, add a payment method and buy some credits. The key does not work until the account has credits.
+3. Under **Limits**, set a monthly spend limit you are comfortable with. The site also stops itself after 200 AI calls a day (`MAX_AI_CALLS_PER_DAY`), and each Séance web search costs $10 per 1,000 searches plus normal usage.
+4. Open **API keys** and create a key. Copy it somewhere safe; it is shown once.
+5. The same key goes in two places below (`VISION_API_KEY` for reading photos and `SEANCE_API_KEY` for the Séance). Both are required: the Blueprint turns on the Anthropic provider for both, and the server will not start without the keys.
+
+### 2. Create the service
+
+1. In the Render dashboard choose **New**, then **Blueprint**, and pick this repository (branch `main`).
+2. Render asks for the values that are not committed. Type in:
+   - `BASE_URL`: the site's public address with no trailing slash. Use the Render address for now, for example `https://first-answer-pages.onrender.com`. If Render gives the service a different address, fix this value in step 3.
+   - `SITE_NAME`: the name shown on every page.
+   - `VISION_API_KEY` and `SEANCE_API_KEY`: your Anthropic key from step 1 (the same key in both).
+   - `CONTACT_EMAIL`: the email address people can write to. It appears on the About and Privacy pages and in the footer.
+   - Leave `RESEND_API_KEY`, `NOTIFY_FROM` and `ADMIN_EMAIL` blank for now. They are for quote emails (step 6).
+3. Press **Apply**. Render builds and starts the service. It is ready when `https://<your address>/healthz` shows `{"ok":true}`.
+
+### 3. Check the address
+
+Open the service in Render. Its address is at the top of the page. If it is not what you typed for `BASE_URL`, go to **Environment**, fix `BASE_URL`, save, and press **Manual Deploy**.
+
+`autoDeploy` is `false`, so pushing to the repository does not deploy. After each change, open the service and press **Manual Deploy**. A service with a disk restarts in place, so the site is down for a few seconds during each deploy.
+
+### 4. Log in as admin
+
+Render generates `ADMIN_TOKEN` for you. To read it, open the service, then **Environment**. Then open `/admin/login` on your site, paste the token, and press **Log in**. The login lasts 12 hours. Approve listings at `/admin/pending` and read quote requests at `/admin/quotes`.
+
+### 5. Check TRUST_PROXY
+
+Render already sets `TRUST_PROXY` to `1`, which should be right. To check it:
+
+1. On your phone, turn off Wi-Fi, log in as admin, and open `/admin/whoami` (it is also in the admin menu as "My IP").
+2. In another tab, open whatismyipaddress.com.
+3. If the address on `/admin/whoami` matches, you're done.
+
+If it doesn't match, ask for help before changing it. (For developers: the page shows `req.ip` and `req.ips`. Set `TRUST_PROXY` to the smallest hop count that shows the real client IP, then Manual Deploy. At startup in production the server logs `trust proxy = N`, and `Accept: application/json` returns the same answer as JSON.)
+
+### 6. Turn on quote emails (recommended before you promote the site)
+
+Until this is on, quote requests are saved but nobody is emailed. Open `/admin/quotes` every day and use **Forward this quote to the business** to send each new quote on yourself, or call the business if it gave no email.
+
+1. Create a free Resend account (resend.com). Use the email address you use for this business.
+2. Do this after step 7, once your own domain works. In Resend, add and verify your domain. Resend shows the DNS records to add at your domain registrar. Emails can only be sent from a verified domain.
+3. Create a Resend API key.
+4. In Render, open **Environment** and add `NOTIFIER` = `resend` (when it isn't set, no email is sent). Fill in `RESEND_API_KEY` (the key), `NOTIFY_FROM` (for example `Quotes <quotes@your-domain.example>`) and `ADMIN_EMAIL` (where you want a copy of every quote). Save and press **Manual Deploy**.
+
+The same setting turns on short heads-up emails to `ADMIN_EMAIL` about the AI Visibility Check: one when half of the day's Grader AI calls are used, one at 90%, and one "the human check may be set up wrong" email on a day when the human check has turned away 10 or more checks and passed none. Each is sent at most once a day and holds counts only, never a business name or anyone's details. With `NOTIFIER` unset, none of these are sent.
+
+### 7. Use your own domain
+
+1. In Render, open the service, then **Settings**, then **Custom Domains**, and add your domain. Render shows the DNS records to add.
+2. Add those records at your registrar (for example GoDaddy). It can take up to a day to start working.
+3. Change `BASE_URL` to `https://your-domain` and press **Manual Deploy**.
+
+### 8. Tell the search engines
+
+Do this after step 7, once your own domain works.
+
+1. In Google Search Console, add a **Domain** property for your domain. Google asks you to prove you own it by adding a TXT record at your registrar, and shows the exact record to copy. Then open **Sitemaps** and submit `https://your-domain/sitemap.xml`.
+2. In Bing Webmaster Tools, choose **Import from Google Search Console**, so you don't have to verify again. After that, every listing you approve is sent to Bing automatically (see "Tell Bing about new listings").
+
+### Backups
+
+Every listing, quote and draft lives on the 1 GB disk at `/var/data`. Render takes a snapshot of the disk every 24 hours and keeps each one for seven days. To restore, open the service's **Disk** page. A restore replaces the whole disk, and anything saved after that snapshot is lost.
+
+### Tell Bing about new listings
+
+When you approve a listing, the site tells Bing about it right away using IndexNow, a free, open standard. It sends the listing page, its category page, `/llms.txt` and `/sitemap.xml`, so Bing reads them in days instead of weeks. Bing shares these pings with the other IndexNow search engines. Unpublishing a listing sends its address too, so the removed page drops out sooner. Google doesn't take part in IndexNow, so add the site to Google Search Console once by hand.
+
+It needs no account. On first start the site makes a key, saves it in `DATA_DIR/indexnow-key.txt`, and serves it at `/<key>.txt` so Bing can check the pings are really from this site. The ping never slows down or blocks an approval. The admin queue shows "Bing notified" (or why not) after each approval, and `/admin/indexnow` lists the last 20 pings. Set `INDEXNOW=off` to turn it off.
+
 
 ## License
 
