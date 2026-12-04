@@ -25,6 +25,6 @@ export function withoutBack(html) {
  * height, all in CSS pixels from the top of the window. Returns 'smooth', 'jump' (reduced motion) or 'none' (top already visible).
  */
 export function scrollMode(top, bottom, winH, reduced) {
-  if (top >= 0 && top < winH) return 'none';
+  if (top >= 0 && top < 0.6 * winH) return 'none';
   return reduced ? 'jump' : 'smooth';
 }

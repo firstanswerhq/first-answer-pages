@@ -31,6 +31,9 @@ test('part 5 item 1: scrollMode says smooth, jump or none from the group top and
   assert.equal(scrollMode(120, 500, 800, false), 'none', 'already visible');
   assert.equal(scrollMode(1200, 1700, 800, true), 'jump', 'reduced motion, below');
   assert.equal(scrollMode(-600, -100, 800, true), 'jump', 'reduced motion, above');
+  assert.equal(scrollMode(700, 1200, 844, false), 'smooth', 'top in the lower part of the window still scrolls');
+  assert.equal(scrollMode(300, 700, 844, false), 'none', 'top in the upper 60 percent does not scroll');
+  assert.equal(scrollMode(700, 1200, 844, true), 'jump', 'reduced motion, top in the lower part');
   assert.equal(scrollMode(120, 500, 800, true), 'none', 'reduced motion, already visible');
 });
 
