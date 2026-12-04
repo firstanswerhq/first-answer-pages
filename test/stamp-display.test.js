@@ -167,7 +167,9 @@ test('hash and verify link are inside details after the summary, not in the titl
 });
 
 test('tamper check note says it is not proof of ownership', () => {
-  assert.match(detailsBlock, /Tamper check:[^<]*This is not proof of ownership\./);
+  // Judge fixes part 2c item 3: the sentence as the page prints it (part 2 item G made it a contraction).
+  assert.match(detailsBlock, /Tamper check:[^<]*This isn&#39;t proof of ownership\./);
+  assert.equal(detailsBlock.includes('This is not proof of ownership'), false);
 });
 
 test('displayed hash equals hashListing(listing, verifiedDate)', () => {

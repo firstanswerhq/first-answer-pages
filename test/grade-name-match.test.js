@@ -247,6 +247,7 @@ test('real Claude answer: bold names with sentences, honorable mentions, and tip
     '- Read recent Google and BBB reviews.',
   ].join('\n');
   const r = analyzeAnswer(answer, HILLER);
+  // Judge fixes part 2d item 1 (back to what it said before part 2b): "Hiller" is the owner through the core-name rule.
   assert.equal(r.named, true);
   assert.equal(r.position, 5);
   assert.deepEqual(r.competitors, ['Doctor Drips Plumbing', '100 Percent Plumbing', 'Hoffmann Brothers', 'Honest Plumbing']);
@@ -295,7 +296,8 @@ test('the core name never matches running text', () => {
   const biz = { name: 'Music City Plumbing', city: 'Nashville', state: 'TN', service: 'plumbers' };
   const r = analyzeAnswer('Plumbers in Music City stay busy.\n\n1. **Acme Plumbing**\n2. **Bob Drains**', biz);
   assert.equal(r.named, false);
-  assert.equal(analyzeAnswer('1. **Music City** - great service', biz).named, true);
+  // Judge fixes part 2d item 1: "Music City" ends with a place last word, so the veto says it is never the owner.
+  assert.equal(analyzeAnswer('1. **Music City** - great service', biz).named, false);
 });
 
 test('the core name never matches a different business with the same first word', () => {

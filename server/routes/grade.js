@@ -116,6 +116,8 @@ export function createGradeRouter(ctx) {
     'That is all for this report',
     "You've seen Google's live answer 3 times for this report. Run a new check to see it again.",
     { href: `/grade/${id}`, text: 'Back to the report' },
+    // Judge fixes part 2 item G: the visible heading uses a contraction; the page title is unchanged.
+    { heading: "That's all for this report" },
   ));
 
   /**
@@ -170,7 +172,7 @@ export function createGradeRouter(ctx) {
         // Only a finished check fills the form (done, or failed): a Grade still running gives the plain form (V168).
         if (i && typeof i === 'object' && (earlier.status === 'done' || earlier.status === 'failed')) {
           values = {
-            // The website as it was typed: a page on the business's own domain is filled in again, not only the home page.
+            // Judge fixes part 1 item 3: the page the owner typed, so a new check reads it again.
             name: i.name, city: i.city, state: i.state, service: i.service, website: typedWebsite(i), about: i.about ?? '',
             noStorefront: i.noStorefront === true,
           };
@@ -267,6 +269,7 @@ export function createGradeRouter(ctx) {
       const indexable = isOpenPage(req);
       return html(res, 200, aboutPage({
         contactEmail: ctx.config.contactEmail ?? '', userAgent: ctx.graderUserAgent ?? '',
+        mainAsks: ctx.config.gradeMainAsks,
         indexable, canonical: indexable ? canonicalFor('/grade/about') : '',
       }));
     } catch (err) {
@@ -576,7 +579,8 @@ export function createGradeRouter(ctx) {
       const peek = ctx.aiBudget.peek({ kind: 'grade' });
       if (peek.remaining <= SECOND_OPINION_RESERVE || ctx.aiBudget.consume({ kind: 'grade' }).allowed !== true) {
         res.set('Retry-After', String(peek.retryAfterSeconds ?? 3600));
-        return html(res, 429, messagePage("That is all for today", "We are keeping the rest of today's AI checks for new reports. Please try again tomorrow.", { href: `/grade/${grade.id}`, text: 'Back to the report' }));
+        // Judge fixes part 2 item G: the visible text uses contractions; the page title stays "That is all for today" (V142).
+        return html(res, 429, messagePage('That is all for today', "We're keeping the rest of today's AI checks for new reports. Please try again tomorrow.", { href: `/grade/${grade.id}`, text: 'Back to the report' }, { heading: "That's all for today" }));
       }
 
       // The budget accepted the call. Only now is the Grade's own count checked and raised, in one stored

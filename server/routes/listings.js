@@ -134,14 +134,14 @@ export function createListingsRouter(ctx) {
   router.post('/listings/:id/quote', (req, res, next) => {
     // 404 first so unknown ids never reach body parsing
     if (!store.findById(req.params.id)) {
-      return res.status(404).type('html').send(messagePage('Listing not found', 'There is no listing with that address.', '/'));
+      return res.status(404).type('html').send(messagePage('Listing not found', "There's no listing with that address.", '/'));
     }
     formParser(req, res, err => {
       if (err) {
         if (err.type === 'entity.too.large') {
           return res.status(413).type('html').send(messagePage('Request too large', 'The form is too large.'));
         }
-        return res.status(400).type('html').send(messagePage('Bad request', 'The form could not be read.'));
+        return res.status(400).type('html').send(messagePage('Bad request', "The form couldn't be read."));
       }
       next();
     });
@@ -181,7 +181,7 @@ export function createListingsRouter(ctx) {
   // A refresh or a copied link after a failed submit lands here; send people to the listing.
   router.get('/listings/:id/quote', (req, res) => {
     if (!store.findById(req.params.id)) {
-      return res.status(404).type('html').send(messagePage('Listing not found', 'There is no listing with that address.', '/'));
+      return res.status(404).type('html').send(messagePage('Listing not found', "There's no listing with that address.", '/'));
     }
     res.redirect(303, `/listings/${encodeURIComponent(req.params.id)}`);
   });

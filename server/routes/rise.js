@@ -57,7 +57,7 @@ function livePage(draft, { verifyOn = false, fees } = {}) {
   return messagePage(
     'Your listing is live',
     verifyOn
-      ? 'Your listing has been approved and is live in the directory. Save this page now: bookmark it, or text the link to yourself. It is the only way back to get or renew the Verified stamp.'
+      ? "Your listing has been approved and is live in the directory. Save this page now: bookmark it, or text the link to yourself. It's the only way back to get or renew the Verified stamp."
       : 'Your listing has been approved and is live in the directory.',
     { href: `/listings/${encodeURIComponent(draft.listingId)}`, text: 'See your listing' },
     verifyOn ? { href: `/rise/drafts/${encodeURIComponent(draft.id)}/verify`, text: 'Get the Verified stamp', note: prices } : undefined,
@@ -171,7 +171,7 @@ export function createRiseRouter(ctx) {
     const draft = found.status === 200 ? found.draft : undefined;
     if (isLive(draft)) return livePage(draft, { verifyOn: Boolean(ctx.trust), fees: ctx.config?.trust });
     if (draft?.status === 'pending') return messagePage('Thanks!', pendingMessage(draft, ctx.config), HOME_LINK);
-    if (draft?.status === 'rejected') return messagePage('Not approved', 'This listing was not approved.', HOME_LINK);
+    if (draft?.status === 'rejected') return messagePage('Not approved', "This listing wasn't approved.", HOME_LINK);
     return messagePage('Already sent for review', 'This listing was already sent for review, so it can no longer be changed here.', HOME_LINK);
   }
 
@@ -231,7 +231,7 @@ export function createRiseRouter(ctx) {
         if (err && err.type === 'entity.too.large') {
           return sendPage(res, 413, messagePage('Image too large', 'The upload is larger than 5 MB.'));
         }
-        return sendPage(res, 400, messagePage('Upload could not be read', 'The upload could not be read. Please try again.'));
+        return sendPage(res, 400, messagePage("Upload couldn't be read", "The upload couldn't be read. Please try again."));
       }
 
       // 4. Get the image bytes.
@@ -248,14 +248,14 @@ export function createRiseRouter(ctx) {
         }
         bytes = decodeBase64Image(field);
         if (!bytes) {
-          return sendPage(res, 400, messagePage('Bad image data', 'The image data could not be decoded.'));
+          return sendPage(res, 400, messagePage('Bad image data', "The image data couldn't be decoded."));
         }
       }
 
       // 5. Signature check, then decoded size.
       const detected = detectImageType(bytes);
       if (!detected || (isImage && detected !== type)) {
-        return sendPage(res, 415, messagePage('Unsupported file type', 'The file content does not match a JPEG, PNG, or WebP image.'));
+        return sendPage(res, 415, messagePage('Unsupported file type', "The file content doesn't match a JPEG, PNG, or WebP image."));
       }
       if (bytes.length > MAX_IMAGE_BYTES) {
         return sendPage(res, 413, messagePage('Image too large', 'The image is larger than 5 MB.'));
@@ -282,7 +282,7 @@ export function createRiseRouter(ctx) {
         });
       } catch (err) {
         if (err instanceof ExtractionError) {
-          return sendPage(res, 502, messagePage('Could not read the ad', 'We could not read that image. Please try again later.'));
+          return sendPage(res, 502, messagePage("Couldn't read the ad", "We couldn't read that image. Please try again later."));
         }
         throw err;
       }
@@ -298,7 +298,7 @@ export function createRiseRouter(ctx) {
     try {
       const found = await drafts.get(req.params.id);
       if (found.status !== 200) {
-        return sendPage(res, 404, messagePage('Draft not found', 'That draft does not exist or was discarded.'));
+        return sendPage(res, 404, messagePage('Draft not found', "That draft doesn't exist or was discarded."));
       }
       if (found.draft.status === 'pending') {
         return sendPage(res, 200, messagePage('Thanks!', pendingMessage(found.draft, ctx.config), HOME_LINK));
@@ -307,7 +307,7 @@ export function createRiseRouter(ctx) {
         return sendPage(res, 200, livePage(found.draft, { verifyOn: Boolean(ctx.trust), fees: ctx.config?.trust }));
       }
       if (found.draft.status === 'rejected') {
-        return sendPage(res, 200, messagePage('Not approved', 'This listing was not approved.', HOME_LINK));
+        return sendPage(res, 200, messagePage('Not approved', "This listing wasn't approved.", HOME_LINK));
       }
       sendPage(res, 200, reviewPage(found.draft, ctx.store.getCategories(), {
         saved: req.query.saved === '1',
@@ -327,12 +327,12 @@ export function createRiseRouter(ctx) {
         if (err && err.type === 'entity.too.large') {
           return sendPage(res, 413, messagePage('Form too large', 'The form is too large.'));
         }
-        return sendPage(res, 400, messagePage('Form could not be read', 'The form could not be read. Please try again.'));
+        return sendPage(res, 400, messagePage("Form couldn't be read", "The form couldn't be read. Please try again."));
       }
       const { fields, missingFields } = validateFields(fieldsFromForm(req.body), ctx.store.getCategories());
       const result = await drafts.updateFields(req.params.id, fields, missingFields);
       if (result.status === 404) {
-        return sendPage(res, 404, messagePage('Draft not found', 'That draft does not exist or was discarded.'));
+        return sendPage(res, 404, messagePage('Draft not found', "That draft doesn't exist or was discarded."));
       }
       if (result.status === 409) {
         return sendPage(res, 409, await lockedPage(req.params.id));
@@ -350,7 +350,7 @@ export function createRiseRouter(ctx) {
       if (ctx.config.production === true) {
         const existing = await drafts.get(req.params.id);
         if (existing.status === 200 && draftProvider(existing.draft) === 'mock') {
-          return sendPage(res, 409, messagePage('Cannot confirm', 'This draft came from the demo photo reader and cannot be sent for review in production.', HOME_LINK));
+          return sendPage(res, 409, messagePage("Can't confirm", "This draft came from the demo photo reader and can't be sent for review in production.", HOME_LINK));
         }
       }
       // Save any submitted edits first so they cannot be lost.
@@ -360,13 +360,13 @@ export function createRiseRouter(ctx) {
         if (err && err.type === 'entity.too.large') {
           return sendPage(res, 413, messagePage('Form too large', 'The form is too large.'));
         }
-        return sendPage(res, 400, messagePage('Form could not be read', 'The form could not be read. Please try again.'));
+        return sendPage(res, 400, messagePage("Form couldn't be read", "The form couldn't be read. Please try again."));
       }
       if (req.body && typeof req.body === 'object' && Object.keys(req.body).length > 0) {
         const { fields, missingFields } = validateFields(fieldsFromForm(req.body), ctx.store.getCategories());
         const saved = await drafts.updateFields(req.params.id, fields, missingFields);
         if (saved.status === 404) {
-          return sendPage(res, 404, messagePage('Draft not found', 'That draft does not exist or was discarded.'));
+          return sendPage(res, 404, messagePage('Draft not found', "That draft doesn't exist or was discarded."));
         }
         if (saved.status === 409) {
           return sendPage(res, 409, await lockedPage(req.params.id));
@@ -387,17 +387,18 @@ export function createRiseRouter(ctx) {
       if (result.status === 422) {
         const found = await drafts.get(req.params.id);
         if (found.status !== 200) {
-          return sendPage(res, 404, messagePage('Draft not found', 'That draft does not exist or was discarded.'));
+          return sendPage(res, 404, messagePage('Draft not found', "That draft doesn't exist or was discarded."));
         }
         return sendPage(res, 422, reviewPage(found.draft, ctx.store.getCategories(), {
           missingFields: result.missingFields ?? [],
-          notice: 'Please fix the highlighted fields, then press Confirm again.',
+          // Judge fixes part 2 item G: "tap" and the button's own name.
+          notice: 'Please fix the highlighted fields, then tap Confirm again.',
         }));
       }
       if (result.status === 404) {
-        return sendPage(res, 404, messagePage('Draft not found', 'That draft does not exist or was discarded.'));
+        return sendPage(res, 404, messagePage('Draft not found', "That draft doesn't exist or was discarded."));
       }
-      sendPage(res, 409, messagePage('Cannot confirm', result.error ?? 'This draft cannot be confirmed.', HOME_LINK));
+      sendPage(res, 409, messagePage("Can't confirm", result.error ?? "This draft can't be confirmed.", HOME_LINK));
     } catch (err) {
       next(err);
     }
@@ -408,9 +409,9 @@ export function createRiseRouter(ctx) {
       const result = await drafts.discard(req.params.id);
       if (result.status === 200) return res.redirect(303, '/rise?discarded=1');
       if (result.status === 409) {
-        return sendPage(res, 409, messagePage('Cannot discard', 'This draft is published or being published, so it cannot be discarded.', { href: '/', text: 'Back to the directory' }));
+        return sendPage(res, 409, messagePage("Can't discard", "This draft is published or being published, so it can't be discarded.", { href: '/', text: 'Back to the directory' }));
       }
-      sendPage(res, 404, messagePage('Draft not found', 'That draft does not exist or was discarded.'));
+      sendPage(res, 404, messagePage('Draft not found', "That draft doesn't exist or was discarded."));
     } catch (err) {
       next(err);
     }

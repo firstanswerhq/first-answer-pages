@@ -65,9 +65,60 @@ function serviceInSentence(service) {
     .join(' ');
 }
 
+/**
+ * Judge fixes part 1b item 8: a city typed with its state after a comma ("Franklin, TN" with the state TN) is the city
+ * alone, so the state is never said twice.
+ */
+function cityWithoutState(city, state) {
+  const c = String(city ?? '');
+  const st = String(state ?? '').trim().toUpperCase();
+  if (!st) return c;
+  // Part 2d item 8: "D.C." is DC too ("Washington, D.C." with the state DC is "Washington, DC").
+  const m = /^(.*\S)\s*,\s*([A-Za-z.]{2,5})$/.exec(c);
+  return m && m[2].replace(/\./g, '').toUpperCase() === st ? m[1] : c;
+}
+
 function place(city, state) {
-  if (city && state) return `${city}, ${state}`;
-  return city || state;
+  const c = cityWithoutState(city, state);
+  if (c && state) return `${c}, ${state}`;
+  return c || state;
+}
+
+/** Words for comparing: lower case, anything but letters and digits as one space. */
+const plainWords = t => String(t ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/**
+ * Judge fixes part 1b item 8, part 2d item 8: the service and the place for one sentence or title. Trailing punctuation
+ * is dropped from the service ("bakery." and "bakery!" are "bakery"); when the service already ends with the city,
+ * with or without the state ("bakery in Franklin, TN"), the place isn't added again (`at` is '').
+ */
+/**
+ * Judge fixes part 2e item 5: in a service that already names the place ("bakery in franklin, tn"), the words of the
+ * typed city keep the city's capitals and the state code is in capitals ("bakery in Franklin, TN").
+ */
+function keepPlaceCaps(text, city, state) {
+  const forms = new Map();
+  for (const w of String(cityWithoutState(city, state) ?? '').split(/\s+/u)) if (w) forms.set(w.toLowerCase(), w);
+  const st = String(state ?? '').trim();
+  const tokens = String(text).split(' ');
+  return tokens.map((token, i) => {
+    const core = token.replace(/[,;:!?)]+$/u, '');
+    // The state code only as the last word, so "in" is never read as Indiana.
+    const form = i === tokens.length - 1 && st && core.toLowerCase() === st.toLowerCase()
+      ? st.toUpperCase() : forms.get(core.toLowerCase());
+    return form ? `${form}${token.slice(core.length)}` : token;
+  }).join(' ');
+}
+
+function serviceAndPlace(service, city, state) {
+  const svc = String(service ?? '').replace(/[\s.!?,;:]+$/u, '');
+  const where = place(city, state);
+  const cityWords = plainWords(cityWithoutState(city, state));
+  const words = ` ${plainWords(svc)}`;
+  const stateWords = plainWords(state);
+  const endsWithPlace = cityWords !== '' && (words.endsWith(` ${cityWords}`)
+    || (stateWords !== '' && words.endsWith(` ${cityWords} ${stateWords}`)));
+  return { svc, at: endsWithPlace ? '' : where };
 }
 
 export function suggestedTitle(found) {
@@ -75,11 +126,13 @@ export function suggestedTitle(found) {
   const tries = [];
   // The service is shown whole or not at all, and the state stays while the city is shown (V118): a shorter
   // try leaves the service out rather than cutting it mid-phrase ("… | Window cleaning and pressure in …").
-  if (f.service) {
-    const svc = capitalizeFirst(f.service);
-    tries.push(`${f.name} | ${svc}${f.city ? ` in ${place(f.city, f.state)}` : ''}`);
+  // Part 2d item 8: the same service and place rules as the description sentence.
+  const sp = serviceAndPlace(f.service, f.city, f.state);
+  if (sp.svc) {
+    const svc = capitalizeFirst(sp.svc);
+    tries.push(`${f.name} | ${svc}${f.city && sp.at ? ` in ${sp.at}` : ''}`);
   }
-  if (f.city && f.state) tries.push(`${f.name} | ${f.city}, ${f.state}`);
+  if (f.city && f.state) tries.push(`${f.name} | ${place(f.city, f.state)}`);
   tries.push(f.city ? `${f.name} | ${f.city}` : f.name);
   for (const t of tries) if (len(t) <= TITLE_MAX) return t;
   return cutAtWord(f.name, TITLE_MAX);
@@ -88,20 +141,31 @@ export function suggestedTitle(found) {
 export function suggestedSummary(found) {
   const f = clean(found);
   const where = place(f.city, f.state);
+  const sp = serviceAndPlace(f.service, f.city, f.state);
   let s = f.name;
-  if (f.service) s += `: ${serviceInSentence(f.service)}`;
-  if (where) s += `${f.service ? ' in' : ':'} ${where}`;
+  if (sp.svc) s += `: ${sp.at ? serviceInSentence(sp.svc) : keepPlaceCaps(serviceInSentence(sp.svc), f.city, f.state)}`;
+  const at = sp.svc ? sp.at : where;
+  if (at) s += `${sp.svc ? ' in' : ':'} ${at}`;
   s += '.';
   if (f.phone) s += ` Call ${f.phone} today.`;
   // Final read item 16: only the place the owner typed, never "and nearby areas". Review 5 item C8: the summary
   // already names the city, so "Serving ..." is added only for a service area the owner typed that is not the city.
-  const area = tidy(found?.serviceArea);
-  const same = t => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-  if (area && same(area) !== same(f.city) && same(area) !== same(where)) {
+  const area = otherArea(found, f.city, where);
+  if (area) {
     const extra = ` Serving ${area}.`;
     if (len(s + extra) <= SUMMARY_MAX) s += extra;
   }
   return cutAtWord(s, SUMMARY_MAX);
+}
+
+/**
+ * The service area the owner typed, when it is not the city they typed (review 5 item C8, judge fixes part 1 item 8);
+ * '' otherwise. Only then does a "Serving ..." sentence follow a sentence that already names the city.
+ */
+function otherArea(found, city, where) {
+  const area = tidy(found?.serviceArea);
+  const same = t => String(t ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return area && same(area) !== same(city) && same(area) !== same(where) ? area : '';
 }
 
 /** Placeholders the report's kit puts in for a street or ZIP it couldn't read (batch 5 K13). */
@@ -201,17 +265,12 @@ export const FAQ_QUESTIONS = Object.freeze({
   reach: 'How can I reach you?',
   open: 'When are you open?',
 });
-/**
- * The one sentence that says what a business does, for every kind of service word: "{Name}: {service} in {City}, {ST}."
- * ("All Pipes, LLC: plumbers in Nashville, TN.", "A Little Loving Care: bakery in Franklin, TN."). A verb would have to
- * guess the grammar of the owner's word ("offers bakery", "offers plumbers"), so there is none. The same shape as the
- * search summary (`suggestedSummary`). Without a place it ends after the service; without a name it starts with the
- * service.
- */
-function whatSentence(name, svc, where) {
-  const what = where ? `${svc} in ${where}` : svc;
-  return name ? `${name}: ${what}.` : `${what.charAt(0).toUpperCase()}${what.slice(1)}.`;
-}
+/** Final read item 3: a service that names people ("house cleaners"), so "{name} offers {service}." would not read. */
+const PEOPLE_CATEGORIES = new Set(['plumbers', 'electricians', 'lawyers', 'cleaners', 'landscapers', 'roofers']);
+export const isPeopleService = service => {
+  const s = tidy(service).toLowerCase();
+  return s !== '' && (/ers$/u.test(s) || PEOPLE_CATEGORIES.has(s));
+};
 /** The plain headings of the pack's parts (the text download and the combined box). */
 export const PACK_HEADINGS = Object.freeze({
   gbp: 'Google Business Profile description',
@@ -344,12 +403,11 @@ export function gbpOwnWordsWarning(found) {
 }
 
 /**
- * The Google Business Profile description, at most 750 code points. With the owner's own words: those words, then
- * "Serving {city}, {state}." (long words are cut at a word before the place sentence, which is always kept, and the cut
- * part ends with a period). With none: "{Name}: {service} in {City}, {ST}." (`whatSentence`), which already names the
- * city, so "Serving ..." follows only for a service area the owner typed that is not the city (review 5 item C8). A name
- * or service holding a web address, email or phone number is left out of the sentence, and a final check on the whole
- * text falls back to the plain sentence, so none ever reaches the text. '' without a name.
+ * The Google Business Profile description: the owner's words (or "{Name} offers {service}."), then "Serving {city},
+ * {state}.", at most 750 code points. Long words are cut at a word before the place sentence, which is always kept, and
+ * the cut part ends with a period. A name or service holding a web address, email or phone number is left out of the
+ * sentence, and a final check on the whole text falls back to the plain sentence, so none ever reaches the text.
+ * '' without a name.
  */
 export function gbpDescription(found) {
   const p = packFacts(found);
@@ -357,32 +415,61 @@ export function gbpDescription(found) {
   const own = ownWords(found);
   const safe = s => s !== '' && unsafeKinds(s).length === 0;
   const where = place(p.city, p.state);
+  // With the owner's own words, "Serving {city}, {ST}." follows them, as before.
   const second = where && safe(where) ? `Serving ${where}.` : '';
-  const svc = safe(p.service) ? serviceInSentence(p.service) : '';
-  const assemble = first => {
-    const room = GBP_DESCRIPTION_MAX - (second ? len(second) + 1 : 0);
+  const assemble = (first, after) => {
+    const room = GBP_DESCRIPTION_MAX - (after ? len(after) + 1 : 0);
     let head = first;
     if (len(head) > room) {
       head = cutAtWord(head, Math.max(0, room - 1)).replace(/[\s,;:\u2013\u2014-]+$/u, '');
       if (head && !/[.!?]$/u.test(head)) head += '.';
     }
-    return [head, second].filter(Boolean).join(' ');
+    return [head, after].filter(Boolean).join(' ');
   };
-  const plainWhole = () => {
-    // No service to name: the name alone, then the place sentence, as before.
-    if (!svc) return assemble(safe(p.name) ? endSentence(p.name) : '');
-    let text = whatSentence(safe(p.name) ? p.name : '', svc, second ? where : '');
-    const area = plainValue(tidy(found?.serviceArea));
-    const same = t => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-    if (safe(area) && same(area) !== same(p.city) && same(area) !== same(where) && len(`${text} Serving ${area}.`) <= GBP_DESCRIPTION_MAX) {
-      text += ` Serving ${area}.`;
-    }
-    return text;
-  };
-  let text = own.use ? assemble(endSentence(own.about)) : plainWhole();
+  // Judge fixes part 1 item 8: without the owner's words, the one sentence that reads right for every kind of business,
+  // "{Name}: {service} in {City}, {ST}.", with no separate "Serving" sentence (see `plainDescription`).
+  const plainWhole = () => plainDescription(found);
+  let text = own.use ? assemble(endSentence(own.about), second) : plainWhole();
   if (unsafeKinds(text).length > 0) text = plainWhole();
   if (unsafeKinds(text).length > 0) text = second;
   return text;
+}
+
+/**
+ * Judge fixes part 1 item 8: what the business does, in one sentence that reads right for every kind of business:
+ * "{Name}: {service} in {City}, {ST}." ("A Little Loving Care: bakery in Franklin, TN.", "All Pipes, LLC: plumbers in
+ * Nashville, TN."). A "Serving {area}." sentence follows only when the owner typed a service area that is not the city.
+ * Used by the Google description, the FAQ answer to "What do you do?" and the text download alike. A name, service or
+ * place holding a web address, email or phone number is left out. '' without a name.
+ */
+export function plainDescription(found) {
+  const p = packFacts(found);
+  if (!p.name) return '';
+  const safe = s => s !== '' && unsafeKinds(s).length === 0;
+  const where = place(p.city, p.state);
+  const at = where && safe(where) ? where : '';
+  // Judge fixes part 1b item 8, part 2d item 8: trailing punctuation on the service is dropped ("bakery." and "bakery!"
+  // read "bakery in ..."), and a service that already ends with the city, with or without the state ("bakery in
+  // Franklin, TN"), gets no second place (`serviceAndPlace`, shared with the page title and summary).
+  const sp = serviceAndPlace(p.service, p.city, p.state);
+  const inSentence = sp.svc ? serviceInSentence(sp.svc) : '';
+  const svc = safe(p.service) && sp.svc ? (sp.at ? inSentence : keepPlaceCaps(inSentence, p.city, p.state)) : '';
+  const svcAt = sp.at ? at : '';
+  const area = otherArea(found, p.city, where);
+  const areaLine = area && safe(area) ? `Serving ${area}.` : '';
+  let first;
+  let after = areaLine;
+  if (svc) {
+    first = safe(p.name)
+      ? (svcAt ? `${p.name}: ${svc} in ${svcAt}.` : `${p.name}: ${svc}.`)
+      : (svcAt ? `We offer ${svc} in ${svcAt}.` : `We offer ${svc}.`);
+  } else {
+    // No usable service: the name, then the place sentence, as before.
+    first = safe(p.name) ? endSentence(p.name) : '';
+    after = at ? `Serving ${at}.` : '';
+  }
+  const text = [first, after].filter(Boolean).join(' ');
+  return len(text) > GBP_DESCRIPTION_MAX ? cutAtWord(text, GBP_DESCRIPTION_MAX) : text;
 }
 
 /**
@@ -398,9 +485,9 @@ export function faqPairs(found) {
   const where = place(p.city, p.state);
   if (own.use) pairs.push({ question: FAQ_QUESTIONS.what, answer: endSentence(own.about) });
   else if (p.service) {
-    // The same sentence as the Google description, for every kind of service word (`whatSentence`).
-    const answer = whatSentence(p.name, serviceInSentence(p.service), where);
-    pairs.push({ question: FAQ_QUESTIONS.what, answer });
+    // Judge fixes part 1 item 8: the same one sentence as the Google description ("{Name}: {service} in {City}, {ST}.").
+    const answer = plainDescription(found);
+    if (answer) pairs.push({ question: FAQ_QUESTIONS.what, answer });
   }
   if (where) {
     // Only the place the owner typed: never "and nearby areas".

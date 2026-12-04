@@ -1,4 +1,5 @@
 // health-interact.js — canvas interactive drill-down for the health map.
+import { layerRatio, tapToLayer, withoutBack } from './health-tap.js';
 const motion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 const FAST = motion && motion.matches;
 const COLORS = { good:'#4ADE80', partly:'#FBBF24', missing:'#F87171', not_checked:'#94A3B8', info:'#67E8F9' };
@@ -41,7 +42,7 @@ function polar(cx, cy, r, deg) {
   return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
 }
 
-// The canvas uses the geometry of the drawing on screen (health-map.js MAP_SIZES), so circles line up.
+// The geometry of the drawing on screen (MAP_SIZES in server/lib/health-map.js).
 const GEOMETRY = {
   full: { view: 1000, off: 0, rMain: 280, rNode: 86, inward: false },
   phone: { view: 700, off: 150, rMain: 253, rNode: 96, inward: true },
@@ -51,7 +52,7 @@ const MID = 500;
 function nodePositions(mains, w, h, kind = 'full') {
   const g = GEOMETRY[kind] || GEOMETRY.full;
   const scale = Math.min(w, h) / g.view;
-  // The drawing keeps its shape and sits in the middle of the box (xMidYMid meet).
+  // xMidYMid meet
   const ox = (w - g.view * scale) / 2;
   const oy = (h - g.view * scale) / 2;
   const cx = ox + (MID - g.off) * scale;
@@ -64,7 +65,7 @@ function nodePositions(mains, w, h, kind = 'full') {
   for (let i = 0; i < n; i++) {
     const deg = -90 + (i * 360) / n;
     const [x, y] = polar(cx, cy, rMain, deg);
-    // On the phone drawing there is no room outside the circles, so the small dots open toward the middle.
+    // Phone: the dots open inward.
     const ringDeg = g.inward ? deg + 180 : deg;
     const subs = mains[i].subs;
     const spread = subs.length > 1 ? Math.min(150, 9 * (subs.length - 1)) : 0;
@@ -79,10 +80,7 @@ function nodePositions(mains, w, h, kind = 'full') {
   return { nodes, cx, cy, scale, rMain, rNode };
 }
 
-/**
- * Ship item 3: how far the small dots sit from a circle's middle. Always past the circle, its pulse (6%) and its three
- * glow rings (8 units each), plus the dot itself, so a dot never covers the circle's name or state.
- */
+// The dots sit past the circle, its pulse and its glow rings.
 function ringRadius(rNode, rSub, scale, t) {
   const clear = rNode * 1.06 + 3 * 8 * scale + rSub + 4 * scale;
   return Math.max((100 + 50 * t) * scale, clear);
@@ -131,7 +129,7 @@ function initInteract() {
   let cachedH = 0;
   let cachedKind = '';
 
-  /** Which drawing is on screen: the phone drawing when it is shown, else the wide one (ship item 3). */
+  // Phone or wide drawing.
   function drawingKind() {
     const phone = artHost.querySelector('.health-svg-phone');
     return phone && window.getComputedStyle(phone).display !== 'none' ? 'phone' : 'full';
@@ -149,7 +147,7 @@ function initInteract() {
   }
 
   function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = layerRatio(window.devicePixelRatio);
     const rect = artHost.getBoundingClientRect();
     const w = Math.round(rect.width * dpr);
     const h = Math.round(rect.height * dpr);
@@ -162,7 +160,7 @@ function initInteract() {
 
   function draw(now) {
     frameId = requestAnimationFrame(draw);
-    if (now - lastTime < 66) return; // 15fps cap (easy on slower machines)
+    if (now - lastTime < 66) return; // 15fps cap
     lastTime = now;
 
     const { w, h, dpr } = resize();
@@ -200,9 +198,7 @@ function initInteract() {
       }
     }
 
-    // If nothing is active but animT is decaying, draw the idle highlight hints
     if (!activeMain && animT < 0.01) {
-      // Subtle glow hints on hover-able nodes
     }
   }
 
@@ -213,7 +209,6 @@ function initInteract() {
     ctx.strokeStyle = color;
     ctx.lineWidth = 2 * scale;
     ctx.stroke();
-    // No second name here.
   }
 
   function drawActiveNode(ctx, node, scale, t) {
@@ -236,8 +231,6 @@ function initInteract() {
     ctx.strokeStyle = color;
     ctx.lineWidth = 3 * scale * t;
     ctx.stroke();
-
-    // The open circle's name and state are drawn once, by the drawing under the canvas; here only the ring.
   }
 
   function drawSubNodes(ctx, node, scale, t) {
@@ -245,7 +238,6 @@ function initInteract() {
     if (!subs || !subs.length) return;
 
     const spread = subs.length > 1 ? Math.min(150, 9 * (subs.length - 1)) : 0;
-    // The ring sits clear of the circle and its words.
     const rOrbit = ringRadius(node.r, subs[0].r, scale, t);
     const ringDeg = typeof node.ringDeg === 'number' ? node.ringDeg : node.deg;
 
@@ -295,7 +287,7 @@ function initInteract() {
       ctx.stroke();
 
       ctx.beginPath();
-      // A negative radius makes arc() throw.
+      // never negative
       ctx.arc(sx, sy, Math.max(0, sr - 1), 0, Math.PI * 2);
       ctx.fillStyle = BG_DARK;
       ctx.globalAlpha = 0.8 * t;
@@ -335,7 +327,7 @@ function initInteract() {
       <button type="button" class="interact-panel-close" aria-label="Close">×</button>
       <h4 class="interact-panel-title"><span class="interact-dot interact-dot-${sub.status}"></span>${escapeText(sub.name)}</h4>
       <p class="interact-panel-label">${escapeText(sub.label)}</p>
-      <div class="interact-panel-body">${sub.panelHtml}</div>
+      <div class="interact-panel-body">${withoutBack(sub.panelHtml)}</div>
     </div>`;
     panelOverlay.hidden = false;
     panelOverlay.focus();
@@ -395,9 +387,7 @@ function initInteract() {
   }
 
   function canvasXY(e) {
-    const rect = canvas.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
-    return [(e.clientX - rect.left) * dpr, (e.clientY - rect.top) * dpr];
+    return tapToLayer(e.clientX, e.clientY, canvas.getBoundingClientRect(), window.devicePixelRatio);
   }
 
   canvas.addEventListener('click', (e) => {

@@ -16,6 +16,7 @@ import { answersOf } from './agency-report.js';
 import { normalizeForMatch } from './seance.js';
 import { scoredResults } from './grader.js';
 import { plainText, plainName } from './text-clean.js';
+import { createNameGroups, isStreetAddress } from './answer-names.js';
 import {
   cautionText, hasCautionWord, isListableName, isOwnerName, mergeKey, listName,
 } from './competitor-name.js';
@@ -97,7 +98,8 @@ function firstNumberedList(answer) {
       state = 'in';
     } else if (num !== last + 1) break;
     last = num;
-    out.push([num, normalizeForMatch(prepLine(raw))]);
+    const shown = prepLine(raw);
+    out.push([num, normalizeForMatch(shown), shown]);
   }
   return out;
 }
@@ -107,11 +109,48 @@ function firstNumberedList(answer) {
  * numbered list, or one of its stored names sits at a different number in the text than in the stored list (with
  * the owner's stored place counted in).
  */
-function placesFor(a, names, ownKey) {
-  const list = firstNumberedList(a.answer);
-  if (list.length === 0) return null;
+function placesFor(a, names, ownKey, spellings = [], addressKeys = [], ctx = {}) {
+  const raw = firstNumberedList(a.answer);
+  if (raw.length === 0) return null;
+  // Judge fixes part 2 item B: a second spelling of a business already in the list ("1. Perenn ... 3. Perenn Bakery")
+  // is the same entry, so it is left out and the places after it move up. Part 2b item C: so is a street address.
+  // Part 2c item 6: an address line is found in the text itself too, whether or not it is in the stored list.
+  const seenGroups = new Set();
+  const list = [];
+  let skipped = 0;
+  // The longest spelling first, so "Ace Plumbing Supply" is never read as a second "Ace Plumbing".
+  const byLength = [...spellings].sort((x, y) => y.key.length - x.key.length);
+  let ownSkippedBefore = null;
+  for (const [num, text, shown] of raw) {
+    const own = Boolean(ownKey) && startsWithName(text, ownKey);
+    if (ownSkippedBefore === null && own) ownSkippedBefore = skipped;
+    if (!own && (addressKeys.some(k => startsWithName(text, k)) || isStreetAddress(lineName(shown), ctx))) {
+      skipped += 1;
+      continue;
+    }
+    const hit = byLength.find(s => startsWithName(text, s.key));
+    if (hit && seenGroups.has(hit.gid)) {
+      skipped += 1;
+      continue;
+    }
+    if (hit) seenGroups.add(hit.gid);
+    list.push([num - skipped, text]);
+  }
   const numberOf = key => list.find(([, text]) => startsWithName(text, key))?.[0];
-  const ownAt = a.named === true && Number.isInteger(a.position) && a.position >= 1 ? a.position - 1 : Infinity;
+  // Part 2b item C: the owner's place moves up too, past an address or a second spelling before it. Part 2c item 6:
+  // when the owner's line is in the list, its place is read there; the stored place must agree with it, counted
+  // either before or after the left-out lines.
+  let ownAt = Infinity;
+  if (a.named === true && Number.isInteger(a.position) && a.position >= 1) {
+    const fromStored = [a.position - 1 - (ownSkippedBefore ?? 0), a.position - 1];
+    const ownNumber = ownKey ? numberOf(ownKey) : undefined;
+    if (ownNumber !== undefined) {
+      if (!fromStored.includes(ownNumber - 1)) return null;
+      ownAt = ownNumber - 1;
+    } else {
+      ownAt = fromStored[0];
+    }
+  }
   const places = new Map();
   for (let idx = 0; idx < names.length; idx += 1) {
     const { key } = names[idx];
@@ -120,12 +159,11 @@ function placesFor(a, names, ownKey) {
     if (number === undefined || number !== place + 1) return null;
     places.set(key, place);
   }
-  if (Number.isFinite(ownAt) && ownKey) {
-    const ownNumber = numberOf(ownKey);
-    if (ownNumber !== undefined && ownNumber !== ownAt + 1) return null;
-  }
   return places;
 }
+
+/** Part 2c item 6: the name part of a list line ("4500 Harding Pike - big shop" is "4500 Harding Pike"). */
+const lineName = text => String(text ?? '').split(/\s+[-\u2013\u2014]\s+|:\s|\s\(/u)[0].trim();
 
 // The owner test (`isOwnerName`, review 5 item A6: equal, or one letter added, taken out or two neighbors swapped,
 // in any trade) is in competitor-name.js, shared with the "Who AI named" table.
@@ -143,16 +181,30 @@ export function namedCompetitors(grade) {
   const i = grade?.input ?? {};
   const owner = String(i.name ?? '');
   const ownKey = normalizeForMatch(cleanName(owner));
-  const isOwner = name => isOwnerName(name, owner);
+  // Part 2d item 1: the owner check gets the same service, city, state and website as the answer reader.
+  const ctx = { city: i.city, state: i.state, service: i.service, website: i.website };
+  const isOwner = name => isOwnerName(name, owner, ctx);
+  // Judge fixes part 2 item B: one group per business across every answer ("Perenn" and "Perenn Bakery"), each name
+  // compared with the group's first name only (no chaining), shown under the spelling used most.
+  const groups = createNameGroups(ctx);
 
-  // Per answer: its stored names (cleaned, owner left out, one per merge key) and its places (none when cautious, or
-  // when a stored name is answer text rather than a business name, review 4 item 1).
+  // Per answer: its stored names (cleaned, owner left out, one per business) and its places (none when cautious, or
+  // when a stored name is answer text rather than a business name, review 4 item 1). A street address is never a
+  // business (item C): it is left out like the owner, so it never costs the answer its places.
   const perAnswer = answers.map(a => {
     const names = [];
+    const spellings = [];
     const seen = new Set();
     let unreadable = false;
+    const addressKeys = [];
     for (const raw of Array.isArray(a.competitors) ? a.competitors : []) {
       if (typeof raw !== 'string') continue;
+      // Part 2b item C: an address takes no place in the list; the entries after it move up.
+      if (isStreetAddress(raw, ctx)) {
+        const k = normalizeForMatch(cleanName(raw));
+        if (k) addressKeys.push(k);
+        continue;
+      }
       if (!isListableName(raw)) {
         unreadable = true;
         continue;
@@ -160,20 +212,23 @@ export function namedCompetitors(grade) {
       const name = cleanName(raw);
       const mk = mergeKey(name);
       const key = normalizeForMatch(name);
-      if (!mk || !key || isOwner(name) || seen.has(mk)) continue;
-      seen.add(mk);
-      names.push({ name, mk, key });
+      if (!mk || !key || isOwner(name)) continue;
+      const gid = groups.add(name, mk);
+      spellings.push({ key, gid });
+      if (seen.has(gid)) continue;
+      seen.add(gid);
+      names.push({ name, gid, key });
     }
-    return { a, names, places: unreadable || isCautious(a.answer) ? null : placesFor(a, names, ownKey) };
+    return { a, names, places: unreadable || isCautious(a.answer) ? null : placesFor(a, names, ownKey, spellings, addressKeys, ctx) };
   });
 
   const rows = new Map();
   for (const p of perAnswer) {
-    for (const { name, mk, key } of p.names) {
-      let row = rows.get(mk);
+    for (const { gid, key } of p.names) {
+      let row = rows.get(gid);
       if (!row) {
-        row = { name, count: 0, firstCount: 0, topThreeCount: 0, positionCount: 0, missedCount: 0, best: Infinity, order: rows.size };
-        rows.set(mk, row);
+        row = { gid, count: 0, firstCount: 0, topThreeCount: 0, positionCount: 0, missedCount: 0, best: Infinity, order: rows.size };
+        rows.set(gid, row);
       }
       row.count += 1;
       if (p.a.named !== true) row.missedCount += 1;
@@ -194,7 +249,7 @@ export function namedCompetitors(grade) {
       .sort((x, y) => y.count - x.count || x.best - y.best || x.order - y.order)
       .slice(0, MAX_REASON_ROWS)
       .map(r => ({
-        name: r.name, count: r.count, total, firstCount: r.firstCount, topThreeCount: r.topThreeCount,
+        name: groups.shown(r.gid), count: r.count, total, firstCount: r.firstCount, topThreeCount: r.topThreeCount,
         positionCount: r.positionCount, missedCount: r.missedCount,
       })),
   };

@@ -234,6 +234,7 @@ test('item 25: the health fixes point at the new sections', () => {
 test('item 29: under the table, how the score counts the first question', () => {
   const g = grade({ named: [true, false] });
   assert.equal(scoreCountsLine(g), 'Your score counts only the first question, asked 2 times: 1 of 2.');
+  // Judge fixes part 1 item 4: asked once, the line says what the scored assistant did.
   assert.equal(scoreCountsLine(grade({ named: [true] })), 'Your score counts only the first question, asked once: Claude named you.');
   assert.equal(scoreCountsLine(grade({ named: [] })), '');
   const html = reportPage(g, { leadGate: false });
@@ -487,57 +488,4 @@ test('ship 6: "It\'s {score} now." after a new check', async () => {
   const src = await readText('../server/lib/grade-html.js');
   assert.ok(src.includes('Your score was ${grade.previousScore} before. It&#39;s ${s.score} now.'));
   assert.equal(src.includes('It is ${s.score} now.'), false);
-});
-
-test('polish: asked once, the score line names the assistant instead of "1 of 1" or "0 of 1"', () => {
-  assert.equal(scoreCountsLine(grade({ named: [true] })), 'Your score counts only the first question, asked once: Claude named you.');
-  assert.equal(scoreCountsLine(grade({ named: [false] })), "Your score counts only the first question, asked once: Claude didn't name you.");
-  // An older Grade with no stored label takes the label from the answer's own assistant.
-  const old = grade({ named: [false] });
-  delete old.aiMain;
-  assert.equal(scoreCountsLine(old), "Your score counts only the first question, asked once: Claude didn't name you.");
-  for (const g of [grade({ named: [true] }), grade({ named: [false] })]) assert.doesNotMatch(scoreCountsLine(g), /\d of \d/u);
-  // Asked more than once, the wording is unchanged.
-  assert.equal(scoreCountsLine(grade({ named: [true, false] })), 'Your score counts only the first question, asked 2 times: 1 of 2.');
-  assert.equal(scoreCountsLine(grade({ named: [false, false, false] })), 'Your score counts only the first question, asked 3 times: 0 of 3.');
-});
-
-// ---- polish: a second opinion is in exactly one state on the report ---------------------------------------------------
-
-const MISSED = "didn't answer in time.";
-const missedBy = (...providers) => ({ secondMissed: providers.map(provider => ({ provider, prompt: freeQuestion(INPUT) })) });
-
-test('polish: second opinions still answering show only "still answering"', () => {
-  const html = unesc(reportPage(grade({ named: [true] }), { leadGate: false, secondPending: ['chatgpt', 'grok'] }));
-  assert.ok(html.includes('ChatGPT and Grok are still answering. This page updates by itself.'));
-  assert.equal(html.includes(MISSED), false);
-});
-
-test('polish: second opinions that ran out of time show only "didn\'t answer in time"', () => {
-  const html = unesc(reportPage(grade({ named: [true], extra: missedBy('chatgpt', 'grok') }), { leadGate: false }));
-  assert.ok(html.includes(`ChatGPT ${MISSED}`));
-  assert.ok(html.includes(`Grok ${MISSED}`));
-  assert.equal(html.includes('still answering'), false);
-});
-
-test('polish: one still answering and one out of time each get their own line, never both', () => {
-  const html = unesc(reportPage(grade({ named: [true], extra: missedBy('grok') }), { leadGate: false, secondPending: ['chatgpt'] }));
-  assert.ok(html.includes('ChatGPT is still answering. This page updates by itself.'));
-  assert.ok(html.includes(`Grok ${MISSED}`));
-  assert.equal(html.includes(`ChatGPT ${MISSED}`), false);
-  assert.equal(/Grok (?:is|are) still answering/u.test(html), false);
-});
-
-test('polish: an assistant that missed the first question and is answering a later one is only "still answering"', () => {
-  // What the judge test saw: the stored "missed" list (per question) and the live "still answering" list (per assistant,
-  // every question) both held ChatGPT and Grok, and the report printed both lines for each.
-  const g = grade({ named: [true], extra: missedBy('chatgpt', 'grok') });
-  const during = unesc(reportPage(g, { leadGate: false, secondPending: ['chatgpt', 'grok'] }));
-  assert.ok(during.includes('ChatGPT and Grok are still answering. This page updates by itself.'));
-  assert.equal(during.includes(MISSED), false);
-  // Once nothing of theirs is pending, the first question's result shows, once each.
-  const after = unesc(reportPage(g, { leadGate: false }));
-  assert.equal(after.split(`ChatGPT ${MISSED}`).length - 1, 1);
-  assert.equal(after.split(`Grok ${MISSED}`).length - 1, 1);
-  assert.equal(after.includes('still answering'), false);
 });

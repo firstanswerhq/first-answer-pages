@@ -15,8 +15,9 @@
 import { normalizeForMatch } from './seance.js';
 import { registeredDomain, sameSite, pageKey, SHARED_DOMAINS } from './name-match.js';
 import { formatRunTime } from './seance-html.js';
-import { listName, isOwnerName } from './competitor-name.js';
+import { listName, isOwnerName, mergeKey } from './competitor-name.js';
 import { plainName } from './text-clean.js';
+import { createNameGroups, isStreetAddress } from './answer-names.js';
 
 /** The answers that came back with text: the same set for share of voice, sites, and the CSV (batch 4 Y4). */
 export const answersOf = grade => (Array.isArray(grade?.ai) ? grade.ai : [])
@@ -28,11 +29,39 @@ export const answersOf = grade => (Array.isArray(grade?.ai) ? grade.ai : [])
  * @returns {{ total: number, rows: Array<{ name: string, count: number, own: boolean }> }}
  */
 export function shareOfVoice(grade) {
+  const { answers, groups, counts } = voiceGroups(grade);
+  const rows = [...counts.values()]
+    .map(r => (r.own ? r : { name: groups.shown(r.id), count: r.count, own: false }))
+    .sort((x, y) => y.count - x.count || (x.own ? -1 : y.own ? 1 : x.name.localeCompare(y.name)));
+  return { total: answers.length, rows };
+}
+
+/**
+ * Judge fixes part 2d item 2: one business, one spelling on a report. The spelling "Who AI named" shows for a listed
+ * name (the most used of its spellings; ties: the longer), so an answer's own list and its summary line show the same
+ * one. A name that isn't another business comes back unchanged.
+ * @returns {(name: string) => string}
+ */
+export function spellingFor(grade) {
+  const { groups } = voiceGroups(grade);
+  return name => {
+    const id = groups.peek(name, mergeKey(name));
+    return id === -1 ? name : (groups.shown(id) || name);
+  };
+}
+
+/** The groups behind "Who AI named": every answer's listed names, in answer order. */
+function voiceGroups(grade) {
   const answers = answersOf(grade);
   // Review 5 item A7: the owner's name as one plain line (no direction or tag characters).
   const rawOwn = String(grade?.input?.name ?? '');
   const ownName = plainName(rawOwn);
   const ownKey = normalizeForMatch(ownName);
+  // Part 2d item 1: the same service, city, state and website as the answer reader.
+  const ctx = { city: grade?.input?.city, state: grade?.input?.state, service: grade?.input?.service, website: grade?.input?.website };
+  // Judge fixes part 2 item B: two spellings of one business ("Perenn", "Perenn Bakery") are one row, counted once per
+  // answer and shown under the spelling used most (the same groups as "The other businesses AI named").
+  const groups = createNameGroups(ctx);
   const counts = new Map();
   counts.set('\u0000own', { name: ownName, count: 0, own: true });
   for (const a of answers) {
@@ -48,18 +77,21 @@ export function shareOfVoice(grade) {
       }
       // Review 5 item A6: a near-misspelling of the owner's own name ("Zephyr Plumbng") is not another business.
       // It is left out of the table rather than counted for the owner, so the "you" row stays the AI's own count.
-      if (isOwnerName(raw, rawOwn)) continue;
+      // Judge fixes part 2 item A: nor is the owner's name written shorter ("Hyde Brothers").
+      if (isOwnerName(raw, rawOwn, ctx)) continue;
+      // Judge fixes part 2 item C: a street address is never a business.
+      if (isStreetAddress(raw, ctx)) continue;
       // Review 4 item 1, review 5 item A1: answer text that is not a business name ("Rooter-Man (Avoid", "Top pick")
       // is never a row, here, in "The other businesses AI named" or in an answer's own list (one helper).
       const name = listName(raw);
       if (!name) continue;
-      seen.add(key);
-      if (!counts.has(key)) counts.set(key, { name, count: 0, own: false });
+      const id = groups.add(name, mergeKey(name));
+      seen.add(id);
+      if (!counts.has(id)) counts.set(id, { id, name, count: 0, own: false });
     }
     for (const id of seen) counts.get(id).count += 1;
   }
-  const rows = [...counts.values()].sort((x, y) => y.count - x.count || (x.own ? -1 : y.own ? 1 : x.name.localeCompare(y.name)));
-  return { total: answers.length, rows };
+  return { answers, groups, counts };
 }
 
 /** Directories profile-links already recognizes, with the signal that says whether the website links to them. */

@@ -1,6 +1,6 @@
 /**
- * mcp/index.js — placeholder for the future MCP server entry point.
+ * mcp/index.js: a placeholder for a separate stdio entry point to the Model Context Protocol server.
  *
- * A Model Context Protocol server will eventually let AI tools query the
- * directory directly. It is not wired into the main Express server in v1.
+ * The MCP server itself is live in the web app: `POST /mcp` is served by server/routes/mcp.js (with the
+ * methods in server/lib/mcp.js), so AI assistants can query the directory there today. This file runs nothing.
  */

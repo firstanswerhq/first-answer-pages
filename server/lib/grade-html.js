@@ -15,7 +15,10 @@
 import { layout, escapeHtml as h } from './html.js';
 import { watchBlock, watchDay } from './watch-html.js';
 import { competitorReasons } from './named-competitors-html.js';
-import { listName, isOwnerName } from './competitor-name.js';
+import { listName, isOwnerName, mergeKey } from './competitor-name.js';
+import { createNameGroups, isStreetAddress } from './answer-names.js';
+import { answerRows, nameAsWritten, rememberSpellings } from './answer-rows.js';
+import { pageWords, readPageOf } from './page-words.js';
 import {
   reviewLinkFor, reviewTemplates, smsLengthWithoutName, fitsQr, INTRO_LINE, POLICY_LINE, NO_LINK_LINE, NO_LINK_NO_SITE_LINE, foundLinkLine,
   otherSiteLine, SAVE_HELP, REMOVE_HELP, SAVED_LINE, REMOVED_LINE, REMOVED_TO_SITE_LINE, PASTE_FOR_CARD, placeholderLine, COPY_LINE, TIP_WHAT_WENT_WRONG,
@@ -43,7 +46,7 @@ import {
 import { DEFAULT_SITE_NAME } from './config.js';
 import {
   providerLabel, freeQuestion, extraQuestions, stepNames, foundOf, isSecondOpinion, schemaHours, readableHours, isPartialScore,
-  HOME_UNREADABLE, WEBSITE_UNREACHED, freeAnswersOf, scoredResults, AI_LIMIT_REACHED, AI_FAILED, typedWebsite,
+  HOME_UNREADABLE, WEBSITE_UNREACHED, freeAnswersOf, scoredResults, AI_LIMIT_REACHED, AI_FAILED, websiteShown, csvWebsite,
 } from './grader.js';
 
 const ROBOTS_META = '<meta name="robots" content="noindex, nofollow">';
@@ -195,7 +198,7 @@ export function gradeFormPage({
   const body = `<section class="grade-start">
   <h1>Can AI find your business?</h1>
   <p class="tagline">Get a free check in about a minute. We ask AI assistants to name the best businesses like yours in your city, and see if they name you. We also look at what AI can read on your website.</p>
-  ${prefilled === true && Object.keys(errors).length === 0 ? '<p class="notice" role="status">We filled this in from your last check. Change anything that\'s wrong, then press Check my business.</p>' : ''}
+  ${prefilled === true && Object.keys(errors).length === 0 ? '<p class="notice" role="status">We filled this in from your last check. Change anything that&#39;s wrong, then tap Check my business.</p>' : ''}
   ${errors.form ? `<p class="form-error" role="alert">${h(errors.form)}</p>` : ''}
   ${['name', 'city', 'state', 'service', 'about', 'website'].some(k => errors[k]) ? '<p class="form-error" role="alert">Please fix the problems below.</p>' : ''}
   <form class="rise-form" method="POST" action="/grade">
@@ -326,28 +329,29 @@ function partialReason(grade) {
   return `${midSentence(grade.aiMain?.label ?? 'The assistant')} didn't answer this time, so`;
 }
 
+// `answerRows` and `nameAsWritten` (judge fixes part 2 item D, part 2c item 5) live in answer-rows.js.
+
+/** Judge fixes part 2 item E: true when the assistant (by its label) answered a question other than `prompt`. */
+function answeredOtherQuestion(all, label, prompt) {
+  return (Array.isArray(all) ? all : []).some(a => a && providerLabel(a.provider) === label && a.prompt !== prompt);
+}
+
 /**
- * The main ranked list of a named answer, read from the answer text, with the business in it, and the names
- * from separate later lists ("Other names to check:"). Null when the business cannot be found in the text
- * (an empty or cut answer, or a spelling only the second look matched): the stored numbers are used then.
- * The count and the numbered rows come from this one list. When the second look dropped some names, only
- * the names it kept (and the business) are shown.
+ * Judge fixes part 2 item E: under one question, an assistant that answered other questions but not this one "didn't
+ * answer this question in time"; one that answered nothing "didn't answer in time".
  */
-function mainList(a, input) {
-  if (!a.named || !Number.isInteger(a.position)) return null;
-  try {
-    const { main, also } = splitLists(String(a.answer ?? ''), {
-      name: input?.name, city: input?.city, state: input?.state, service: input?.service, website: input?.website,
-    });
-    const at = main.findIndex(e => e.own);
-    if (at === -1) return null;
-    const kept = a.nameCheck?.dropped > 0 ? new Set(Array.isArray(a.competitors) ? a.competitors : []) : null;
-    const ok = e => !kept || kept.has(e.name ?? e);
-    const rows = main.filter(e => e.own || ok(e));
-    return { rows, position: rows.findIndex(e => e.own) + 1, also: also.filter(n => ok(n)) };
-  } catch {
-    return null;
-  }
+export const noAnswerLine = (label, answeredOther) => (answeredOther
+  ? `${label} didn't answer this question in time.`
+  : `${label} didn't answer in time.`);
+
+/**
+ * Judge fixes part 2 item D: the CSV's "businesses named" for one answer: the names the report lists under it, in the
+ * same order (the ranked rows with the business in its place, then "Also mentioned"; or the business and the others).
+ */
+function csvBusinesses(a, input) {
+  const listed = answerRows(a, input);
+  if (listed.ranked) return [...listed.rows.map(r => r.name), ...listed.also];
+  return [...(a.named === true ? [String(input?.name ?? '')] : []), ...listed.rows.map(r => r.name)];
 }
 
 /** One sentence about what an answer did with the business. */
@@ -357,9 +361,10 @@ function outcome(a, input) {
       const tail = a.nameCheck?.addedNamed
         ? ', but it was spelled a little differently from how you wrote it. We still counted it.'
         : '.';
-      const lists = mainList(a, input);
-      const total = lists ? lists.rows.length : a.total;
-      const position = lists ? lists.position : a.position;
+      // Judge fixes part 2 item D: the number is the rows printed under this sentence.
+      const listed = answerRows(a, input);
+      const total = listed.ranked ? listed.rows.length : a.total;
+      const position = listed.ranked && listed.position > 0 ? listed.position : a.position;
       return `It listed ${plural(total, 'business', 'businesses')}, and yours was ${ordinal(position)}${tail}`;
     }
     return 'It named your business in its answer.';
@@ -372,14 +377,11 @@ function outcome(a, input) {
 
 /**
  * The other businesses an answer named, as listed under it: every stored name through `listName` (review 5 item A1),
- * without a near-misspelling of the owner's own name (ship item 5, the same rule as review 5 item A6).
+ * without a near-misspelling or a shorter form of the owner's own name (ship item 5, judge fixes part 2 item A),
+ * without street addresses (item C) and with one row per business (item B).
  */
 function otherNames(a, input) {
-  const owner = String(input?.name ?? '');
-  return (Array.isArray(a?.competitors) ? a.competitors : [])
-    .filter(raw => typeof raw === 'string' && !(owner.trim() !== '' && isOwnerName(raw, owner)))
-    .map(raw => listName(raw))
-    .filter(Boolean);
+  return answerRows(a, input, { notNamed: true }).rows.map(r => r.name);
 }
 
 /** Final read item 35: the date only ("November 24, 2026"), with no time and no time zone letters. */
@@ -442,20 +444,6 @@ function answerBlock(a, input = null) {
   return `${a.provider === 'mock' ? '<p class="hint">Demo answer (no AI connected)</p>\n  ' : ''}<details><summary>See the full answer</summary><blockquote class="grade-answer seance-answer">${markedAnswer(a, input)}</blockquote></details>`;
 }
 
-/** The business's name as the AI wrote it in the answer, or the name the owner typed. */
-function nameAsWritten(a, input) {
-  const typed = String(input?.name ?? '');
-  try {
-    const listed = listedNames(String(a.answer ?? ''), input);
-    const mine = listed[a.position - 1];
-    if (mine && mine.own && mine.name) return mine.name;
-    const any = listed.find(e => e.own);
-    if (any && any.name) return any.name;
-  } catch {
-    // fall back to the typed name
-  }
-  return typed;
-}
 
 /**
  * The businesses an answer listed. With a position: every name in the AI's order, numbered as the AI
@@ -468,15 +456,13 @@ function competitorList(a, input) {
   // Ship item 5: a near-misspelling of the owner's name ("Zephyr Plumbng") is never "another business" here either.
   const list = otherNames(a, input);
   // The numbered rows are the main list only, as the AI ranked it; names from a later list are listed plainly below.
-  const lists = mainList(a, input);
-  if (lists) {
-    const rows = lists.rows
-      .map(e => (e.own ? { own: true, name: plainName(e.name) } : { own: false, name: listName(e.name) }))
-      .filter(e => e.name !== '')
-      .map(e => (e.own
-        ? `<li class="grade-you"><strong>${h(e.name)}</strong> (you)</li>`
-        : `<li>${h(e.name)}</li>`));
-    const alsoNames = lists.also.map(listName).filter(Boolean).slice(0, 5);
+  // Judge fixes part 2 item D: the same rows the sentence above them counts (`answerRows`).
+  const listed = answerRows(a, input);
+  if (listed.ranked) {
+    const rows = listed.rows.map(e => (e.own
+      ? `<li class="grade-you"><strong>${h(e.name)}</strong> (you)</li>`
+      : `<li>${h(e.name)}</li>`));
+    const alsoNames = listed.also;
     const also = alsoNames.length > 0
       ? `<p class="grade-others-heading">Also mentioned:</p><ul class="grade-competitors grade-competitors-plain">${alsoNames.map(n => `<li>${h(n)}</li>`).join('')}</ul>`
       : '';
@@ -566,9 +552,10 @@ function severalAnswers(answers, input, now, cut = null) {
   const echoes = ['It named your business in its answer.', "It didn't name your business."].includes(plainOutcome);
   let result = echoes ? '' : h(plainOutcome);
   if (named > 0 && named < total && shown.named) {
-    const lists = mainList(shown, input);
-    const position = lists ? lists.position : shown.position;
-    const of = lists ? lists.rows.length : shown.total;
+    // Judge fixes part 2 item D: the same rows as the list printed under it.
+    const listed = answerRows(shown, input);
+    const position = listed.ranked && listed.position > 0 ? listed.position : shown.position;
+    const of = listed.ranked ? listed.rows.length : shown.total;
     const rest = total - named;
     // One answer named you: "In the other 2 answers ..."; several did: "In 1 answer ..." (V225-6).
     const others = named === 1 ? `In the other ${rest === 1 ? 'answer' : `${rest} answers`}` : `In ${rest === 1 ? '1 answer' : `${rest} answers`}`;
@@ -587,7 +574,7 @@ function severalAnswers(answers, input, now, cut = null) {
 }
 
 /** The AI part of the free report. */
-function aiFree(grade, { googleLive, requester, now, secondPending = [] }) {
+function aiFree(grade, { googleLive, requester, now, secondPending = [], locked = false }) {
   const all = aiOf(grade);
   const prompt = freeQuestion(grade.input);
   // The free answers are the main answers to the first main answer's own question. Nothing here compares with
@@ -643,18 +630,26 @@ function aiFree(grade, { googleLive, requester, now, secondPending = [] }) {
     }
   }
 
-  // An assistant is in exactly one state: still answering, or out of time. The two lists are kept differently:
-  // `secondMissed` is per question and stays on the Grade, while `secondPending` is per assistant across every question
-  // being asked now. So an assistant that ran out of time on this question is listed in both while it answers a later
-  // one (the extra questions). While it is still answering, only that is said; "didn't answer in time" shows once
-  // nothing of its is pending. The report never waited for a second opinion (each has 45 seconds).
+  // A second opinion that ran out of its 45 seconds is said so; the report never waited for it.
   const askedPrompt = first?.prompt ?? prompt;
-  const pending = new Set(secondPending);
-  const missed = (Array.isArray(grade.secondMissed) ? grade.secondMissed : [])
-    .filter(m => m && m.prompt === askedPrompt && !pending.has(m.provider));
-  for (const provider of new Set(missed.map(m => m.provider))) parts.push(`<p class="hint">${h(providerLabel(provider))} didn't answer in time.</p>`);
+  // Judge fixes part 1 item 2: an assistant is never shown in two states. "Still answering" is per assistant across
+  // every question, so while an assistant has anything pending it is shown only as still answering; "didn't answer in
+  // time" is shown only once it has finished and nothing of its is pending.
+  const pendingLabels = new Set(secondPending.map(providerLabel));
+  const missed = [...new Set((Array.isArray(grade.secondMissed) ? grade.secondMissed : [])
+    .filter(m => m && m.prompt === askedPrompt)
+    .map(m => providerLabel(m.provider)))]
+    .filter(label => !pendingLabels.has(label));
+  // Judge fixes part 2 item E: one that answered other questions but not this one "didn't answer this question in time".
+  // Part 2c item 1: the name is escaped, the fixed words keep a plain apostrophe (as before part 2).
+  for (const label of missed) parts.push(`<p class="hint">${noAnswerLine(h(label), answeredOtherQuestion(all, label, askedPrompt))}</p>`);
   // The script (and the no-script refresh) reloads the page while this note shows; it goes away when they arrive.
-  const waitingOn = [...new Set(secondPending.map(providerLabel))];
+  // Judge fixes part 2 item E: the free view shows only the first question, so an assistant whose answer to it is on the
+  // page is not named as still answering here (its other questions are in "Every answer").
+  // Part 2c item 11: on a locked report "Every answer" isn't shown, so an assistant still answering the other questions
+  // is named here with the plain notice (without saying which questions), and the reload always has a line saying why.
+  const answeredHere = new Set(locked ? [] : seconds.map(s => providerLabel(s.provider)));
+  const waitingOn = [...new Set(secondPending.map(providerLabel))].filter(label => !answeredHere.has(label));
   if (waitingOn.length > 0) {
     parts.push(`<p class="notice" role="status" data-grade-rechecking>${h(`${joinAnd(waitingOn)} ${waitingOn.length === 1 ? 'is' : 'are'} still answering. This page updates by itself.`)}</p>`);
   }
@@ -703,9 +698,10 @@ function previewCard(grade) {
   const phone = found.phone
     ? `<span class="phone">${h(found.phone)}</span>`
     : blank(checkPassed(grade, 'tap-to-call') ? "Add your phone number (we saw a tap-to-call link but couldn't read the number)" : 'Add your phone number');
+  // Judge fixes part 1 item 7: an address the website gives for another city or state is not the owner's.
   const address = found.address
     ? h(found.address)
-    : blank(checkPassed(grade, 'address-shown') ? "Add your street address (we saw one on your website but couldn't copy it)" : 'Add your street address');
+    : blank(checkPassed(grade, 'address-shown') && found.labelElsewhere !== true ? "Add your street address (we saw one on your website but couldn't copy it)" : 'Add your street address');
   return `<div class="grade-preview">
     <h3>${h(i.name)} &middot; ${phone}</h3>
     <p>${h(capFirst(i.service))} in ${h(i.city)}, ${h(i.state)}</p>
@@ -714,7 +710,7 @@ function previewCard(grade) {
     // A business that goes to its customers shows its area, never an address, even when the page has one.
     ? `<p>Serves the ${h(i.city)} area</p>`
     : `<p>Address: ${address}</p>`}
-    <p>Website: ${i.website ? h(typedWebsite(i)) : blank('Add your website')}</p>
+    <p>Website: ${i.website ? h(websiteShown(grade)) : blank('Add your website')}</p>
   </div>`;
 }
 
@@ -842,6 +838,8 @@ function checkRow(r, input, ctx = {}) {
   }
   // Under "Partly" a leading "Yes. " would sit oddly beside a weak result; it is left off here, never in storage (V153).
   let detail = partly ? String(r.detail ?? '').replace(/^Yes\.\s+/, '') : (r.detail ?? '');
+  // Part 2d item 3: a website check's stored detail is one of our own sentences, worded here for the page that was read.
+  if (r.id !== 'ai-named') detail = pageWords(String(detail), readPageOf(input));
   // Fix B item 5: a "Partly" card that earned every point says so in words, so "Partly, 4 of 4 points" never confuses.
   if (tip) points = FULL_POINTS_TIP;
   let pointsHtml = `<br><span class="grade-points">${points}</span>`;
@@ -861,7 +859,7 @@ function checkRow(r, input, ctx = {}) {
   }
   // Hours found only as plain text are not copied into the listing; the row says so (V241).
   if (r.id === 'hours-shown' && cls === 'pass' && ctx.hoursPlainOnly) {
-    detailHtml = h('Your home page shows your hours in plain text.');
+    detailHtml = h(pageWords('Your home page shows your hours in plain text.', readPageOf(input)));
   }
   // The AI row's advice is not a fix the owner can make, so it reads as what they can do, never as a promise (V205).
   const fixLabel = r.id === 'ai-named' ? 'What you can do:' : 'Fix:';
@@ -922,7 +920,7 @@ export const NO_QUESTION_SAVED = 'Answer, question not saved';
 const QUESTIONS_NOT_ASKED = "The other questions were not asked because today's limit for AI questions was reached.";
 
 /** The full list of answers, with how many named the business. */
-function answersSection(grade, { now } = {}) {
+function answersSection(grade, { now, secondPending = [] } = {}) {
   const all = aiOf(grade);
   // The daily limit stopped the free question, so the other questions were not asked (V162): say so.
   const limitHit = dailyLimitHit(grade);
@@ -1033,6 +1031,21 @@ function answersSection(grade, { now } = {}) {
       lines.push(`<p>We asked ${h(joinAnd([mainLabel, ...others]))} the same ${q === 1 ? 'question' : `${q} questions`}.${askedMore} ${others.length === 1 ? `${h(others[0])}'s answers are` : "The other assistants' answers are"} below so you can compare.</p>`);
     }
   }
+  // Judge fixes part 2 item E (on part 1 item 2): an assistant whose answer to the first question is here and which
+  // still has other questions pending "is still answering the other questions"; one with nothing here yet "is still
+  // answering". Never both, and never "didn't answer" while it is pending.
+  const pendingLabels = new Set(secondPending.map(providerLabel));
+  const firstAsked = free[0]?.prompt ?? freeQuestion(grade.input);
+  const hasFirst = label => all.some(a => providerLabel(a.provider) === label && a.prompt === firstAsked);
+  // (One with nothing on the page yet is named once, in the free view's "is still answering" line.)
+  const others2 = [...pendingLabels].filter(hasFirst);
+  if (others2.length > 0) {
+    lines.push(`<p class="notice" role="status" data-grade-rechecking>${h(`${joinAnd(others2)} ${others2.length === 1 ? 'is' : 'are'} still answering the other questions. This page updates by itself.`)}</p>`);
+  }
+  const missedFor = p => [...new Set((Array.isArray(grade.secondMissed) ? grade.secondMissed : [])
+    .filter(m => m && m.prompt === p)
+    .map(m => providerLabel(m.provider)))]
+    .filter(label => !pendingLabels.has(label));
   // The free question is listed first, even when a repeat check stored carried extra answers before it (V159).
   const firstPrompt = free[0]?.prompt ?? freeQuestion(grade.input);
   const prompts = [...new Set(all.map(a => a.prompt))]
@@ -1059,10 +1072,17 @@ function answersSection(grade, { now } = {}) {
       : noneSaved ? ([firstPrompt, freeQuestion(grade.input)].find(hasQuestion) ?? '') : NO_QUESTION_SAVED;
     const heading = question ? `<strong>${h(question)}</strong>` : '';
     // 13.3: the evidence for each answer, right under the question it answers.
+    // Judge fixes part 2 item E: who didn't answer this question in time, under the question itself.
+    // Part 2c item 7: said once. One that answered nothing is told once, in the top AI section; under a question only
+    // "didn't answer this question in time" is printed, and never for the first question, which the top section covers.
+    const missedHere = missedFor(p)
+      .filter(lbl => !entries.some(a => providerLabel(a.provider) === lbl))
+      .filter(lbl => p !== firstPrompt && answeredOtherQuestion(all, lbl, p))
+      .map(lbl => `\n      <p class="hint">${noAnswerLine(h(lbl), true)}</p>`).join('');
     return `<li>${heading}${entries.map(a => `
       <p>${label(a)}: ${h(outcome(a, grade.input))}</p>
       <p class="hint grade-evidence">${h(evidence(a, providerLabel(a.provider)))}</p>
-      ${answerBlock(a)}`).join('')}</li>`;
+      ${answerBlock(a)}`).join('')}${missedHere}</li>`;
   }).join('\n    ');
   return `<section class="grade-all-answers">
   <h2>Every answer</h2>
@@ -1102,7 +1122,7 @@ function fixKit(grade, contactEmail, { offer = true } = {}) {
   const found = foundOf(grade);
   const kit = {
     name: i.name, service: i.service, city: i.city, state: i.state,
-    phone: found.phone ?? '', website: typedWebsite(i), address: found.address ?? '', hours: readableHours(found.hours),
+    phone: found.phone ?? '', website: websiteShown(grade), address: found.address ?? '', hours: readableHours(found.hours),
   };
   // The business label wants schema.org's own hours format; free text like "Monday to Friday, 8 am to 5 pm" is left out of it.
   const labelKit = { ...kit, hours: schemaHours(found.hours), noStorefront: i.noStorefront === true, sameAs: profileLinks(grade) };
@@ -1113,12 +1133,12 @@ function fixKit(grade, contactEmail, { offer = true } = {}) {
   const name = (id, fallback) => reportName(id, i, fallback);
   const label = jsonLdBlock(labelKit, { placeholders: true });
   const items = [
-    ['kit-title', name('title-city-service', 'Page title'), 'Use this as your home page title.', suggestedTitle(kit), passed('title-city-service')],
+    ['kit-title', name('title-city-service', 'Page title'), pageWords('Use this as your home page title.', readPageOf(i)), suggestedTitle(kit), passed('title-city-service')],
     ['kit-summary', name('summary', 'Page summary'), 'Use this as the summary Google shows under your title.', suggestedSummary(kit), passed('summary')],
     ['kit-label', name('business-labeled', 'Business label for AI'),
       // K13: the technical term once, the address too, and a plain warning when a placeholder is in the block (V137).
       // V137 stays: with no phone found, the line says to put it in.
-      `Paste this business label (schema.org LocalBusiness markup) into your home page so AI can read your name, phone and address.${kit.phone ? '' : ' Put your phone number in before you paste.'}${hasPlaceholder(label) ? ` ${REPLACE_CAPITALS}` : ''}`,
+      `Paste this business label (schema.org LocalBusiness markup) into ${readPageOf(i) ? 'your page' : 'your home page'} so AI can read your name, phone and address.${kit.phone ? '' : ' Put your phone number in before you paste.'}${hasPlaceholder(label) ? ` ${REPLACE_CAPITALS}` : ''}`,
       label, passed('business-labeled')],
     ['kit-llms', name('info-sheet', 'Info sheet for AI (llms.txt)'), 'Save this as a plain text file named llms.txt on your website.', llmsDraft(kit), passed('info-sheet')],
   ];
@@ -1160,7 +1180,7 @@ export function fixPackFacts(grade) {
   const noStorefront = i.noStorefront === true;
   return {
     name: i.name, service: i.service, city: i.city, state: i.state, about: i.about ?? '',
-    phone: found.phone ?? '', website: typedWebsite(i), address: noStorefront ? '' : (found.address ?? ''),
+    phone: found.phone ?? '', website: websiteShown(grade), address: noStorefront ? '' : (found.address ?? ''),
     hours: readableHours(found.hours), noStorefront, sameAs: profileLinks(grade),
   };
 }
@@ -1168,12 +1188,27 @@ export function fixPackFacts(grade) {
 /** The plain-text download of the fix pack (`GET /grade/:id/fix-pack.txt`). */
 export const fixPackTextFor = grade => fixPackText(fixPackFacts(grade));
 
+/**
+ * Judge fixes part 2d item 3: the Grade with a display-only flag on its input when the check read the page the owner
+ * typed, so each of our own sentences and labels can choose "your page" where it is written (`pageWords`). Never
+ * stored, and nothing else is changed.
+ */
+function withReadPage(grade) {
+  if (!grade || foundOf(grade)?.pageRead !== true || grade.input?.readPage === true) return grade;
+  return { ...grade, input: { ...(grade.input ?? {}), readPage: true } };
+}
+
+
+
 /** Where each pack box goes (requirement 2; reader pass 2026-11-27). */
 export const PACK_HELP = Object.freeze({
   gbp: 'Paste this into the Description box when you edit your Google Business Profile. Read it once first and fix any typo.',
   faq: 'Put these questions and answers on your website, on your home page or a page called FAQ. Paste them as plain text, one question with its answer under it. If someone built your site for you, send them this box. Read it once before you paste it, because it uses your own words.',
   /** Final read item 4: without the owner's own words in it, no "because it uses your own words". */
   faqPlain: 'Put these questions and answers on your website, on your home page or a page called FAQ. Paste them as plain text, one question with its answer under it. If someone built your site for you, send them this box. Read it once before you paste it.',
+  /** Part 2d item 3: the same two lines when the check read the page the owner typed. */
+  faqOnPage: 'Put these questions and answers on your website, on this page or on a page called FAQ. Paste them as plain text, one question with its answer under it. If someone built your site for you, send them this box. Read it once before you paste it, because it uses your own words.',
+  faqPlainOnPage: 'Put these questions and answers on your website, on this page or on a page called FAQ. Paste them as plain text, one question with its answer under it. If someone built your site for you, send them this box. Read it once before you paste it.',
   /** Final read item 4: no website yet. */
   faqNoWebsite: 'Keep these for whoever builds your website.',
   all: "The same three pieces as above, in one box, with a label over each. Use this to send everything to your web person in one email. Don't paste this whole box into Google. Paste each part where its box says.",
@@ -1229,7 +1264,10 @@ function fixPack(grade, contactEmail, { print = false } = {}) { // eslint-disabl
   if (enough) {
     // Final read item 4: with no website the box is for later; without the owner's words, no "your own words".
     const faqTitle = hasWebsite ? PACK_HEADINGS.faq : PACK_FAQ_NO_WEBSITE_TITLE;
-    const faqHelp = !hasWebsite ? PACK_HELP.faqNoWebsite : own.use ? PACK_HELP.faq : PACK_HELP.faqPlain;
+    // Part 2d item 3: with a typed page read, "on this page or on a page called FAQ".
+    const onPage = readPageOf(grade.input);
+    const faqHelp = !hasWebsite ? PACK_HELP.faqNoWebsite
+      : own.use ? (onPage ? PACK_HELP.faqOnPage : PACK_HELP.faq) : (onPage ? PACK_HELP.faqPlainOnPage : PACK_HELP.faqPlain);
     items.push(box('pack-faq', faqTitle, `<p class="hint">${h(faqHelp)}</p>`, faqText(pairs)));
     // The hidden FAQ code belongs on a page of the website, so it is offered only when there is one (the same rule as
     // the text download). Without one, the owner's line sits outside every box (final read item 4).
@@ -1452,6 +1490,12 @@ function recheckBlock(grade, rechecking) {
  * }} [opts] `unlocked` is true when this visitor opened the full report; `leadGate: false` shows it to everyone.
  */
 export function reportPage(storedGrade, opts = {}) {
+  return reportPageHtml(withReadPage(storedGrade), opts);
+}
+
+function reportPageHtml(storedGrade, opts = {}) {
+  // Part 2d item 2: one business, one spelling on the whole report.
+  rememberSpellings(storedGrade);
   // One number everywhere (Requirement 26): every part of the page reads the results with the `ai-named` result
   // worked out from the stored answers by the one rule (the free question's answers only). Nothing is written.
   const grade = { ...storedGrade, results: scoredResults(storedGrade) };
@@ -1573,7 +1617,7 @@ export function reportPage(storedGrade, opts = {}) {
   ${downloadBlock(grade)}
   <p class="hint grade-print-only">${PRINT_CARDS_NOTE}</p>
   ${allChecks(grade, { agency })}
-  ${answersSection(grade, { now })}
+  ${answersSection(grade, { now, secondPending })}
   ${fixKit(grade, contactEmail, { offer: !prepared && !agency })}
   ${fixPack(grade, contactEmail, { print })}
   ${reviewKit(grade, { linkError: opts.reviewLinkError, linkValue: opts.reviewLinkValue, saved: opts.reviewLinkSaved === true, removed: opts.reviewLinkRemoved === true })}
@@ -1613,7 +1657,7 @@ export function reportPage(storedGrade, opts = {}) {
   const body = `<section class="grade-report">
 ${top}${jumps ? `\n${jumps}` : ''}
 ${afterTop}
-${aiFree(grade, { googleLive, requester, now, secondPending })}
+${aiFree(grade, { googleLive, requester, now, secondPending, locked: !full })}
 ${claim}
 ${searchPreview(grade)}
 ${groupLines(grade, s)}
@@ -1812,18 +1856,17 @@ export function voiceSection(grade) {
 
 /**
  * Final read item 29: under the table, how the score counts, so "2 of 4" in the table and "1 of 2" in the score don't
- * look like a contradiction: "Your score counts only the first question, asked 2 times: 1 of 2." Asked once, it names
- * the assistant: "Your score counts only the first question, asked once: Claude named you." '' with no answer to the
- * first question.
+ * look like a contradiction: "Your score counts only the first question, asked 2 times: 1 of 2." '' with no answer to
+ * the first question.
  */
 export function scoreCountsLine(grade) {
   const free = freeAnswersOf(aiOf(grade));
   const n = free.length;
   if (n === 0) return '';
   const x = free.filter(a => a.named === true).length;
-  // Asked once, "1 of 1" reads badly, so the one answer is said in words: "Claude named you." or "Claude didn't name you."
+  // Judge fixes part 1 item 4: asked once, say what the scored assistant did, not "1 of 1".
   if (n === 1) {
-    const label = grade.aiMain?.label ?? providerLabel(free[0].provider);
+    const label = grade?.aiMain?.label || providerLabel(free[0].provider);
     return `Your score counts only the first question, asked once: ${label} ${x === 1 ? 'named you' : "didn't name you"}.`;
   }
   return `Your score counts only the first question, asked ${n} times: ${allOrCount(x, n)}.`;
@@ -1873,6 +1916,10 @@ function downloadBlock(grade) {
  * stylesheet that hides the site's menu, buttons, forms and animation. The browser's own print window saves the PDF.
  */
 export function printPage(grade, opts = {}) {
+  return printPageHtml(withReadPage(grade), opts);
+}
+
+function printPageHtml(grade, opts = {}) {
   const prepared = cleanPreparedBy(grade.preparedBy);
   // Batch 5 K4: with "Prepared by" set, the printout is the agency's: none of our sales lines, one "Powered by" line.
   const page = reportPage(grade, { ...opts, leadGate: false, agency: prepared !== '', print: true })
@@ -1897,6 +1944,11 @@ export function printPage(grade, opts = {}) {
 
 /** 13.4: the report's data as CSV: one row per health row, one per answer. The same facts as the page. */
 export function reportCsvFor(grade) {
+  return reportCsvText(withReadPage(grade));
+}
+
+function reportCsvText(grade) {
+  rememberSpellings(grade);
   const g = { ...grade, results: scoredResults(grade) };
   const prepared = cleanPreparedBy(grade.preparedBy) !== '';
   // K4: an agency's CSV has no sales lines of ours (no "claim it below").
@@ -1904,7 +1956,7 @@ export function reportCsvFor(grade) {
   const s = currentScore(g);
   // Batch 5 K17: the report's own columns on every row, so many clients can sit in one sheet.
   const report = {
-    business: g.input?.name ?? '', website: g.input?.websitePage || g.input?.website || '', city: g.input?.city ?? '',
+    business: g.input?.name ?? '', website: csvWebsite(g), city: g.input?.city ?? '',
     state: g.input?.state ?? '', checkDate: g.finishedAt || g.createdAt || '', score: Number.isInteger(s.score) ? s.score : null,
   };
   const groupLabel = id => GROUPS.find(x => x.id === id)?.label ?? '';
@@ -1921,7 +1973,7 @@ export function reportCsvFor(grade) {
     return {
       group: groupLabel(c.group), item: reportName(r.id, g.input, c.label),
       status: partlyNow ? 'Partly' : r.result === 'pass' ? 'Pass' : r.result === 'fail' ? 'Needs work' : 'Not checked',
-      earned, points: c.points, detail: String(r.detail ?? ''),
+      earned, points: c.points, detail: r.id === 'ai-named' ? String(r.detail ?? '') : pageWords(String(r.detail ?? ''), readPageOf(g.input)),
     };
   }).filter(Boolean);
   // The health rows name their cluster too ("Website: Search basics"), so the groups read right in a sheet.
@@ -1941,8 +1993,8 @@ export function reportCsvFor(grade) {
     question: String(a.prompt ?? ''),
     named: a.named === true,
     answer: readableAnswer(a.answer ?? ''),
-    businesses: [...(a.named === true ? [String(g.input?.name ?? '')] : []),
-      ...(Array.isArray(a.competitors) ? a.competitors.filter(n => typeof n === 'string' && n.trim() !== '') : [])],
+    // Judge fixes part 2 item D: the same names, in the same order, as the report lists under the answer.
+    businesses: csvBusinesses(a, g.input),
     // K3: cited sites only for an answer that used a live web search.
     sites: a.webSearch === true && Array.isArray(a.sources)
       ? [...new Set(a.sources.map(src => src?.url).filter(u => typeof u === 'string' && /^https?:\/\//i.test(u)))]
@@ -2027,25 +2079,23 @@ export function fairUseDay(iso) {
     : '';
 }
 
-/** The middle sentence of the "checked recently" page for anyone but the browser that ran the check (no link is shown). */
-export const REPEAT_PRIVATE_LINE = 'Someone already ran this check, so the report is private to them. If that was you, open the link you saved, or use the same phone or computer.';
+/** Judge fixes part 1 item 5: the "checked recently" line for a visitor who didn't run the earlier check. */
+export const REPEAT_NOT_YOURS_LINE = 'Someone already ran this check, so the report is private to them. If that was you, open the link you saved, or use the same phone or computer.';
 
 /** The sentences of the "checked recently" page (high-tech-look 11.2), each 160 characters or less. */
 export function repeatCheckLines({ checkedAt, againAt, showLink = true }) {
   return [
     `This business was checked on ${fairUseDay(checkedAt)}.`,
-    // Only the browser that ran the check gets the button, so anyone else is told how to get back to the report.
-    showLink
-      ? 'Open that report and use Check again to see your website changes.'
-      : REPEAT_PRIVATE_LINE,
+    // Judge fixes part 1 item 5: someone with no link to the report can't "open that report".
+    showLink ? 'Open that report and use Check again to see your website changes.' : REPEAT_NOT_YOURS_LINE,
     `AI assistants usually take days to weeks to notice changes, so we ask them again after ${fairUseDay(againAt)}.`,
   ];
 }
 
 /**
  * Fair use (high-tech-look Requirement 11): a new check of a business checked in the last days. No new AI check runs.
- * The button to the earlier report shows only to the browser that ran it (`showLink`); anyone else sees the dates,
- * no link to the report, and how to get back to it if the check was theirs.
+ * The button to the earlier report shows only to the browser that ran it (`showLink`); anyone else sees the same
+ * words, the date, and no link to the report.
  */
 export function repeatCheckPage({ gradeId, checkedAt, againAt, showLink = false }) {
   const linked = showLink && typeof gradeId === 'string';
@@ -2062,9 +2112,11 @@ export function repeatCheckPage({ gradeId, checkedAt, againAt, showLink = false 
 }
 
 /** A short page with a heading, one line and a link. */
-export function messagePage(title, message, link = { href: '/grade', text: 'Back to the check' }) {
+export function messagePage(title, message, link = { href: '/grade', text: 'Back to the check' }, { heading } = {}) {
+  // Judge fixes part 2 item G: `heading` lets the visible heading use a contraction while the page title stays as
+  // the owner decided ("That is all for today", V142).
   const body = `<section class="message">
-  <h1>${h(title)}</h1>
+  <h1>${h(heading ?? title)}</h1>
   <p>${h(message)}</p>
   <p><a href="${h(link.href)}">${h(link.text)}</a></p>
 </section>`;
@@ -2074,20 +2126,24 @@ export function messagePage(title, message, link = { href: '/grade', text: 'Back
 export const notFoundPage = () => messagePage('Page not found', "We couldn't find that report. It may have been removed. Reports are deleted after 90 days.");
 
 /** What the Grader reads and why. */
-export function aboutPage({ contactEmail = '', userAgent = '', indexable = false, canonical = '' } = {}) {
+export function aboutPage({ contactEmail = '', userAgent = '', indexable = false, canonical = '', mainAsks = 1 } = {}) {
+  // True for the setting in use: with 1 ask each question is asked once.
+  const asksLine = Number.isInteger(mainAsks) && mainAsks > 1
+    ? `We ask Claude up to 3 questions. We ask the first question up to ${mainAsks} times, because AI answers change.`
+    : 'We ask Claude up to 3 questions, each one once.';
   const body = `<section class="message">
   <h1>About the AI Visibility Check</h1>
   <p>This is our free <a href="/grade">AI Visibility Check</a>. Someone types in a business name, city, state and what the business does, and a website if it has one. This page says exactly what the check does, so anyone whose website was checked can see why.</p>
   <h2>What we visit</h2>
   <ul>
-    <li>Our server visits the website once per check. It reads the home page, /robots.txt and /llms.txt. Each is read at most once per check.</li>
+    <li>Our server visits the website once per check. It reads the page that was typed (the home page if none was), plus /robots.txt, /llms.txt and the sitemap. If the page that was typed doesn't load, it reads the home page instead. Each is read at most once per check.</li>
     <li>It reads public pages only, on the public internet.</li>
     <li>It doesn't log in, fill in forms, run scripts or send cookies.</li>
     ${userAgent ? `<li>Our visits identify themselves as: <code>${h(userAgent)}</code></li>` : ''}
   </ul>
   <h2>What we ask AI</h2>
   <ul>
-    <li>We ask Claude up to 3 questions. We ask the first question up to 3 times, because AI answers change. The questions name the kind of business and the city, never the business name.</li>
+    <li>${asksLine} The questions name the kind of business and the city, never the business name.</li>
     <li>When it's switched on, we use Google's Gemini as a checker to see whether each answer names the business. Each answer, with the business name, city and state, is sent to it for that. Otherwise we look for the name in the answer ourselves.</li>
     <li>When we can, ChatGPT, Gemini, Grok and Perplexity are asked the same questions so the answers can be compared. Only Claude's answers to the first question count toward the score.</li>
     <li>The person who ran the check can also see what Google's AI says right now. It's private to them, and we never save it, score it or share it.</li>

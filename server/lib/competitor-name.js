@@ -8,6 +8,8 @@
 
 import { plainName } from './text-clean.js';
 import { nameTokens } from './health-compare.js';
+import { isShortOwnerName, isShorterName, shortNameVeto } from './answer-names.js';
+import { isOwnerEntry } from './name-match.js';
 
 const NAMED_ENTITIES = Object.freeze({
   amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ', rsquo: '\u2019', lsquo: '\u2018', ldquo: '\u201C',
@@ -180,9 +182,20 @@ function oneLetterApart(a, b) {
  * two neighbors swapped. "Zephyr Plumbng" and "Hiler Plumbing" are the owner's own; "Miller Plumbing" for "Hiller
  * Plumbing", "Moe's Diner" for "Joe's Diner" and "Rob's Tacos" for "Bob's Tacos" are other businesses.
  */
-export function isOwnerName(name, owner) {
+export function isOwnerName(name, owner, ctx = {}) {
   const a = mergeKey(name);
   const b = mergeKey(owner);
   if (a === '' || b === '') return false;
-  return a === b || oneLetterApart(a, b);
+  // Judge fixes part 2 item A: the owner's name written shorter ("Hyde Brothers" for "Hyde Brothers Booksellers").
+  // `ctx` holds the typed city and state, so "South Nashville" in Nashville is a place, never the owner.
+  // Part 2d item 1: for an answer name with fewer words than the owner's, the answer reader's own rule decides (the
+  // older core-name rule or the shorter-name rule, with the veto), given the same service, city, state and website,
+  // so the report and the reader never disagree. The same name written without spaces still counts.
+  if (isShorterName(name, owner)) {
+    if (shortNameVeto(name, owner, ctx)) return false;
+    return a === b || isOwnerEntry(name, {
+      name: owner, city: ctx?.city, state: ctx?.state, service: ctx?.service, website: ctx?.website,
+    });
+  }
+  return a === b || oneLetterApart(a, b) || isShortOwnerName(name, owner, ctx);
 }

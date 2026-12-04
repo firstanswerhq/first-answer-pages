@@ -15,7 +15,6 @@ import { createApp } from '../server/app.js';
 import { createAiBudget } from '../server/lib/ai-budget.js';
 import { reportPage, HEALTH_ORB_SCRIPT, HEALTH_SCAN_SCRIPT } from '../server/lib/grade-html.js';
 import { csvDate } from '../server/lib/agency-report.js';
-import { normalizeGradeInput, typedPage, typedWebsite, reuseKey, sameBusinessInput } from '../server/lib/grader.js';
 
 const NOW = Date.UTC(2026, 10, 24, 18, 0, 0);
 const REPO_DATA = fileURLToPath(new URL('../data/', import.meta.url));
@@ -687,223 +686,483 @@ test('a published listing of the business is found, with its Verified and Foundi
   assert.equal(other.signals.listing.listed.label, 'Not listed yet');
 });
 
-// ---- a franchise's location page (polish after the live judge test) --------------------------------------------------
+// ---- judge fixes part 1, item 3: read the page the owner typed --------------------------------------------------------
 
-const ROOTER = { name: 'Mr. Rooter Plumbing of Nashville', city: 'Nashville', state: 'TN', service: 'plumbers' };
-const NATIONAL = `<!doctype html><html><head><title>Mr. Rooter Plumbing | Plumbers Near You</title></head><body>
-<h1>Mr. Rooter Plumbing</h1>
-<p>Find a plumber near you. Call (855) 555-0100. ${'We fix pipes and drains across the country. '.repeat(15)}</p>
-<a href="tel:+18555550100">Call now</a>
-</body></html>`;
-const LOCAL = `<!doctype html><html><head><title>Mr. Rooter Plumbing of Nashville | Plumbers in Nashville, TN</title></head><body>
-<h1>Mr. Rooter Plumbing of Nashville</h1>
-<p>We are plumbers serving Nashville. Call (615) 555-0177. ${'We fix pipes and drains in Nashville. '.repeat(15)}</p>
-<a href="tel:+16155550177">Call now</a>
-</body></html>`;
-const rooterRoutes = (extra = {}) => ({
-  '/': { text: NATIONAL },
-  '/nashville/': { text: LOCAL },
-  '/robots.txt': { text: 'User-agent: *\nAllow: /', contentType: 'text/plain' },
-  ...extra,
-});
-const pathsOf = site => site.calls.map(u => new URL(u).pathname);
+import { printPage, reportCsvFor, fixPackTextFor } from '../server/lib/grade-html.js';
 
-test('franchise: a typed location page is the page that is read; robots.txt, llms.txt and the sitemap stay on the host', async () => {
-  const site = fakeSite(rooterRoutes());
-  const env = await startEnv({ site });
-  const g = await check(env, { ...ROOTER, website: 'https://www.mrrooter.example/nashville/?utm_source=ad#hours' });
+const NATIONAL = `<!doctype html><html><head><title>Mr Rooter | National plumbing brand</title></head><body>
+<h1>Plumbers across America</h1><p>Call (404) 555-0199 to find a location. ${'We serve the whole country. '.repeat(15)}</p>
+</body></html>`;
+const LOCAL = `<!doctype html><html><head><title>Zephyr Plumbing | Plumbers in Nashville, TN</title></head><body>
+<h1>Zephyr Plumbing of Nashville</h1><p>Zephyr Plumbing serves Nashville. Call (615) 555-0142. ${'We fix pipes and drains. '.repeat(15)}</p>
+<a href="tel:+16155550142">Call now</a></body></html>`;
+const ROOT = 'https://zephyr.example/';
+const atLocal = website => ({ ...INPUT, website });
+
+test('judge 3: a franchise location page is read for the page checks; the host files stay at the root', async () => {
+  const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/nashville/': { text: LOCAL } }));
+  const g = await check(await startEnv({ site }), atLocal('https://zephyr.example/nashville/'));
   assert.equal(g.status, 'done');
-  // What is stored: the host's home page as the website (host checks), and the typed page without "?" or "#".
-  assert.equal(g.input.website, 'https://www.mrrooter.example/');
-  assert.equal(g.input.websitePage, 'https://www.mrrooter.example/nashville/');
-  // What was fetched: the typed page, never the national home page; the host files from the host's root.
-  assert.equal(site.calls[0], 'https://www.mrrooter.example/nashville/');
-  assert.equal(pathsOf(site).includes('/'), false, 'the national home page was not read');
-  for (const file of ['/robots.txt', '/llms.txt', '/sitemap.xml']) assert.ok(pathsOf(site).includes(file), file);
-  assert.ok(site.calls.every(u => new URL(u).host === 'www.mrrooter.example'), 'every request stayed on the typed host');
-  // What the report uses: the local page's title, headline and phone.
-  assert.equal(g.facts.title, 'Mr. Rooter Plumbing of Nashville | Plumbers in Nashville, TN');
-  assert.equal(g.found.phone, '(615) 555-0177');
-  assert.equal(g.found.website, 'https://www.mrrooter.example/nashville/');
-  const html = reportPage(g, { leadGate: false });
-  assert.ok(html.includes('(615) 555-0177'));
-  assert.equal(html.includes('555-0100'), false, 'the national phone number is nowhere on the report');
-  assert.ok(html.includes('Website: https://www.mrrooter.example/nashville/'));
-  // A recheck reads the same page again.
-  site.calls.length = 0;
-  const again = await recheckDone(env, g.id);
-  assert.equal(site.calls[0], 'https://www.mrrooter.example/nashville/');
-  assert.equal(pathsOf(site).includes('/'), false);
-  assert.equal(again.found.phone, '(615) 555-0177');
+  assert.equal(site.calls[0], 'https://zephyr.example/nashville/', 'the typed page first');
+  assert.equal(site.calls.includes(ROOT), false, 'the national home page is not read');
+  assert.ok(site.calls.includes('https://zephyr.example/robots.txt'));
+  assert.ok(site.calls.includes('https://zephyr.example/llms.txt'));
+  assert.equal(g.found.phone, '(615) 555-0142', 'the local phone, never the national one');
+  assert.equal(g.facts.title, 'Zephyr Plumbing | Plumbers in Nashville, TN');
+  assert.equal(g.input.website, ROOT);
+  assert.equal(g.input.websitePage, 'https://zephyr.example/nashville/');
+  assert.equal(g.found.website, 'https://zephyr.example/nashville/', 'the stored website is the typed page');
 });
 
-test('franchise: with only the home page typed, the home page is read, as before', async () => {
-  const site = fakeSite(rooterRoutes());
-  const g = await check(await startEnv({ site }), { ...ROOTER, website: 'https://www.mrrooter.example/' });
-  assert.equal('websitePage' in g.input, false);
-  assert.equal(site.calls[0], 'https://www.mrrooter.example/');
-  assert.equal(pathsOf(site).includes('/nashville/'), false);
-  assert.equal(g.found.phone, '(855) 555-0100');
-  assert.equal(g.found.website, 'https://www.mrrooter.example/');
-});
-
-test('franchise: a typed page that is not found, or is not a web page, falls back to the home page', async () => {
-  for (const extra of [
-    { '/nashville/': undefined },
-    { '/nashville/': { status: 200, text: '%PDF-1.7', contentType: 'application/pdf' } },
-    { '/nashville/': () => { throw Object.assign(new Error('too many redirects'), { code: 'too_many_redirects' }); } },
-  ]) {
-    const site = fakeSite(rooterRoutes(extra));
-    const g = await check(await startEnv({ site }), { ...ROOTER, website: 'https://www.mrrooter.example/nashville/' });
-    assert.equal(g.status, 'done');
-    assert.deepEqual(site.calls.slice(0, 2), ['https://www.mrrooter.example/nashville/', 'https://www.mrrooter.example/']);
-    assert.equal(g.steps[0].state, 'done', 'the website was reached through its home page');
-    assert.equal(g.facts.title, 'Mr. Rooter Plumbing | Plumbers Near You');
-    assert.equal(g.found.phone, '(855) 555-0100');
-    assert.ok(pathsOf(site).includes('/robots.txt'));
+test('judge 3: a typed page that is 404, not HTML, a redirect loop or a blocked redirect falls back to the home page', async () => {
+  const cases = {
+    '404': { status: 404, text: 'Not found', contentType: 'text/plain' },
+    'not HTML': { text: '%PDF-1.4', contentType: 'application/pdf' },
+    'redirect loop': () => { throw Object.assign(new Error('loop'), { code: 'too_many_redirects' }); },
+    'private redirect': () => { throw Object.assign(new Error('private'), { code: 'blocked_address' }); },
+  };
+  for (const [name, route] of Object.entries(cases)) {
+    const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/nashville/': route }));
+    const g = await check(await startEnv({ site }), atLocal('https://zephyr.example/nashville/'));
+    assert.equal(g.status, 'done', name);
+    assert.deepEqual(site.calls.slice(0, 2), ['https://zephyr.example/nashville/', ROOT], name);
+    assert.equal(g.found.phone, '(404) 555-0199', `${name}: read exactly as before`);
   }
 });
 
-test('franchise: when neither the typed page nor the home page can be read, the check ends as it does today', async () => {
-  const site = fakeSite(rooterRoutes({ '/': undefined, '/nashville/': undefined }));
-  const g = await check(await startEnv({ site }), { ...ROOTER, website: 'https://www.mrrooter.example/nashville/' });
-  assert.equal(g.status, 'done');
-  assert.equal(g.steps[0].state, 'failed');
-  assert.equal(g.facts, null);
-});
-
-test('franchise: the typed page keeps its path and nothing else, and can never name another host', () => {
-  const form = website => normalizeGradeInput({ ...ROOTER, website }).input;
-  assert.equal(form('mrrooter.example/nashville').websitePage, 'https://mrrooter.example/nashville');
-  assert.equal(form('https://mrrooter.example/nashville/?a=1&b=2#top').websitePage, 'https://mrrooter.example/nashville/');
-  assert.equal(form('http://mrrooter.example/tn/nashville/').websitePage, 'http://mrrooter.example/tn/nashville/');
-  assert.equal('websitePage' in form('https://mrrooter.example/?utm=1#x'), false, 'only the home page was typed');
-  assert.equal('websitePage' in form(`https://mrrooter.example/${'a'.repeat(400)}`), false, 'too long: the home page is read');
-  assert.equal(normalizeGradeInput({ ...ROOTER, website: 'https://user:pw@mrrooter.example/nashville' }).ok, false);
-  // Cleaning the stored input again (start() does) keeps the same page.
-  const once = form('https://mrrooter.example/nashville/');
-  assert.deepEqual(normalizeGradeInput(once).input, once);
-  // A page on another host is never kept or read, whether it was posted beside the website or hand-edited into a Grade.
-  const posted = normalizeGradeInput({ ...ROOTER, website: 'https://mrrooter.example/', websitePage: 'https://evil.example/nashville' }).input;
-  assert.equal('websitePage' in posted, false);
-  const root = 'https://mrrooter.example/';
-  assert.equal(typedPage({ website: root, websitePage: 'https://mrrooter.example/nashville/' }), 'https://mrrooter.example/nashville/');
-  for (const websitePage of [
-    'https://evil.example/nashville', 'https://mrrooter.example.evil.example/x', 'http://mrrooter.example/nashville',
-    'https://mrrooter.example:8443/nashville', 'https://user@mrrooter.example/nashville', 'http://127.0.0.1/admin',
-    'https://mrrooter.example/', 'file:///etc/passwd', 'not an address', '', null, 7,
-  ]) {
-    assert.equal(typedPage({ website: root, websitePage }), '', String(websitePage));
-    assert.equal(typedWebsite({ website: root, websitePage }), root);
-  }
-  assert.equal(typedPage({ website: root, websitePage: 'https://mrrooter.example/nashville/?q=1#x' }), 'https://mrrooter.example/nashville/');
-  assert.equal(typedPage({ website: '', websitePage: 'https://mrrooter.example/nashville/' }), '');
-  // A shared host's page says which business it is, but it is never the page that is read.
-  const fb = normalizeGradeInput({ ...ROOTER, website: 'https://www.facebook.com/mrrooternashville' }).input;
-  assert.equal(fb.websitePage, 'https://www.facebook.com/mrrooternashville');
-  assert.equal(typedPage(fb), '');
-  assert.equal(typedWebsite(fb), 'https://www.facebook.com/');
-});
-
-test('franchise: the location page and the home page are different websites when answers are reused', async () => {
-  const form = website => normalizeGradeInput({ ...ROOTER, website }).input;
-  const home = form('https://www.mrrooter.example/');
-  const nashville = form('https://www.mrrooter.example/nashville/');
-  assert.notEqual(reuseKey(nashville), reuseKey(home));
-  assert.notEqual(reuseKey(nashville), reuseKey(form('https://www.mrrooter.example/memphis/')));
-  assert.equal(reuseKey(nashville), reuseKey(form('http://mrrooter.example/Nashville')), 'the same page, typed another way');
-  assert.equal(reuseKey(home), reuseKey(form('mrrooter.example')), "a home page's key is as before");
-  // Fair use is unchanged (batch 3 X5): pages of one host in the same city are still one business.
-  assert.equal(sameBusinessInput(home, nashville), true);
-
-  // Through the grader: the home page's answers are not carried over to the location page's check.
-  const site = fakeSite(rooterRoutes());
+test('judge 3: the query and #part are dropped; a path over 300 characters reads the home page', async () => {
+  const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/nashville/': { text: LOCAL } }));
   const env = await startEnv({ site });
-  const first = await check(env, { ...ROOTER, website: 'https://www.mrrooter.example/' });
-  assert.equal(env.claude.calls, 1);
-  const second = await check(env, { ...ROOTER, website: 'https://www.mrrooter.example/nashville/' });
-  assert.equal(env.claude.calls, 2, 'the location page was asked about on its own');
-  assert.notEqual(second.key, first.key);
-  assert.equal(second.ai.some(a => a.reusedFrom), false);
-  const third = await check(env, { ...ROOTER, website: 'https://www.mrrooter.example/nashville/' });
-  assert.equal(env.claude.calls, 2, 'the same page again reuses its own answers');
-  assert.equal(third.key, second.key);
+  const g = await check(env, atLocal('https://zephyr.example/nashville/?utm_source=x&id=7#hours'));
+  assert.equal(site.calls[0], 'https://zephyr.example/nashville/');
+  assert.equal(g.input.websitePage, 'https://zephyr.example/nashville/');
+  const long = fakeSite(defaultRoutes({ '/': { text: NATIONAL } }));
+  const g2 = await check(await startEnv({ site: long }), atLocal(`https://zephyr.example/${'a'.repeat(301)}/`));
+  assert.equal(long.calls[0], ROOT);
+  assert.equal('websitePage' in g2.input, false);
 });
 
-// ---- a business with several locations: an address for another place is never offered as this owner's ----------------
-
-const BAKERY = { name: 'Five Daughters Bakery', city: 'Franklin', state: 'TN', service: 'bakery', website: 'https://fivedaughters.example/' };
-const bakeryPage = ({ label, body = '' }) => `<!doctype html><html><head><title>Five Daughters Bakery | Bakery in Franklin, TN</title>
-${label ? `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'Bakery', name: 'Five Daughters Bakery', ...label })}</script>` : ''}
-</head><body><h1>Five Daughters Bakery</h1><p>${'Donuts made fresh every morning. '.repeat(20)}</p>${body}</body></html>`;
-const labelAt = (street, city, region, zip, telephone) => ({
-  telephone, address: { '@type': 'PostalAddress', streetAddress: street, addressLocality: city, addressRegion: region, postalCode: zip },
+test('judge 3: hostile paths never change the host that is fetched', async () => {
+  for (const typed of [
+    'https://zephyr.example/a/../nashville/', 'https://zephyr.example//evil.example/', 'https://zephyr.example/\\evil.example/x',
+    'https://zephyr.example/%2F%2Fevil.example', 'https://zephyr.example/..%2F..%2Fevil.example/', 'https://zephyr.example/@evil.example/',
+  ]) {
+    const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL } }));
+    const g = await check(await startEnv({ site }), atLocal(typed));
+    assert.equal(g.status, 'done', typed);
+    for (const url of site.calls) assert.equal(new URL(url).host, 'zephyr.example', `${typed}: ${url}`);
+  }
 });
-const bakeryCheck = async page => {
-  const env = await startEnv({ site: fakeSite({ '/': { text: page }, '/robots.txt': { text: 'User-agent: *\nAllow: /', contentType: 'text/plain' } }) });
-  const g = await check(env, BAKERY);
-  return { g, env, html: reportPage(g, { leadGate: false }) };
-};
 
-test('several locations: a business label with an address in another state is ignored, the address and its phone', async () => {
-  const atlanta = labelAt('1170 Howell Mill Rd, Ste 100', 'Atlanta', 'GA', '30318', '(404) 343-0329');
-  const { g, html, env } = await bakeryCheck(bakeryPage({ label: atlanta }));
+test('judge 3: two typed pages on one host are different websites for reusing answers', async () => {
+  const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/a/': { text: LOCAL }, '/b/': { text: LOCAL } }));
+  const env = await startEnv({ site });
+  const a = await check(env, atLocal('https://zephyr.example/a/'));
+  const b = await check(env, atLocal('https://zephyr.example/b/'));
+  assert.notEqual(a.key, b.key);
+  assert.equal(b.ai.some(x => x.reusedFrom), false, 'nothing carried over from /a/');
+  const again = await check(env, atLocal('https://zephyr.example/a/'));
+  assert.equal(again.key, a.key);
+});
+
+test('judge 3: the typed address is escaped wherever it is printed', async () => {
+  const typed = "https://zephyr.example/o'neil&co/";
+  const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, "/o'neil&co/": { text: LOCAL } }));
+  const g = await check(await startEnv({ site }), atLocal(typed));
+  assert.equal(site.calls[0], typed);
+  // Judge fixes part 1b item 7: the escaped form IS printed (in the preview, in the business label, on the print page)
+  // and the raw form never is, so a page that dropped the address could not pass.
+  const escaped = 'https://zephyr.example/o&#39;neil&amp;co/';
+  const report = reportPage(g, { leadGate: false });
+  const print = printPage(g, {});
+  for (const [name, html] of [['report', report], ['print', print]]) {
+    assert.equal(html.includes("o'neil&co"), false, `${name}: never raw`);
+    assert.ok(html.includes(`<p>Website: ${escaped}</p>`), `${name}: the preview shows the typed page, escaped`);
+    assert.ok(html.includes(`&quot;url&quot;: &quot;${escaped}&quot;`), `${name}: the business label has it, escaped`);
+  }
+  // The fix pack is plain text: no HTML escaping in it (its facts hold the typed page as typed).
+  const pack = fixPackTextFor(g);
+  assert.equal(fixPackFacts(g).website, typed);
+  assert.equal(pack.includes('&#39;'), false);
+  assert.equal(pack.includes('&amp;'), false);
+  // The CSV: the address as typed, in one cell; with a comma in it, the cell is quoted.
+  assert.ok(reportCsvFor(g).includes(`,${typed},`), 'the CSV has the typed page in its own cell');
+  const comma = "https://zephyr.example/o'neil&co,nashville/";
+  const site2 = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, "/o'neil&co,nashville/": { text: LOCAL } }));
+  const g2 = await check(await startEnv({ site: site2 }), atLocal(comma));
+  assert.equal(g2.found.website, comma);
+  const csv2 = reportCsvFor(g2);
+  assert.ok(csv2.includes(`,"${comma}",`), 'the cell with a comma is quoted');
+  assert.equal(csv2.includes(`,${comma},`), false, 'never left unquoted');
+});
+
+// ---- judge fixes part 1, item 7: an address from another city or state is never offered as the owner's -----------------
+
+import { labelIsElsewhere } from '../server/lib/grader.js';
+import { fixPackFacts } from '../server/lib/grade-html.js';
+
+const FRANKLIN = { name: 'A Little Loving Care', city: 'Franklin', state: 'TN', service: 'bakery', website: 'https://bakery.example/' };
+/** A bakery page whose business label is for `city`, `state`; `tel` adds a tap-to-call link. */
+const bakeryPage = ({ city, state, tel = '' }) => `<!doctype html><html><head><title>A Little Loving Care | Bakery in Franklin, TN</title>
+<script type="application/ld+json">${JSON.stringify({
+  '@context': 'https://schema.org', '@type': 'Bakery', name: 'A Little Loving Care', telephone: '(404) 555-0123',
+  address: { '@type': 'PostalAddress', streetAddress: '100 Peachtree Street', addressLocality: city, addressRegion: state, postalCode: '30303' },
+})}</script></head><body><h1>A Little Loving Care</h1>
+<p>Cakes and cookies baked fresh in Franklin. Head office: (404) 555-0123. ${'We bake every morning. '.repeat(15)}</p>
+${tel ? `<a href="tel:${tel}">Call the bakery</a>` : ''}</body></html>`;
+const bakery = async page => check(await startEnv({ site: fakeSite(defaultRoutes({ '/': { text: page } })) }), FRANKLIN);
+
+test('judge 7: labelIsElsewhere compares the state and the city with what the owner typed', () => {
+  const input = { city: 'Franklin', state: 'TN' };
+  assert.equal(labelIsElsewhere({ city: 'Atlanta', region: 'GA' }, input), true, 'another state');
+  assert.equal(labelIsElsewhere({ city: 'Nashville', region: 'TN' }, input), true, 'the same state, another city');
+  assert.equal(labelIsElsewhere({ city: 'franklin', region: 'tn' }, input), false, 'the same place');
+  assert.equal(labelIsElsewhere({ region: 'TN' }, input), false, 'no city read: the state decides');
+  assert.equal(labelIsElsewhere({ street: '1 Main St' }, input), false, 'no state or city read: kept as today');
+  assert.equal(labelIsElsewhere(null, input), false);
+});
+
+test('judge 7: an other-state label is ignored: no address and not its phone, in the preview, claim, fix kit and pack', async () => {
+  const g = await bakery(bakeryPage({ city: 'Atlanta', state: 'GA' }));
+  assert.equal(g.status, 'done');
   assert.equal(g.found.address, '');
-  assert.equal(g.found.phone, '', "the label's phone belongs to the other location");
-  assert.equal(html.includes('Howell Mill'), false);
-  assert.equal(html.includes('343-0329'), false);
+  assert.equal(g.found.phone, '', 'the head office number is never the bakery number, from the label or the page text');
+  const facts = fixPackFacts(g);
+  assert.equal(facts.address, '');
+  assert.equal(facts.phone, '');
+  const html = reportPage(g, { leadGate: false });
+  assert.equal(html.includes('100 Peachtree Street'), false);
+  assert.equal(html.includes('(404) 555-0123'), false);
   assert.ok(html.includes('Add your street address'));
-  // The claim made from this report carries neither.
-  const claimed = await env.ctx.grader.claim(g.id);
-  const draft = (await env.ctx.store.collection('drafts').read()).find(d => d.id === claimed.draftId);
-  assert.ok(draft, 'a draft was made');
-  assert.equal(JSON.stringify(draft).includes('Howell Mill'), false);
-  assert.equal(JSON.stringify(draft).includes('343'), false);
-
-  // A phone found elsewhere on the page (a tap-to-call link) is still used.
-  const withLink = await bakeryCheck(bakeryPage({ label: atlanta, body: '<a href="tel:+16155550188">Call the Franklin shop</a>' }));
-  assert.equal(withLink.g.found.phone, '(615) 555-0188');
-  assert.equal(withLink.g.found.address, '');
-
-  // The score and the Checks are the same as with a label for the right place: only what is offered changes.
-  const right = await bakeryCheck(bakeryPage({ label: labelAt('230 Franklin Rd', 'Franklin', 'TN', '37064', '(615) 555-0188') }));
-  assert.deepEqual(g.results.map(r => [r.id, r.result]), right.g.results.map(r => [r.id, r.result]));
-  assert.deepEqual(g.score, right.g.score);
+  assert.equal(html.includes('we saw one on your website but couldn&#39;t copy it'), false);
 });
 
-test('several locations: a business label in the same city and state is used, as before', async () => {
-  const { g, html } = await bakeryCheck(bakeryPage({ label: labelAt('230 Franklin Rd', 'Franklin', 'TN', '37064', '(615) 555-0188') }));
-  assert.equal(g.found.address, '230 Franklin Rd, Franklin, TN 37064');
-  assert.equal(g.found.phone, '(615) 555-0188');
-  assert.ok(html.includes('230 Franklin Rd'));
-  // The state spelled out, and a city typed in another case, are the same place.
-  const spelled = await bakeryCheck(bakeryPage({ label: labelAt('230 Franklin Rd', 'FRANKLIN', 'Tennessee', '37064', '(615) 555-0188') }));
-  assert.equal(spelled.g.found.phone, '(615) 555-0188');
-  assert.ok(spelled.g.found.address.startsWith('230 Franklin Rd'));
-  // No city to read: the state alone decides.
-  const noCity = await bakeryCheck(bakeryPage({ label: labelAt('230 Franklin Rd', '', 'TN', '37064', '(615) 555-0188') }));
-  assert.equal(noCity.g.found.address, '230 Franklin Rd, TN 37064');
-  assert.equal(noCity.g.found.phone, '(615) 555-0188');
+test('judge 7: a same-state label in another city is ignored; the typed city is used', async () => {
+  const other = await bakery(bakeryPage({ city: 'Nashville', state: 'TN' }));
+  assert.equal(other.found.address, '');
+  assert.equal(other.found.phone, '');
+  const same = await bakery(bakeryPage({ city: 'Franklin', state: 'TN' }));
+  assert.equal(same.found.address, '100 Peachtree Street, Franklin, TN 30303');
+  assert.equal(same.found.phone, '(404) 555-0123');
 });
 
-test('several locations: a business label in the same state but another city is ignored', async () => {
-  const { g, html } = await bakeryCheck(bakeryPage({ label: labelAt('1110 Caruthers Ave', 'Nashville', 'TN', '37204', '(615) 555-0111') }));
+test('judge 7: a tel: link phone on the page is still used', async () => {
+  const g = await bakery(bakeryPage({ city: 'Atlanta', state: 'GA', tel: '+16155550177' }));
+  assert.equal(g.found.address, '');
+  assert.equal(g.found.phone, '(615) 555-0177');
+});
+
+test('judge 7: the score is the same whatever city the label names (scoring does not change)', async () => {
+  const elsewhere = await bakery(bakeryPage({ city: 'Atlanta', state: 'GA' }));
+  const here = await bakery(bakeryPage({ city: 'Franklin', state: 'TN' }));
+  assert.deepEqual(elsewhere.score, here.score);
+  assert.deepEqual(elsewhere.results.map(r => [r.id, r.result, r.earned]), here.results.map(r => [r.id, r.result, r.earned]));
+});
+
+// ---- judge fixes part 1b, items 3 and 4: the host files stay on the typed host; the address shown is the one read ------
+
+test('judge 1b-3: a typed page that redirects to another host counts as not loaded; the typed host root is read', async () => {
+  const moved = () => ({ status: 200, text: LOCAL, contentType: 'text/html', finalUrl: 'https://other-host.example/nashville/' });
+  const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/nashville/': moved }));
+  const g = await check(await startEnv({ site }), atLocal('https://zephyr.example/nashville/'));
+  assert.equal(g.status, 'done');
+  assert.deepEqual(site.calls.slice(0, 2), ['https://zephyr.example/nashville/', ROOT], 'the typed host root is read');
+  assert.equal(site.calls.includes('https://other-host.example/robots.txt'), false);
+  assert.equal(site.calls.includes('https://other-host.example/llms.txt'), false);
+  for (const url of site.calls) assert.equal(new URL(url).host, 'zephyr.example', url);
+  assert.ok(site.calls.includes('https://zephyr.example/robots.txt'));
+  assert.ok(site.calls.includes('https://zephyr.example/llms.txt'));
+  assert.equal(g.found.phone, '(404) 555-0199', 'read exactly as the root');
+  assert.equal(g.found.website, ROOT);
+});
+
+test('judge 1b-3: a redirect between www. and the bare name of the same site still counts as the typed page', async () => {
+  const www = () => ({ status: 200, text: LOCAL, contentType: 'text/html', finalUrl: 'https://www.zephyr.example/nashville/' });
+  const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/nashville/': www }));
+  const g = await check(await startEnv({ site }), atLocal('https://zephyr.example/nashville/'));
+  assert.equal(g.found.phone, '(615) 555-0142');
+  assert.equal(site.calls.includes(ROOT), false);
+  assert.ok(site.calls.includes('https://zephyr.example/robots.txt'), 'the host files from the typed host root');
+});
+
+/** Where the claim form, the preview, the business label and the CSV say the website is. */
+async function shownWebsites(env, g) {
+  const out = await env.ctx.grader.claim(g.id);
+  assert.equal(out.status, 303);
+  const drafts = await env.ctx.store.collection('drafts').read();
+  const draft = drafts.find(d => d.id === out.draftId);
+  return { report: reportPage(g, { leadGate: false }), claim: draft.fields.website, csv: reportCsvFor(g), pack: fixPackFacts(g).website };
+}
+
+test('judge 1b-4: a typed page that is 404 shows the root in the report, the business label, the claim and the CSV', async () => {
+  const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL } }));
+  const env = await startEnv({ site });
+  const g = await check(env, atLocal('https://zephyr.example/nashvile-typo/'));
+  assert.equal(g.status, 'done');
+  assert.equal(g.input.websitePage, 'https://zephyr.example/nashvile-typo/', 'what was typed is kept');
+  assert.equal(g.found.website, ROOT, 'the stored website is the root that was read');
+  const shown = await shownWebsites(env, g);
+  assert.ok(shown.report.includes(`<p>Website: ${ROOT}</p>`), 'the preview');
+  assert.ok(shown.report.includes(`&quot;url&quot;: &quot;${ROOT}&quot;`), 'the business label');
+  assert.equal(shown.report.includes('nashvile-typo'), false);
+  assert.equal(new URL(shown.claim).pathname, '/', 'the claim prefill');
+  assert.equal(new URL(shown.claim).hostname, 'zephyr.example');
+  assert.ok(shown.csv.includes(ROOT), 'the CSV');
+  assert.equal(shown.csv.includes('nashvile-typo'), false);
+  assert.equal(shown.pack, ROOT, 'the fix pack');
+});
+
+test('judge 1b-4: a typed page that loaded is shown everywhere', async () => {
+  const page = 'https://zephyr.example/nashville/';
+  const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/nashville/': { text: LOCAL } }));
+  const env = await startEnv({ site });
+  const g = await check(env, atLocal(page));
+  const shown = await shownWebsites(env, g);
+  assert.ok(shown.report.includes(`<p>Website: ${page}</p>`));
+  assert.ok(shown.report.includes(`&quot;url&quot;: &quot;${page}&quot;`));
+  assert.equal(new URL(shown.claim).pathname.replace(/\/$/, ''), '/nashville');
+  assert.ok(shown.csv.includes(page));
+  assert.equal(shown.pack, page);
+});
+
+test('judge 1b-4: the CSV never prints a posted page value that was ignored', async () => {
+  const { csvWebsite, websiteShown } = await import('../server/lib/grader.js');
+  // An http: page beside an https: website: the check never read it.
+  const ignored = { input: { ...INPUT, website: ROOT, websitePage: 'http://zephyr.example/nashville/' }, found: { website: ROOT } };
+  assert.equal(csvWebsite(ignored), ROOT);
+  assert.equal(websiteShown(ignored), ROOT);
+  // A page on another host: never.
+  const elsewhere = { input: { ...INPUT, website: ROOT, websitePage: 'https://evil.example/x/' }, found: { website: ROOT } };
+  assert.equal(csvWebsite(elsewhere), ROOT);
+  // A page on a shared host is the business, as before.
+  const fb = { input: { ...INPUT, website: 'https://www.facebook.com/', websitePage: 'https://www.facebook.com/ZephyrPlumbing' } };
+  assert.equal(csvWebsite(fb), 'https://www.facebook.com/ZephyrPlumbing');
+  // A stored website that is neither the root nor the typed page is never shown.
+  const odd = { input: { ...INPUT, website: ROOT }, found: { website: 'https://evil.example/' } };
+  assert.equal(websiteShown(odd), ROOT);
+  assert.equal(websiteShown({ input: { ...INPUT, website: '' } }), '');
+});
+
+// ---- judge fixes part 1b, item 5: an address from another city or state, three gaps ------------------------------------
+
+import { labelIsHere } from '../server/lib/grader.js';
+
+/** A bakery page with one business label (one script block) per entry of `labels`; no hours or street in the text. */
+const labelsPage = labels => `<!doctype html><html><head><title>A Little Loving Care | Bakery in Franklin, TN</title>
+${labels.map(l => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'Bakery', name: 'A Little Loving Care', ...l })}</script>`).join('\n')}
+</head><body><h1>A Little Loving Care</h1><p>Cakes and cookies baked fresh. ${'We bake every morning. '.repeat(15)}</p></body></html>`;
+const at = (street, city, state, zip) => ({ '@type': 'PostalAddress', streetAddress: street, addressLocality: city, addressRegion: state, postalCode: zip });
+const ATLANTA = { telephone: '(404) 555-0123', address: at('100 Peachtree Street', 'Atlanta', 'GA', '30303'), openingHours: 'Mo-Fr 06:00-14:00' };
+const FRANKLIN_LABEL = { telephone: '(615) 555-0111', address: at('400 Church Street', 'Franklin', 'TN', '37064') };
+const NASHVILLE_LABEL = { telephone: '(615) 555-0222', address: at('9 Broadway', 'Nashville', 'TN', '37203') };
+
+test('judge 1b-5: an address written as one string that names another state is treated like the object form', async () => {
+  const input = { city: 'Franklin', state: 'TN' };
+  assert.equal(labelIsElsewhere('100 Peachtree Street, Atlanta, GA 30303', input), true, 'the state before a ZIP code');
+  assert.equal(labelIsElsewhere('100 Peachtree Street, Atlanta, GA', input), true, 'the state at the end');
+  assert.equal(labelIsElsewhere('400 Church Street, Franklin, TN 37064', input), false);
+  assert.equal(labelIsElsewhere('400 Church Street', input), false, 'no state named: kept as before');
+  const g = await bakery(labelsPage([{ telephone: '(404) 555-0123', address: '100 Peachtree Street, Atlanta, GA 30303' }]));
+  assert.equal(g.status, 'done');
+  assert.equal(g.found.address, '');
+  assert.equal(g.found.phone, '', 'not its phone');
+  assert.equal(reportPage(g, { leadGate: false }).includes('Peachtree'), false);
+});
+
+test('judge 1b-5: with three location labels, the one for the typed city and state is used', async () => {
+  const g = await bakery(labelsPage([ATLANTA, FRANKLIN_LABEL, NASHVILLE_LABEL]));
+  assert.equal(g.status, 'done');
+  assert.equal(g.found.address, '400 Church Street, Franklin, TN 37064');
+  assert.equal(g.found.phone, '(615) 555-0111');
+  assert.equal(fixPackFacts(g).phone, '(615) 555-0111');
+  assert.deepEqual(g.found.hours, [], 'never the Atlanta hours');
+  // The scores don't change: the same as a page with the same first label and no Franklin label at all.
+  const alone = await bakery(labelsPage([ATLANTA, NASHVILLE_LABEL, NASHVILLE_LABEL]));
+  assert.equal(alone.found.phone, '', 'that page offers no phone');
+  assert.deepEqual(g.score, alone.score);
+  assert.deepEqual(g.results.map(r => [r.id, r.result, r.earned]), alone.results.map(r => [r.id, r.result, r.earned]));
+});
+
+test('judge 1b-5: with no label for the typed place, the first one that is not elsewhere is used', async () => {
+  const g = await bakery(labelsPage([ATLANTA, { telephone: '(615) 555-0333', address: at('5 Main Street', '', 'TN', '37064') }]));
+  assert.equal(g.found.phone, '(615) 555-0333');
+  assert.equal(g.found.address, '5 Main Street, TN 37064');
+});
+
+test('judge 1b-5: nothing from a ruled-out label is offered: not its address, phone or hours', async () => {
+  const g = await bakery(labelsPage([ATLANTA]));
   assert.equal(g.found.address, '');
   assert.equal(g.found.phone, '');
-  assert.equal(html.includes('Caruthers'), false);
-  assert.equal(html.includes('555-0111'), false);
+  assert.deepEqual(g.found.hours, []);
+  const facts = fixPackFacts(g);
+  assert.deepEqual(facts.hours, []);
+  assert.equal(reportPage(g, { leadGate: false }).includes('06:00'), false);
 });
 
-test('several locations: an address written in the page text for another place is ignored; one for this place is used', async () => {
-  const other = await bakeryCheck(bakeryPage({ body: '<p>Visit us at 1170 Howell Mill Rd, Ste 100, Atlanta, GA 30318.</p>' }));
-  assert.equal(other.g.found.address, '');
-  const here = await bakeryCheck(bakeryPage({ body: '<p>Visit us at 230 Franklin Rd, Franklin, TN 37064.</p>' }));
-  assert.equal(here.g.found.address, '230 Franklin Rd');
-  // A one-line label address is read the same way.
-  const oneLine = await bakeryCheck(bakeryPage({ label: { telephone: '(404) 343-0329', address: '1170 Howell Mill Rd, Ste 100, Atlanta, GA 30318' } }));
-  assert.equal(oneLine.g.found.address, '');
-  assert.equal(oneLine.g.found.phone, '');
-  // With no city or state to read, the street is kept as before.
-  const bare = await bakeryCheck(bakeryPage({ body: '<p>Visit us at 230 Franklin Rd today.</p>' }));
-  assert.equal(bare.g.found.address, '230 Franklin Rd');
+test('judge 1b-5: Saint and St. are the same city, and "Franklin, TN" is the city Franklin; nothing further', () => {
+  const stl = { city: 'St. Louis', state: 'MO' };
+  assert.equal(labelIsElsewhere({ city: 'Saint Louis', region: 'MO' }, stl), false);
+  assert.equal(labelIsHere({ city: 'Saint Louis', region: 'MO' }, stl), true);
+  assert.equal(labelIsElsewhere({ city: 'St. Louis', region: 'MO' }, { city: 'Saint Louis', state: 'MO' }), false);
+  const franklin = { city: 'Franklin', state: 'TN' };
+  assert.equal(labelIsElsewhere({ city: 'Franklin, TN' }, franklin), false);
+  assert.equal(labelIsHere({ city: 'Franklin, TN' }, franklin), true);
+  assert.equal(labelIsElsewhere({ city: 'Franklin, GA' }, franklin), true, 'the state after the comma still counts');
+  assert.equal(labelIsElsewhere({ city: 'Franklinton', region: 'TN' }, franklin), true);
+  assert.equal(labelIsElsewhere({ city: 'Saint Louis Park', region: 'MO' }, stl), true);
+});
+
+// ---- judge fixes part 1b, item 6: "your page" when the check read the page the owner typed ---------------------------
+
+import { aboutPage } from '../server/lib/grade-html.js';
+
+const HOME_PAGE = /home page/i;
+
+test('judge 1b-6: with a typed page read, the report, print page, fix pack and CSV never say "home page"', async () => {
+  const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/nashville/': { text: LOCAL } }));
+  const g = await check(await startEnv({ site }), atLocal('https://zephyr.example/nashville/'));
+  assert.equal(g.found.pageRead, true);
+  const report = reportPage(g, { leadGate: false });
+  for (const [name, text] of [['report', report], ['print', printPage(g, {})], ['fix pack', fixPackTextFor(g)], ['CSV', reportCsvFor(g)]]) {
+    assert.equal(HOME_PAGE.test(text), false, `${name}: ${(HOME_PAGE.exec(text) ?? [''])[0]}`);
+  }
+  assert.ok(report.includes('Use this as your page title.'));
+  assert.ok(report.includes('into your page so AI can read'));
+  assert.ok(/on your page/.test(report), 'the labels say "on your page"');
+});
+
+test('judge 1b-6: with the root read, or a typed page that fell back to the root, the wording is unchanged', async () => {
+  const root = await check(await startEnv({ site: fakeSite(defaultRoutes()) }));
+  const fellBack = await check(await startEnv({ site: fakeSite(defaultRoutes({ '/': { text: NATIONAL } })) }),
+    atLocal('https://zephyr.example/nashvile-typo/'));
+  for (const g of [root, fellBack]) {
+    assert.equal(g.found.pageRead, undefined);
+    const report = reportPage(g, { leadGate: false });
+    assert.ok(report.includes('Use this as your home page title.'));
+    assert.ok(report.includes('into your home page so AI can read'));
+    assert.ok(HOME_PAGE.test(printPage(g, {})));
+  }
+});
+
+test('judge 1b-6: the About page says which page is read, for both cases', () => {
+  const html = aboutPage();
+  // Part 2d item 3: about a website someone else may have checked ("the page that was typed"), and the sitemap too.
+  assert.ok(html.includes("It reads the page that was typed (the home page if none was), plus /robots.txt, /llms.txt and the sitemap. If the page that was typed doesn't load, it reads the home page instead. Each is read at most once per check."));
+  assert.equal(html.includes('It reads the home page, /robots.txt and /llms.txt.'), false);
+});
+
+// ---- judge fixes part 2d, item 3: "your page" changes only our own sentences -----------------------------------------
+
+import { PACK_HELP } from '../server/lib/grade-html.js';
+import { stepNames } from '../server/lib/grader.js';
+
+test(`part 2d 3: with a typed page read, AI answers, business names and the owner's own words keep "home page"`, async () => {
+  const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/nashville/': { text: LOCAL } }));
+  const g0 = await check(await startEnv({ site }), atLocal('https://zephyr.example/nashville/'));
+  assert.equal(g0.found.pageRead, true);
+  const answer = '1. Your Home Page Designs\n2. Ridge Drains\n\nCheck the home page of each before you call.';
+  const g = {
+    ...g0,
+    input: { ...g0.input, about: 'We built the home page ourselves.' },
+    ai: [{ ...g0.ai[0], answer, named: false, position: null, total: 2, competitors: ['Your Home Page Designs', 'Ridge Drains'] }],
+  };
+  const report = reportPage(g, { leadGate: false });
+  // An AI answer is never reworded (this fails if a replace is ever run over finished output again).
+  assert.ok(report.includes('Check the home page of each before you call.'));
+  assert.equal(report.includes('Check your page of each'), false);
+  // A business name, in the answer's list, in "Who AI named" and in the CSV.
+  assert.ok(report.includes('<li>Your Home Page Designs</li>'));
+  assert.equal(report.includes('Your page Designs'), false);
+  const csv = reportCsvFor(g);
+  assert.ok(csv.includes('Your Home Page Designs'));
+  assert.equal(csv.includes('Your page Designs'), false);
+  assert.ok(csv.includes('Check the home page of each'), 'the answer text in the CSV is as the AI wrote it');
+  // The owner's own words: the Google description, the FAQ and the FAQ code.
+  const pack = fixPackTextFor(g);
+  assert.ok(pack.includes('We built the home page ourselves.'));
+  assert.equal(pack.includes('We built your page ourselves'), false);
+  assert.ok(report.includes('We built the home page ourselves.'));
+  assert.equal(report.includes('We built your page ourselves'), false);
+  // Our own sentences do change.
+  assert.ok(report.includes('Use this as your page title.'));
+  assert.ok(report.includes(PACK_HELP.faqOnPage), 'the FAQ hint says "on this page or on a page called FAQ"');
+  assert.equal(report.includes('on your page or a page called FAQ'), false);
+});
+
+test('part 2d 3: the Checking page step says "Reading your page" when a page was typed', () => {
+  assert.equal(stepNames(INPUT)[1], 'Reading your home page');
+  assert.equal(stepNames({ ...INPUT, websitePage: 'https://zephyr.example/nashville/' })[1], 'Reading your page');
+});
+
+// ---- judge fixes part 2d, item 5: which address is shown as the website ------------------------------------------------
+
+import { websiteShown } from '../server/lib/grader.js';
+
+test('part 2d 5: nothing could be read at all: the typed page is shown, as before part 1b', async () => {
+  const site = { calls: [], async fetchText(url) { site.calls.push(url); throw Object.assign(new Error('no answer'), { code: 'timeout' }); } };
+  const typed = 'https://zephyr.example/nashville/';
+  const g = await check(await startEnv({ site }), atLocal(typed));
+  assert.equal(g.status, 'done');
+  assert.equal(g.found.website, typed);
+  assert.equal(g.found.pageRead, undefined, 'nothing was read, so no "your page" wording');
+  assert.equal(websiteShown(g), typed);
+});
+
+test('part 2d 5: a typed page that redirects to the root is a root check', async () => {
+  const toRoot = () => ({ status: 200, text: NATIONAL, contentType: 'text/html', finalUrl: ROOT });
+  const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/nashville/': toRoot }));
+  const g = await check(await startEnv({ site }), atLocal('https://zephyr.example/nashville/'));
+  assert.equal(g.found.website, ROOT, 'the stored website is the root');
+  assert.equal(g.found.pageRead, undefined);
+  assert.equal(site.calls.filter(u => u === ROOT).length, 0, 'the redirect already gave the root page');
+  assert.ok(reportPage(g, { leadGate: false }).includes('Use this as your home page title.'), 'the wording says "home page"');
+});
+
+test(`part 2d 5: a typed page that redirects to another page on the host counts as "didn't load"`, async () => {
+  const elsewhere = () => ({ status: 200, text: LOCAL, contentType: 'text/html', finalUrl: 'https://zephyr.example/locations/' });
+  const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/nashville/': elsewhere }));
+  const g = await check(await startEnv({ site }), atLocal('https://zephyr.example/nashville/'));
+  assert.deepEqual(site.calls.slice(0, 2), ['https://zephyr.example/nashville/', ROOT], 'the root is read instead');
+  assert.equal(g.found.website, ROOT);
+  assert.equal(g.found.phone, '(404) 555-0199', 'read as the root');
+});
+
+test('part 2d 5: the typed page read is shown; the root read instead is shown', async () => {
+  const read = await check(await startEnv({ site: fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/nashville/': { text: LOCAL } })) }),
+    atLocal('https://zephyr.example/nashville/'));
+  assert.equal(websiteShown(read), 'https://zephyr.example/nashville/');
+  const fell = await check(await startEnv({ site: fakeSite(defaultRoutes({ '/': { text: NATIONAL } })) }), atLocal('https://zephyr.example/nashville/'));
+  assert.equal(websiteShown(fell), ROOT);
+});
+
+// ---- judge fixes part 2d, item 6: a one-string address that ends with the country -------------------------------------
+
+test('part 2d 6: ", USA" at the end and a full state name before the ZIP code are read; a lower-case code is not', async () => {
+  const input = { city: 'Franklin', state: 'TN' };
+  for (const text of [
+    '100 Peachtree Street, Atlanta, GA 30303, USA', '100 Peachtree Street, Atlanta, GA 30303, US',
+    '100 Peachtree Street, Atlanta, GA 30303, United States', '100 Peachtree Street, Atlanta, Georgia 30303',
+  ]) assert.equal(labelIsElsewhere(text, input), true, text);
+  assert.equal(labelIsElsewhere('100 Peachtree Street, atlanta, ga 30303', input), false, 'lower case is not read');
+  assert.equal(labelIsElsewhere('400 Church Street, Franklin, TN 37064, USA', input), false);
+  const g = await bakery(labelsPage([{ telephone: '(404) 555-0123', address: '100 Peachtree Street, Atlanta, GA 30303, USA' }]));
+  assert.equal(g.found.address, '');
+  assert.equal(g.found.phone, '', 'not its phone');
+});
+
+// ---- judge fixes part 2e, item 4: "your page" never rewords the website's own title -----------------------------------
+
+test('part 2e 4: a page title quoted in a detail keeps "home page" on the report, the printout and the CSV', async () => {
+  const titled = LOCAL.replace('<title>Zephyr Plumbing | Plumbers in Nashville, TN</title>', '<title>Welcome to the home page of Zephyr Plumbing</title>');
+  const site = fakeSite(defaultRoutes({ '/': { text: NATIONAL }, '/nashville/': { text: titled } }));
+  const g = await check(await startEnv({ site }), atLocal('https://zephyr.example/nashville/'));
+  assert.equal(g.found.pageRead, true);
+  const quoted = 'Your title is &quot;Welcome to the home page of Zephyr Plumbing&quot;.';
+  for (const [name, text] of [['report', reportPage(g, { leadGate: false })], ['print', printPage(g, {})]]) {
+    assert.ok(text.includes(quoted), name);
+    assert.equal(text.includes('Welcome to your page'), false, name);
+  }
+  const csv = reportCsvFor(g);
+  assert.ok(csv.includes('Welcome to the home page of Zephyr Plumbing'));
+  assert.equal(csv.includes('Welcome to your page'), false);
 });

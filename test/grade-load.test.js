@@ -562,7 +562,8 @@ test('V53: a provider stays on the "still answering" list until all of its pendi
   await until(async () => (await storedGrade(env, id)).ai.filter(a => a.provider === 'chatgpt').length >= 2, 'the first extra answer');
   assert.deepEqual(env.ctx.grader.secondPending(id), ['chatgpt'], 'still listed while its other answer is coming');
   const waiting = await (await get(env, `/grade/${id}`)).text();
-  assert.ok(waiting.includes('ChatGPT is still answering. This page updates by itself.'));
+  // Judge fixes part 2c item 2: its first answer is on the page and its other answers are pending (part 2 item E).
+  assert.ok(waiting.includes('ChatGPT is still answering the other questions. This page updates by itself.'));
   assert.ok(waiting.includes('<noscript><meta http-equiv="refresh"'));
 
   // After the last answer arrives the list is empty and every answer is on the report.
@@ -573,41 +574,35 @@ test('V53: a provider stays on the "still answering" list until all of its pendi
   assert.equal(done.includes('still answering'), false);
 });
 
-test('polish: an assistant that ran out of time on the first question is never shown as both "didn\'t answer in time" and "still answering"', async () => {
-  // The judge test's case. ChatGPT never answers the free question (out of time after 400 ms), then takes 250 ms on each
-  // extra question. While an extra answer is coming the report used to print both lines for ChatGPT.
-  let asked = 0;
-  const chatgpt = {
-    name: 'chatgpt',
-    ask() {
-      asked += 1;
-      if (asked === 1) return new Promise(() => {});
-      return new Promise(resolve => setTimeout(() => resolve(answerOf('1. Ace Accounting', 'chatgpt')), 250));
-    },
+// ---- judge fixes part 1, item 1: second opinions get longer, and still never hold up the report -----------------------
+
+test('judge 1: with assistants that never answer, the report reaches "done" without waiting for them', async () => {
+  const never = name => {
+    const stub = { name, calls: 0, ask: () => { stub.calls += 1; return new Promise(() => {}); } };
+    return stub;
   };
+  const chatgpt = never('chatgpt');
+  const grok = never('grok');
+  // SECOND_OPINION_TIMEOUT_MS read from the config (3 seconds here, so the test ends soon after).
   const env = await startEnv({
     assistantProvider: scripted(['1. Bluebird Books']),
-    extraAssistants: [chatgpt],
-    config: { graderLeadGate: false },
-    graderTiming: { secondOpinionTimeoutMs: 400 },
+    extraAssistants: [chatgpt, grok],
+    config: { secondOpinionTimeoutMs: 3000 },
   });
+  const started = Date.now();
   const id = await begin(env, NO_SITE);
   await waitDone(env, id);
-  await until(async () => ((await storedGrade(env, id)).secondMissed ?? []).length > 0, 'the time limit on the free question');
-  assert.deepEqual(env.ctx.grader.secondPending(id), [], 'nothing is pending before the extra questions start');
-
-  // With the gate off, the first view starts the extra questions; every view while ChatGPT is pending has one line only.
-  let sawPending = false;
-  const done = await until(async () => {
-    const html = await (await get(env, `/grade/${id}`)).text();
-    const pending = html.includes('ChatGPT is still answering. This page updates by itself.');
-    const missed = html.includes('ChatGPT didn&#39;t answer in time.') || html.includes("ChatGPT didn't answer in time.");
-    assert.equal(pending && missed, false, 'never both at once');
-    if (pending) sawPending = true;
-    return sawPending && !pending && asked >= 3 ? html : null;
-  }, 'the extra answers');
-  assert.equal(sawPending, true, 'the report said "still answering" while the extra answers were coming');
-  // Finished: the first question's result shows again, once, and nothing says "still answering".
-  assert.equal(done.split(/ChatGPT didn(?:&#39;|')t answer in time\./u).length - 1, 1);
-  assert.equal(done.includes('still answering'), false);
+  assert.ok(Date.now() - started < 2500, 'done before any second opinion could time out');
+  const grade = await storedGrade(env, id);
+  assert.equal(grade.status, 'done');
+  assert.deepEqual(grade.ai.map(a => a.provider), ['anthropic']);
+  assert.ok(chatgpt.calls >= 1, 'it was asked');
+  assert.ok(grok.calls >= 1, 'it was asked');
+  // After the configured limit both are marked as not answering in time.
+  const later = await until(async () => {
+    const g = await storedGrade(env, id);
+    const who = new Set((Array.isArray(g.secondMissed) ? g.secondMissed : []).map(m => m.provider));
+    return who.has('chatgpt') && who.has('grok') ? g : null;
+  }, 'the configured time limit');
+  assert.equal(later.status, 'done');
 });

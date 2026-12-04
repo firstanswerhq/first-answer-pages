@@ -161,7 +161,9 @@ test('V210: the listing text says who sends it and who approves it', () => {
 
 test('V212: the about page says plainly what is asked and who sees Google\'s live answer', () => {
   const html = aboutPage();
-  assert.ok(html.includes('We ask Claude up to 3 questions. We ask the first question up to 3 times, because AI answers change.'));
+  assert.ok(aboutPage({ mainAsks: 3 }).includes('We ask Claude up to 3 questions. We ask the first question up to 3 times, because AI answers change.'));
+  assert.ok(html.includes('We ask Claude up to 3 questions, each one once.'));
+  assert.ok(!html.includes('up to 3 times'));
   assert.ok(html.includes("When it's switched on, we use Google's Gemini as a checker to see whether each answer names the business."));
   assert.ok(html.includes("The person who ran the check can also see what Google's AI says right now. It's private to them, and we never save it, score it or share it."));
 });
@@ -176,21 +178,24 @@ test('V213: the draft form help reads plainly, and says when the category was gu
   });
   const categories = [{ slug: 'plumbers', label: 'Plumbers' }, { slug: 'other', label: 'Other' }];
   const guessed = reviewPage(draft('grader', 'other'), categories, { missingFields: ['services'] });
-  assert.ok(guessed.includes(CATEGORY_GUESSED_OTHER));
-  assert.equal(CATEGORY_GUESSED_OTHER, 'We picked Other. Choose a better fit if there is one.');
+  // Judge fixes part 2c item 4: the sentence as the page prints it (the apostrophe escaped), in all four places.
+  const printed = 'We picked Other. Choose a better fit if there&#39;s one.';
+  assert.ok(guessed.includes(printed));
+  assert.equal(CATEGORY_GUESSED_OTHER, "We picked Other. Choose a better fit if there's one.");
   assert.ok(guessed.includes(`placeholder="${DESCRIPTION_PLACEHOLDER}"`));
   assert.equal(DESCRIPTION_PLACEHOLDER, 'One or two sentences about your business, like who you are and what you do.');
   assert.ok(guessed.includes(`placeholder="${SERVICES_PLACEHOLDER}"`));
   assert.equal(SERVICES_PLACEHOLDER, 'List what you offer, like: repairs, new installs');
   assert.ok(guessed.includes('One per line, or separate with commas.'));
   const typed = reviewPage(draft('manual', 'other'), categories, { missingFields: [] });
-  assert.equal(typed.includes(CATEGORY_GUESSED_OTHER), false, 'only a guessed category says so');
+  assert.equal(typed.includes(printed), false, 'only a guessed category says so');
   const better = reviewPage(draft('grader', 'plumbers'), categories, { missingFields: [] });
-  assert.equal(better.includes(CATEGORY_GUESSED_OTHER), false);
+  assert.equal(better.includes(printed), false);
 });
 
 test('V214: a form filled in from an earlier check says so, and the plain form does not', () => {
-  const note = "We filled this in from your last check. Change anything that's wrong, then press Check my business.";
+  // Judge fixes part 2 item G: "tap", never "press".
+  const note = 'We filled this in from your last check. Change anything that&#39;s wrong, then tap Check my business.';
   const filled = gradeFormPage({ values: { name: 'Zephyr Plumbing', city: 'Nashville', state: 'TN', service: 'plumbers' }, prefilled: true });
   assert.ok(filled.includes(note));
   assert.ok(filled.includes('>Check my business</button>'), 'the note names the real button');

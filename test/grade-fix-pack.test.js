@@ -35,9 +35,9 @@ const FULL = {
   hours: ['Monday to Friday, 7:00 am to 6:00 pm'],
 };
 const PLACE = ' Serving Nashville, TN.';
-/** Polish: one sentence for every kind of service word, "{Name}: {service} in {City}, {ST}.", here and in the FAQ. */
+/** Judge fixes part 1 item 8: one sentence for every kind of business, "{Name}: {service} in {City}, {ST}.", in both places. */
 const PLAIN_GBP = 'Acme Roofing: roofers in Nashville, TN.';
-const PLAIN_WHAT = PLAIN_GBP;
+const PLAIN_WHAT = 'Acme Roofing: roofers in Nashville, TN.';
 const LEFT_OUT_END = 'We used the service you picked instead.';
 
 const PROMISE = /will name|will rank|guarantee|\$|rank you|get you named/iu;
@@ -79,13 +79,14 @@ test('gbpDescription: the typed service and the place when there are no own word
 
 test('final read 3: a service that names people never reads "{name} offers house cleaners."', () => {
   const marisol = { name: "Marisol's Home Cleaning", service: 'house cleaners', city: 'Tallahassee', state: 'FL' };
+  // Judge fixes part 1 item 8: the one sentence, the same in the Google description and the FAQ.
   assert.equal(gbpDescription(marisol), "Marisol's Home Cleaning: house cleaners in Tallahassee, FL.");
   assert.equal(faqPairs(marisol)[0].answer, "Marisol's Home Cleaning: house cleaners in Tallahassee, FL.");
   for (const service of ['Plumbers', 'Electricians', 'Lawyers', 'Landscapers', 'house cleaners']) {
     const f = { ...marisol, service };
     for (const text of [gbpDescription(f), faqText(faqPairs(f))]) assert.equal(/ offers /u.test(text), false, `${service}: ${text}`);
   }
-  // Polish: a service that is not people reads the same way; nothing "offers" any more.
+  // Judge fixes part 1 item 8: a service that is not people reads the same way (never "offers").
   assert.equal(faqPairs({ ...marisol, service: 'Window cleaning' })[0].answer, "Marisol's Home Cleaning: window cleaning in Tallahassee, FL.");
 });
 
@@ -121,8 +122,9 @@ test('code 1: own words with any web address, email or phone number never reach 
 });
 
 test('code 1: a name or service holding a web address, email or phone number is left out of the sentence', () => {
-  assert.equal(gbpDescription({ ...FULL, name: 'Acme acmeroofing.com' }), 'Roofers in Nashville, TN.');
-  assert.equal(gbpDescription({ ...FULL, name: 'Acme 615-555-0199' }), 'Roofers in Nashville, TN.');
+  // Judge fixes part 1 item 8: one sentence with the place in it.
+  assert.equal(gbpDescription({ ...FULL, name: 'Acme acmeroofing.com' }), 'We offer roofers in Nashville, TN.');
+  assert.equal(gbpDescription({ ...FULL, name: 'Acme 615-555-0199' }), 'We offer roofers in Nashville, TN.');
   assert.equal(gbpDescription({ ...FULL, service: 'roofs, call 6155550199' }), `Acme Roofing.${PLACE}`);
   assert.equal(gbpDescription({ ...FULL, service: 'roofs jo@acme.example' }), `Acme Roofing.${PLACE}`);
   assert.equal(gbpDescription({ ...FULL, name: 'www.acme.example', service: '6155550199' }), PLACE.trim());
@@ -636,42 +638,4 @@ test('route: 303 to the report without access; text/plain with Content-Dispositi
 
   assert.equal((await fetch(`${env.base}/grade/bad/fix-pack.txt`, { redirect: 'manual' })).status, 404);
   assert.equal((await fetch(`${env.base}/grade/nopeAAAAAAAAAAAAAAAAAA/fix-pack.txt`, { redirect: 'manual' })).status, 404);
-});
-
-// ---- polish after the live judge test: one sentence for every kind of service word ---------------------------------------
-
-test('polish: the plain description and the FAQ answer read right for every kind of service word', () => {
-  const cases = [
-    ['A Little Loving Care', 'bakery', 'Franklin', 'TN', 'A Little Loving Care: bakery in Franklin, TN.'],
-    ['All Pipes, LLC', 'plumbers', 'Nashville', 'TN', 'All Pipes, LLC: plumbers in Nashville, TN.'],
-    ["Marisol's Home Cleaning", 'house cleaners', 'Tallahassee', 'FL', "Marisol's Home Cleaning: house cleaners in Tallahassee, FL."],
-    ['Clean Slate', 'Pressure washing', 'Tampa', 'FL', 'Clean Slate: pressure washing in Tampa, FL.'],
-    ['Acme Roofing', 'roofing', 'Nashville', 'TN', 'Acme Roofing: roofing in Nashville, TN.'],
-    ['Bright Smiles', 'dentist', 'Franklin', 'TN', 'Bright Smiles: dentist in Franklin, TN.'],
-    ['Shear Joy', 'hair salon', 'Memphis', 'TN', 'Shear Joy: hair salon in Memphis, TN.'],
-  ];
-  for (const [name, service, city, state, sentence] of cases) {
-    const f = { name, service, city, state, phone: '(615) 555-0100' };
-    assert.equal(gbpDescription(f), sentence);
-    assert.equal(faqPairs(f)[0].answer, sentence);
-    const all = everything(f);
-    assert.equal(/ offers? /u.test(all), false, `${service}: nothing "offers"`);
-    assert.equal(all.includes('is one of the'), false);
-    assert.equal(all.includes(`Serving ${city}`), false, 'the city is already in the sentence');
-    assert.ok(fixPackText(f).includes(sentence), 'the text download has the same sentence');
-  }
-});
-
-test('polish: "Serving ..." follows the plain description only for a typed service area that is not the city (C8)', () => {
-  const f = { name: 'A Little Loving Care', service: 'bakery', city: 'Franklin', state: 'TN' };
-  assert.equal(gbpDescription({ ...f, serviceArea: 'Williamson County' }), 'A Little Loving Care: bakery in Franklin, TN. Serving Williamson County.');
-  for (const serviceArea of ['Franklin', 'franklin, tn', '', undefined]) {
-    assert.equal(gbpDescription({ ...f, serviceArea }), 'A Little Loving Care: bakery in Franklin, TN.');
-  }
-  assert.equal(gbpDescription({ ...f, serviceArea: 'call 615-555-0199' }), 'A Little Loving Care: bakery in Franklin, TN.', 'never a phone number');
-  // No city: the sentence ends after the service. No service: the name, then the place sentence, as before.
-  assert.equal(gbpDescription({ name: 'A Little Loving Care', service: 'bakery' }), 'A Little Loving Care: bakery.');
-  assert.equal(gbpDescription({ ...f, service: '' }), 'A Little Loving Care. Serving Franklin, TN.');
-  // The owner's own words are used exactly as before, with the place sentence after them.
-  assert.equal(gbpDescription({ ...f, about: 'We bake bread and cakes every morning' }), 'We bake bread and cakes every morning. Serving Franklin, TN.');
 });

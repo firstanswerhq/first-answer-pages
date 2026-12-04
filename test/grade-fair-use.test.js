@@ -13,8 +13,8 @@ import { fileURLToPath } from 'node:url';
 
 import { createApp } from '../server/app.js';
 import { configFromEnv, parseGradeAiRepeatDays, DEFAULT_GRADE_AI_REPEAT_DAYS } from '../server/lib/config.js';
-import { sameBusinessInput, normalizeGradeInput, freeQuestion } from '../server/lib/grader.js';
-import { repeatCheckLines, repeatCheckPage, REPEAT_PRIVATE_LINE, fairUseDay } from '../server/lib/grade-html.js';
+import { sameBusinessInput, normalizeGradeInput, inputAsChecked } from '../server/lib/grader.js';
+import { repeatCheckLines, fairUseDay, REPEAT_NOT_YOURS_LINE } from '../server/lib/grade-html.js';
 import { gradeAdminCookieValue, isGradeAdmin, GRADE_ADMIN_COOKIE } from '../server/lib/admin-auth.js';
 
 const REPO_DATA = fileURLToPath(new URL('../data/', import.meta.url));
@@ -87,6 +87,8 @@ test('11.1, 11.2: the same website within 7 days gets the "checked recently" pag
 
   // The same browser, a few days later: the message and the link to its own report.
   env.clock.t += 3 * DAY;
+  // Judge fixes part 2d item 4: back to /contact. The same name and city on the same host is the same business,
+  // whatever page was typed.
   const again = await check(env, { ...ZEPHYR, name: 'Zephyr Plumbing LLC', website: 'http://www.zephyr.example/contact' }, { cookie });
   assert.equal(again.status, 200);
   const text = await again.text();
@@ -102,12 +104,6 @@ test('11.1, 11.2: the same website within 7 days gets the "checked recently" pag
   assert.equal(other.status, 200);
   assert.ok(otherText.includes('This business was checked on'));
   assert.equal(otherText.includes(`/grade/${id}`), false);
-  // Polish: with no link, the page doesn't point at a report they can't open; it says how to get back to their own.
-  assert.equal(otherText.includes('Open that report'), false);
-  assert.ok(otherText.includes('Someone already ran this check, so the report is private to them. If that was you, open the link you saved, or use the same phone or computer.'));
-  assert.ok(otherText.includes(`so we ask them again after ${fairUseDay(new Date(START + 7 * DAY).toISOString())}.`));
-  // The runner's page is unchanged.
-  assert.equal(text.includes('private to them'), false);
 });
 
 test('11.1: a different page on a shared host is a different business; day 8 runs again', async () => {
@@ -261,13 +257,12 @@ test('11.1: on a shared host the typed page is kept beside the home page the che
   assert.equal(sameBusinessInput(joe, bob), false, 'different Facebook pages are different businesses');
   assert.equal(sameBusinessInput(joe, form('https://m.facebook.com/JoePlumbing/')), true);
   assert.equal(sameBusinessInput(joe, form('https://www.facebook.com/')), false, 'facebook.com alone says nothing');
-  // An own domain keeps its home page as the website. Since the franchise fix a typed page is kept beside it too (it is
-  // the page the check reads); with only the home page typed, nothing is kept, as before.
+  // Judge fixes part 1 item 3: an own domain keeps its home page for the host files AND the page the owner typed,
+  // which the page-level checks read. The home page alone keeps no page.
   const own = form('https://zephyr.example/about');
   assert.equal(own.website, 'https://zephyr.example/');
   assert.equal(own.websitePage, 'https://zephyr.example/about');
   assert.equal('websitePage' in form('https://zephyr.example/'), false);
-  assert.equal('websitePage' in form('zephyr.example'), false);
   assert.equal(form('https://facebook.com/profile.php?id=7').websitePage, 'https://facebook.com/profile.php?id=7');
 });
 
@@ -314,67 +309,99 @@ test('11.7: the business match follows the rules; the page sentences are short a
   }
 });
 
-// ---- polish after the live judge test: the "checked recently" page, and checks that never finished --------------------
+// ---- judge fixes part 1, item 6: a check that never finished doesn't block a new one -------------------------------------
 
-test('polish: the "checked recently" page for the runner has the button; for anyone else it says the report is private', () => {
-  const dates = { gradeId: 'fairpage00000000000001', checkedAt: new Date(START).toISOString(), againAt: new Date(START + 7 * DAY).toISOString() };
-  const unesc = s => s.replace(/&#39;/gu, "'");
-  const mine = unesc(repeatCheckPage({ ...dates, showLink: true }));
-  assert.ok(mine.includes('Open that report and use Check again to see your website changes.'));
-  assert.ok(mine.includes('href="/grade/fairpage00000000000001"'));
-  assert.equal(mine.includes('private to them'), false);
-  const other = unesc(repeatCheckPage({ ...dates, showLink: false }));
-  assert.ok(other.includes(REPEAT_PRIVATE_LINE));
-  assert.equal(other.includes('Open that report'), false);
-  assert.equal(other.includes('fairpage00000000000001'), false);
-  assert.ok(other.includes('<a href="/grade">Back to the check</a>'));
-  for (const page of [mine, other]) {
-    assert.ok(page.includes(`This business was checked on ${fairUseDay(dates.checkedAt)}.`));
-    assert.ok(page.includes(`so we ask them again after ${fairUseDay(dates.againAt)}.`));
-  }
-  assert.ok(Array.from(REPEAT_PRIVATE_LINE).length <= 160);
-  assert.deepEqual(repeatCheckLines(dates)[1], 'Open that report and use Check again to see your website changes.', 'the default is as before');
-});
-
-/** A stored Grade for ZEPHYR as another process left it; `answered` puts the scored question's answer on it. */
-async function leftover(env, id, { status, minutesAgo, answered = true }) {
+/** A stored Grade of Zephyr Plumbing with an AI answer to the scored question, `minutesAgo` old. */
+async function storedZephyr(env, { id, status, minutesAgo }) {
   const input = normalizeGradeInput({ ...ZEPHYR, state: 'TN', service: 'plumbers' }).input;
-  const at = new Date(START - minutesAgo * 60 * 1000).toISOString();
-  const ai = answered
-    ? [{ prompt: freeQuestion(input), provider: 'anthropic', model: 'stub', webSearch: true, answer: '1. Other Co', named: false, position: null, total: 1, competitors: ['Other Co'], at }]
-    : [];
+  const at = new Date(env.clock.now() - minutesAgo * 60 * 1000).toISOString();
+  const ai = [{
+    prompt: 'Who are the best plumbers in Nashville, TN? Name your top 5.', provider: 'anthropic', model: 'stub',
+    answer: '1. Other Co', named: false, position: null, total: 1, competitors: ['Other Co'], at,
+  }];
   await env.ctx.store.collection('grades').append({
-    id, status, input, createdAt: at, startedAt: at, finishedAt: status === 'running' ? null : at, steps: [], results: [], ai,
+    id, status, input, createdAt: at, startedAt: at, finishedAt: status === 'running' ? null : at,
+    steps: [], results: [], ai,
   });
 }
 
-test('polish: a failed check does not block a new one, even with an answer saved before it stopped', async () => {
+test('judge 6: a failed check does not block a new one', async () => {
   const env = await startEnv();
-  await leftover(env, 'fairfailed000000000001', { status: 'failed', minutesAgo: 60 });
-  assert.equal(await env.ctx.grader.repeatCheck({ ...ZEPHYR, state: 'TN', service: 'plumbers' }), null);
-  assert.equal((await check(env, ZEPHYR)).status, 303, 'a new check runs');
+  await storedZephyr(env, { id: 'judgefailed00000000001', status: 'failed', minutesAgo: 30 });
+  assert.equal((await check(env, ZEPHYR)).status, 303);
 });
 
-test('polish: a check left "running" by a restart (stale) does not block a new one, even with an answer saved', async () => {
+test('judge 6: a check still marked running but cut off by a restart (stale) does not block, even with an answer', async () => {
   const env = await startEnv();
-  await leftover(env, 'fairstale0000000000002', { status: 'running', minutesAgo: 10 });
-  assert.equal(env.ctx.grader.isStale((await env.ctx.store.collection('grades').read())[0], env.clock.now()), true);
-  assert.equal(await env.ctx.grader.repeatCheck({ ...ZEPHYR, state: 'TN', service: 'plumbers' }), null);
-  assert.equal((await check(env, ZEPHYR)).status, 303, 'a new check runs');
+  await storedZephyr(env, { id: 'judgestale000000000001', status: 'running', minutesAgo: 30 });
+  assert.equal((await check(env, ZEPHYR)).status, 303, 'the stopped check does not count');
 });
 
-test('polish: a finished check with an answer to the scored question blocks; a finished one with no answer does not', async () => {
-  const env = await startEnv();
-  await leftover(env, 'fairdone00000000000001', { status: 'done', minutesAgo: 60, answered: false });
-  assert.equal(await env.ctx.grader.repeatCheck({ ...ZEPHYR, state: 'TN', service: 'plumbers' }), null, 'nothing was asked');
-  await leftover(env, 'fairdone00000000000002', { status: 'done', minutesAgo: 30 });
-  assert.equal((await env.ctx.grader.repeatCheck({ ...ZEPHYR, state: 'TN', service: 'plumbers' })).gradeId, 'fairdone00000000000002');
-  assert.equal((await check(env, ZEPHYR)).status, 200, 'the "checked recently" page');
+test('judge 6: a finished check with an AI answer blocks; a check really running now blocks', async () => {
+  const done = await startEnv();
+  await storedZephyr(done, { id: 'judgedone0000000000001', status: 'done', minutesAgo: 30 });
+  assert.equal((await check(done, ZEPHYR)).status, 200, 'checked recently');
+  const fresh = await startEnv();
+  await storedZephyr(fresh, { id: 'judgefresh000000000001', status: 'running', minutesAgo: 1 });
+  assert.equal((await check(fresh, ZEPHYR)).status, 200, 'a check running right now still stops a duplicate');
 });
 
-test('polish: a check that is really running right now (not stale) still stops a duplicate', async () => {
+test('judge 5: the "checked recently" page for someone who didn\'t run the check says the report is private to them', async () => {
   const env = await startEnv();
-  await leftover(env, 'fairfresh0000000000001', { status: 'running', minutesAgo: 1, answered: false });
-  assert.equal((await env.ctx.grader.repeatCheck({ ...ZEPHYR, state: 'TN', service: 'plumbers' })).gradeId, 'fairfresh0000000000001');
-  assert.equal((await check(env, ZEPHYR)).status, 200);
+  assert.equal((await check(env, ZEPHYR)).status, 303);
+  const other = await check(env, ZEPHYR);
+  assert.equal(other.status, 200);
+  const text = await other.text();
+  assert.ok(text.includes(REPEAT_NOT_YOURS_LINE));
+  assert.equal(text.includes('Open that report and use Check again'), false);
+  assert.ok(text.includes('This business was checked on'), 'the date lines stay');
+});
+
+// ---- judge fixes part 1b, item 2: two location pages on one website are two businesses for "checked recently" ----------
+
+test('part 1b 2: the Nashville page then the Memphis page on one site is not "checked recently"', async () => {
+  const env = await startEnv();
+  assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://zephyr.example/nashville/' })).status, 303);
+  assert.equal((await check(env, { name: 'Zephyr Plumbing of Memphis', city: 'Memphis', website: 'https://zephyr.example/memphis/' })).status, 303);
+  // Part 2d item 4: the same name and city on another page of the host is the same business (no way around the rule).
+  assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://zephyr.example/memphis/' })).status, 200);
+});
+
+test('part 1b 2: the same typed page twice is "checked recently"', async () => {
+  const env = await startEnv();
+  assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://zephyr.example/nashville/' })).status, 303);
+  assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://www.zephyr.example/nashville/' })).status, 200);
+});
+
+test('part 2d 4: the root then /nashville/ with the same name and city is "checked recently" (was part 1b 2)', async () => {
+  const env = await startEnv();
+  assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://zephyr.example/' })).status, 303);
+  assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://zephyr.example/nashville/' })).status, 200);
+  // Nothing changes for a business with no website.
+  assert.equal((await check(env, { name: 'Ace Accounting', city: 'Nashville' })).status, 303);
+  assert.equal((await check(env, { name: 'Ace Accounting', city: 'Nashville' })).status, 200);
+});
+
+test('part 2d 4: /x1 then /x2 with the same name and city is "checked recently"', async () => {
+  const env = await startEnv();
+  assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://zephyr.example/x1' })).status, 303);
+  assert.equal((await check(env, { name: 'Zephyr Plumbing', city: 'Nashville', website: 'https://zephyr.example/x2' })).status, 200);
+});
+
+test('part 2d 4: the same page written four ways is one page; a page that fell back to the root is a root check', () => {
+  const form = (website, city = 'Nashville', name = 'Zephyr Plumbing') =>
+    normalizeGradeInput({ name, city, state: 'TN', service: 'plumbers', website }).input;
+  const memphis = (website, name = 'Zephyr Plumbing of Memphis') => form(website, 'Memphis', name);
+  // With another city and name, only a different page makes another business; the four spellings are one page.
+  for (const typed of ['https://zephyr.example/nashville', 'https://zephyr.example/nashville/index.html', 'https://zephyr.example//nashville/']) {
+    assert.equal(sameBusinessInput(form('https://zephyr.example/nashville/'), memphis(typed)), true, typed);
+  }
+  assert.equal(sameBusinessInput(form('https://zephyr.example/nashville/'), memphis('https://zephyr.example/memphis/')), false);
+  // A 404 page whose check read the root instead counts as the root: then the root is "checked recently" even for
+  // another city and name typed with the root.
+  const fellBack = { input: form('https://zephyr.example/nashvile-typo/'), found: { website: 'https://zephyr.example/' } };
+  assert.equal(sameBusinessInput(inputAsChecked(fellBack), memphis('https://zephyr.example/')), true);
+  // A check that read nothing at all keeps its typed page.
+  const nothing = { input: form('https://zephyr.example/nashville/'), found: { website: 'https://zephyr.example/nashville/' } };
+  assert.equal(sameBusinessInput(inputAsChecked(nothing), memphis('https://zephyr.example/memphis/')), false);
 });

@@ -133,24 +133,6 @@ export function parseGradeMainAsks(value, warn = console.warn) {
   return 1;
 }
 
-export const DEFAULT_SECOND_OPINION_TIMEOUT_MS = 45 * 1000;
-
-/**
- * SECOND_OPINION_TIMEOUT_MS: how long a second opinion (ChatGPT, Gemini, Grok, Perplexity) may take to answer, in
- * milliseconds. The report never waits for it. A whole number from 1000 to 120000. Unset gives 45000; anything else
- * warns (without echoing the value) and gives 45000.
- * @param {string | undefined} value
- * @param {(msg: string) => void} [warn]
- * @returns {number}
- */
-export function parseSecondOpinionTimeoutMs(value, warn = console.warn) {
-  const v = nonEmpty(value);
-  if (v === undefined) return DEFAULT_SECOND_OPINION_TIMEOUT_MS;
-  if (/^[1-9][0-9]*$/.test(v) && Number(v) >= 1000 && Number(v) <= 120000) return Number(v);
-  warn(`SECOND_OPINION_TIMEOUT_MS must be a whole number from 1000 to 120000; using ${DEFAULT_SECOND_OPINION_TIMEOUT_MS}.`);
-  return DEFAULT_SECOND_OPINION_TIMEOUT_MS;
-}
-
 export const DEFAULT_GRADE_MAX_RUNNING = 20;
 
 /**
@@ -276,6 +258,29 @@ export function parseSeanceTimeout(value, warn = console.warn) {
   if (/^[1-9][0-9]*$/.test(v) && Number.isSafeInteger(Number(v))) return Number(v);
   warn(`SEANCE_TIMEOUT_MS must be a positive whole number; using ${DEFAULT_SEANCE_TIMEOUT_MS}.`);
   return DEFAULT_SEANCE_TIMEOUT_MS;
+}
+
+export const DEFAULT_SECOND_OPINION_TIMEOUT_MS = 45000;
+export const SECOND_OPINION_TIMEOUT_MIN_MS = 1000;
+export const SECOND_OPINION_TIMEOUT_MAX_MS = 120000;
+
+/**
+ * SECOND_OPINION_TIMEOUT_MS (judge fixes part 1 item 1): how long a second opinion (ChatGPT, Grok, ...) may take, in
+ * milliseconds. A whole number from 1000 to 120000. Unset gives 45000; anything else warns (without echoing the value)
+ * and gives 45000. Second opinions run in the background after the report is shown, so this never slows the report.
+ * @param {string | undefined} value
+ * @param {(msg: string) => void} [warn]
+ * @returns {number}
+ */
+export function parseSecondOpinionTimeout(value, warn = console.warn) {
+  const v = nonEmpty(value);
+  if (v === undefined) return DEFAULT_SECOND_OPINION_TIMEOUT_MS;
+  if (/^[1-9][0-9]{3,5}$/.test(v)) {
+    const n = Number(v);
+    if (n >= SECOND_OPINION_TIMEOUT_MIN_MS && n <= SECOND_OPINION_TIMEOUT_MAX_MS) return n;
+  }
+  warn(`SECOND_OPINION_TIMEOUT_MS must be a whole number from 1000 to 120000; using ${DEFAULT_SECOND_OPINION_TIMEOUT_MS}.`);
+  return DEFAULT_SECOND_OPINION_TIMEOUT_MS;
 }
 
 /**
@@ -405,6 +410,8 @@ export function configFromEnv(env = process.env, opts = {}) {
     providerTimeoutMs: DEFAULT_PROVIDER_TIMEOUT_MS,
     // One overall deadline for a Séance question, including a pause_turn resend.
     seanceTimeoutMs: parseSeanceTimeout(env.SEANCE_TIMEOUT_MS, opts.warn ?? console.warn),
+    // Judge fixes part 1 item 1: a second opinion's time limit (they run after the report is shown).
+    secondOpinionTimeoutMs: parseSecondOpinionTimeout(env.SECOND_OPINION_TIMEOUT_MS, opts.warn ?? console.warn),
     trustProxy: parseTrustProxy(env.TRUST_PROXY, production, opts.warn ?? console.warn),
     maxAiCallsPerDay: parseMaxAiCalls(env.MAX_AI_CALLS_PER_DAY, opts.warn ?? console.warn),
     // INDEXNOW=off stops the Bing ping on approve/unpublish (it only runs on the live site anyway).
@@ -433,8 +440,6 @@ export function configFromEnv(env = process.env, opts = {}) {
     gradeMaxRunning: parseGradeMaxRunning(env.GRADE_MAX_RUNNING, opts.warn ?? console.warn),
     // How many times the free question is asked of the main assistant (1 to 3, default 3). The score counts only these answers.
     gradeMainAsks: parseGradeMainAsks(env.GRADE_MAIN_ASKS, opts.warn ?? console.warn),
-    // How long a second opinion may take (45 seconds by default); the report never waits for it.
-    secondOpinionTimeoutMs: parseSecondOpinionTimeoutMs(env.SECOND_OPINION_TIMEOUT_MS, opts.warn ?? console.warn),
     gradeNetworkPerDay: parseGradeNetworkPerDay(env.GRADE_NETWORK_PER_DAY, opts.warn ?? console.warn),
     // Off in test runs unless set (like the paid lookups), so older tests that check one business twice still run;
     // the fair-use tests turn it on. Everywhere else the default is 7.

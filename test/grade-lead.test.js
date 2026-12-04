@@ -874,3 +874,33 @@ test('name check: a carried answer that was cut short is not re-read, so a late 
   assert.equal(a2.named, true);
   assert.equal(checker.calls.length, 0);
 });
+
+// ---- judge fixes part 2d item 1: the owner's shorter name, with the second look on ------------------------------------
+
+test('part 2d 1: with the second look on, a "must NOT" short name is never added back, and a real short name stays named', async () => {
+  // A checker that says every name is a business and the same business: the strongest second look there is.
+  const sure = () => stubChecker(({ names }) => ({ isBusiness: new Map(names.map(n => [n, 0.99])), sameAs: new Map(names.map(n => [n, 0.99])) }));
+  for (const [said, owner, service] of [
+    ['Green Hills', 'Green Hills Dental', 'dentist'], ['Hyde', 'Hyde Brothers Booksellers', 'bookstore'],
+    ['Music City', 'Music City Roofing', 'roofers'], ['Smith Plumbing', 'Smith Plumbing Supply', 'plumbers'],
+    ['Main Street', 'Main Street Bakery', 'bakery'],
+  ]) {
+    const env = await startEnv({ assistantProvider: stubAssistant(`1. ${said}\n2. Ledger Lane`), nameChecker: sure() });
+    const id = await startGrade(env, { ...NO_SITE, name: owner, service });
+    const a = (await readJson(env, 'grades.json', [])).find(x => x.id === id).ai[0];
+    assert.equal(a.named, false, `${said} / ${owner}`);
+    assert.equal(a.nameCheck?.addedNamed ?? false, false, `${said}: not added back`);
+  }
+  for (const [said, owner, service] of [
+    ['Hiller', 'Hiller Plumbing, Heating, Cooling & Electrical', 'plumbers'], ['Perenn', 'Perenn Bakery', 'bakery'],
+    // Part 2e item 2: a sure second look adds these shorter names back as the owner.
+    ["Merridee's", "Merridee's Breadbasket", 'bakery'], ['Parnassus', 'Parnassus Books', 'bookstore'],
+  ]) {
+    const env = await startEnv({ assistantProvider: stubAssistant(`1. Ledger Lane\n2. ${said}`), nameChecker: sure() });
+    const id = await startGrade(env, { ...NO_SITE, name: owner, service });
+    const a = (await readJson(env, 'grades.json', [])).find(x => x.id === id).ai[0];
+    assert.equal(a.named, true, `${said} / ${owner}`);
+    assert.equal(a.position, 2, `${said}: at its place`);
+    assert.equal(a.competitors.includes(said), false, `${said}: never another business`);
+  }
+});

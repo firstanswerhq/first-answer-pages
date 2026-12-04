@@ -5,6 +5,7 @@ import {
   HOURS_PATTERN, STREET_PATTERN, CTA_PATTERN, hasReviewSignal, serviceAreaPattern, serviceAreaSource,
 } from './page-facts.js';
 import { AI_AGENTS, parseRobots, mayFetchRoot } from './robots.js';
+import { pageWords, readPageOf } from './page-words.js';
 
 const MAX_FIX = 160;
 
@@ -128,7 +129,8 @@ export const CHECKS = Object.freeze([
     label: 'Call or book button on the home page',
     passText: 'Your home page has a call or book button.',
     failText: 'We found no call or book button or link.',
-    fix: 'Add a clear button such as "Call now" or "Get a free estimate" near the top of your home page.',
+    // Judge fixes part 2 item F: an example that fits any local business.
+    fix: 'Add a clear button such as "Call now" or "Call or visit us" near the top of your home page.',
   },
   {
     id: 'reviews-visible', group: 'customer_basics', points: 3,
@@ -176,9 +178,21 @@ export function checkById(id, input) {
   const found = CHECKS.find(c => c.id === id);
   // A fix whose example is built from the owner's own service and city (final read item 35).
   const check = found && typeof found.fixFor === 'function' && input ? { ...found, fix: found.fixFor(input) } : found;
-  if (!check || !check.serviceArea || input?.noStorefront !== true) return check;
+  if (!check || !check.serviceArea || input?.noStorefront !== true) return worded(check, input);
   const v = check.serviceArea;
-  return { ...check, label: v.label, passText: v.passText, failText: v.failText, fix: v.fix(input) };
+  return worded({ ...check, label: v.label, passText: v.passText, failText: v.failText, fix: v.fix(input) }, input);
+}
+
+/**
+ * Judge fixes part 2d item 3: a check's own label and sentences say "your page" when the check read the page the owner
+ * typed (`input.readPage`, set only by the report code). Unchanged otherwise.
+ */
+function worded(check, input) {
+  if (!check || !readPageOf(input)) return check;
+  return {
+    ...check, label: pageWords(check.label, true), passText: pageWords(check.passText, true),
+    failText: pageWords(check.failText, true), fix: pageWords(check.fix, true),
+  };
 }
 
 // Plain names for the AI crawlers, so a blocked list reads "ChatGPT (GPTBot)", not just "GPTBot".

@@ -110,7 +110,7 @@ export function createSeanceRouter(ctx) {
       const listing = ctx.store.findById(req.params.id);
       if (!listing) {
         return res.status(404).type('html').send(
-          messagePage('Listing not found', 'That listing does not exist.', { href: '/', text: 'Back to the directory' }),
+          messagePage('Listing not found', "That listing doesn't exist.", { href: '/', text: 'Back to the directory' }),
         );
       }
       const runs = await history.list(listing.id);

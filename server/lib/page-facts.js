@@ -232,7 +232,7 @@ function emptyFacts() {
     links: [],
     // True when the page has a questions-and-answers section (Requirement 3.11).
     faq: false,
-    jsonLd: { blockCount: 0, unreadableCount: 0, blocks: [], types: [], business: null },
+    jsonLd: { blockCount: 0, unreadableCount: 0, blocks: [], types: [], business: null, businesses: [] },
   };
 }
 
@@ -529,12 +529,16 @@ function hasValue(v) {
   return false;
 }
 
+/** Judge fixes part 1b item 5: at most this many business labels are kept from one page. */
+const MAX_BUSINESSES = 20;
+
 function readJsonLd(bodies) {
-  const result = { blockCount: bodies.length, unreadableCount: 0, blocks: [], types: [], business: null };
+  const result = { blockCount: bodies.length, unreadableCount: 0, blocks: [], types: [], business: null, businesses: [] };
   const seen = new Set();
   let local = null;
   let fallback = null;
   let stub = null;
+  const locals = [];
   for (const body of bodies) {
     let value;
     try {
@@ -557,6 +561,7 @@ function readJsonLd(bodies) {
       // A bare local node (no name and no telephone, such as {"@type":"Plumber","@id":"#joe"}) is kept only as a
       // last local choice, so it cannot beat a full organization (V201).
       if (nodeTypes(node).some(t => BUSINESS_TYPES.has(t))) {
+        if (str(node.name) || str(node.telephone)) locals.push(node);
         if (!local && (str(node.name) || str(node.telephone))) local = node;
         else if (!stub) stub = node;
       } else if (!fallback && isBusinessNode(node)) {
@@ -566,6 +571,9 @@ function readJsonLd(bodies) {
   }
   const chosen = local ?? fallback ?? stub;
   if (chosen) result.business = readBusiness(chosen);
+  // Judge fixes part 1b item 5: every named local-business label, in page order (a bakery with three locations has
+  // three), so the check can pick the one for the place the owner typed. `business` above is unchanged (the scored one).
+  result.businesses = locals.slice(0, MAX_BUSINESSES).map(readBusiness);
   return result;
 }
 
