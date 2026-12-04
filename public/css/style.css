@@ -2964,6 +2964,8 @@ p.grade-prepared-by { font-weight: 700; font-size: 1.1rem; }
 
 @media (prefers-reduced-motion: reduce) {
   .interact-panel { animation: none; }
+  .health-flow { animation: none; display: none; }
+  .health-orb-host { display: none; }
 }
 
 /* Print: hide all drill-down UI */

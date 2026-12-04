@@ -95,7 +95,7 @@ test('H1: the intro says what the colors mean, and the orb shows the score in th
 
 test('seven main nodes in the design\'s order, in the list and on both drawings, with the same words and statuses', () => {
   const html = healthMapHtml(model());
-  const list = [...listOf(html).matchAll(/<div class="health-group health-(\w+)" id="health-g-(\w+)">\s*<h3>[\s\S]*?<span class="health-group-name">([^<]+):<\/span> <span class="health-status">([^<]+)<\/span><\/h3>/g)]
+  const list = [...listOf(html).matchAll(/<div class="health-group health-(\w+)" id="health-g-(\w+)"[^>]*>\s*<h3>[\s\S]*?<span class="health-group-name">([^<]+):<\/span> <span class="health-status">([^<]+)<\/span><\/h3>/g)]
     .map(x => ({ id: x[2], status: x[1], name: x[3], label: x[4] }));
   assert.deepEqual(list.map(x => x.name), ['Website', 'AI answers', 'Google profile', 'Reviews', 'Details match', 'Links', 'Free listing']);
   assert.deepEqual(list.map(x => x.name), MAIN_NODES.map(n => n.name));
@@ -145,7 +145,7 @@ test('V4/H3: sub-nodes on the map have a symbol and the list\'s color, and no wo
   });
   // The same words never carry two severities: "Not found" is always red; Bing is "Not on Bing Maps yet".
   const list = listOf(html);
-  for (const row of list.match(/<li class="health-row health-\w+">[\s\S]*?<\/li>/g) ?? []) {
+  for (const row of list.match(/<li class="health-row health-\w+"[^>]*>[\s\S]*?<\/li>/g) ?? []) {
     if (/<span class="health-status">Not found<\/span>/.test(row)) assert.match(row, /health-row health-missing/, row);
   }
   assert.ok(textOf(list).includes('On Bing Maps: Not on Bing Maps yet'));
@@ -186,7 +186,7 @@ test('V9: a Website row that was not checked uses the check\'s own reason', () =
 
 test('color is never the only cue in the list or on a main node', () => {
   const html = healthMapHtml(model());
-  const rows = listOf(html).match(/<li class="health-row health-\w+">[\s\S]*?<\/li>/g) ?? [];
+  const rows = listOf(html).match(/<li class="health-row health-\w+"[^>]*>[\s\S]*?<\/li>/g) ?? [];
   assert.ok(rows.length > 40);
   for (const row of rows) {
     const status = /health-row health-(\w+)/.exec(row)[1];
@@ -308,7 +308,7 @@ test('V3/H8: the free listing has no health color; plain words; the Founding not
     assert.equal(notListed.mains.find(x => x.id === id).subs.some(s => /listing/i.test(s.name)), false, id);
   }
   const html = healthMapHtml(notListed, { full: true });
-  const group = /<div class="health-group health-info" id="health-g-listing">([\s\S]*?)<\/div>/.exec(html)?.[1] ?? '';
+  const group = /<div class="health-group health-info" id="health-g-listing"[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1] ?? '';
   assert.ok(group, 'the listing group has no health class');
   assert.equal(/Fix:/.test(group), false, 'no fix for information');
   assert.equal(/health-(?:good|partly|missing|not_checked)/.test(group), false);
@@ -318,7 +318,7 @@ test('V3/H8: the free listing has no health color; plain words; the Founding not
   assert.ok(FOUNDING_NOTE.length <= 160);
   const open = healthMapHtml(model(grade({ signals: signals({ listingInfo: { state: 'none', listing: null, foundersOpen: true } }) })));
   assert.equal(open.split(escapeHtml(FOUNDING_NOTE)).length - 1, 1);
-  assert.ok(/<div class="health-group[^"]*" id="health-g-listing">[\s\S]*?<p class="health-note">/.test(open));
+  assert.ok(/<div class="health-group[^"]*" id="health-g-listing"[^>]*>[\s\S]*?<p class="health-note">/.test(open));
   assert.equal(/Founding/.test(mapOf(open)), false, 'not on the map');
 
   const member = model(grade({ signals: signals({ listingInfo: { state: 'listed', listing: { id: 'z', phone: '(615) 555-0142', address: '', website: 'https://zephyr.example/' }, verified: true, founder: { number: 3 } } }) }));
@@ -354,7 +354,7 @@ test('J5, J6, J10: hover titles, a desktop click hint, a note on the unscored cl
   const html = healthMapHtml(model());
   assert.match(fullMapOf(html), /<g class="health-node health-node-\w+" data-name="Website"><title>Website: [^<]+<\/title>/);
   assert.ok(mapOf(html).includes(`<p class="health-click">${CLICK_HINT}</p>`));
-  const website = /<div class="health-group[^"]*" id="health-g-website">([\s\S]*?)<\/div>/.exec(html)[1];
+  const website = /<div class="health-group[^"]*" id="health-g-website"[^>]*>([\s\S]*?)<\/div>/.exec(html)[1];
   // The note sits right under its heading; both are escaped like every other line ("don't" has an apostrophe).
   assert.ok(website.includes(`<h4 class="health-cluster">${escapeHtml("Speaks AI's language")}</h4>\n  <p class="health-why">${escapeHtml(SPEAKS_NOTE)}</p>`));
   // The scored info file sits with the scored "Can AI read your website" checks.
@@ -400,7 +400,7 @@ test('H5: no AI answer is one plain line with a link, not an empty "Answer 1" ro
   const reason = "The AI assistant didn't reply this time. Run a new check later to see what it says about you.";
   const m = model(grade(), { aiRows: [], aiStatus: 'not_checked', aiReason: reason });
   const html = healthMapHtml(m, { runNew });
-  const group = /<div class="health-group health-not_checked" id="health-g-ai">([\s\S]*?)<\/div>/.exec(html)?.[1] ?? '';
+  const group = /<div class="health-group health-not_checked" id="health-g-ai"[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1] ?? '';
   assert.equal(/Answer 1/.test(group), false);
   assert.match(group, /<p class="health-why">The AI assistant didn(?:'|&#39;|&#x27;|&apos;)t reply this time\. <a href="\/grade\?from=abc">Run a new check<\/a> later to see what it says about you\.<\/p>/);
   assert.ok(reason.length <= 160);

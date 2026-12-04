@@ -358,8 +358,8 @@ test('K2: a passed check whose details could not be read has the same tip on its
   assert.equal(/Partly<\/span><strong>[^<]*<\/strong><br><span class="grade-points">\d+ of \d+ points/.test(html), false, 'never "Partly" with "N of N points" for a tip');
   assert.equal(html.includes('<strong>Tip:</strong>'), false);
   assert.match(html, /<strong class="health-row-name">Tap-to-call phone number:<\/strong> <span class="health-status">Found a link, but not the number<\/span>/);
-  assert.match(html, /<li class="health-row health-partly"><span class="health-sym" aria-hidden="true">!<\/span><strong class="health-row-name">Tap-to-call phone number:/);
-  assert.equal(/<li class="health-row health-good">(?:(?!<\/li>).)*but not/.test(html), false, 'no green mark next to "but"');
+  assert.match(html, /<li class="health-row health-partly"(?: data-drill-sub="[^"]*")?><span class="health-sym" aria-hidden="true">!<\/span><strong class="health-row-name">Tap-to-call phone number:/);
+  assert.equal(/<li class="health-row health-good"[^>]*>(?:(?!<\/li>).)*but not/.test(html), false, 'no green mark next to "but"');
   // The CSV says the same word for the check.
   assert.ok(csvSection(reportCsvFor(g), 'check').some(r => r.item === 'Tap-to-call phone number' && r.status === 'Partly' && r.points_earned === '4'));
 });

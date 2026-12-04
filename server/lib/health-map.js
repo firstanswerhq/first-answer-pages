@@ -375,7 +375,7 @@ function reasonHtml(reason, runNew) {
   return typeof runNew === 'function' ? safe.replace(/Run a new check/g, () => runNew('Run a new check')) : safe;
 }
 
-function drillPanel(sub, full, gradeId, contactEmail) {
+function drillPanel(sub, full, gradeId, contactEmail, runNew, noRecheck) {
   if (!full) return '';
   const statusLine = `<p class="drill-status drill-status-${sub.status}">${sym(sub.status)}<strong>${h(sub.name)}:</strong> ${h(sub.label)}</p>`;
   let fixLine;
@@ -387,9 +387,15 @@ function drillPanel(sub, full, gradeId, contactEmail) {
   } else {
     fixLine = '';
   }
-  const recheckLine = gradeId
-    ? `<form class="drill-recheck" method="post" action="/grade/${h(gradeId)}/recheck"><button type="submit" class="btn btn-sm">Check again</button></form>`
-    : '<p class="drill-recheck hint">Run a new check to see if this improved.</p>';
+  // A report with no website has nothing to read again, so its panels never offer "Check again" (or any recheck line).
+  // The sentence with no report id is itself the link when the page gave one, so it is never an unlinked mention.
+  let recheckLine;
+  if (noRecheck) recheckLine = '';
+  else if (gradeId) recheckLine = `<form class="drill-recheck" method="post" action="/grade/${h(gradeId)}/recheck"><button type="submit" class="btn btn-sm">Check again</button></form>`;
+  else {
+    const text = 'Run a new check to see if this improved.';
+    recheckLine = `<p class="drill-recheck hint">${typeof runNew === 'function' ? runNew(text) : h(text)}</p>`;
+  }
   let helpLine = '';
   if (contactEmail) {
     helpLine = `<p class="drill-help">Want someone to handle this? <a href="mailto:${h(contactEmail)}">Contact us</a></p>`;
@@ -397,14 +403,14 @@ function drillPanel(sub, full, gradeId, contactEmail) {
   return `<div class="health-drill-panel" hidden>${statusLine}${fixLine}${recheckLine}${helpLine}<button type="button" class="drill-back" aria-label="Back">← Back</button></div>`;
 }
 
-function rowHtml(sub, full, runNew, gradeId, contactEmail) {
+function rowHtml(sub, full, runNew, gradeId, contactEmail, noRecheck) {
   const reason = sub.reason ? ` <span class="health-why">${reasonHtml(sub.reason, runNew)}</span>` : '';
   const fix = full && sub.fix && sub.status !== 'info' ? ` <span class="health-fix"><strong>Fix:</strong> ${h(sub.fix)}</span>` : '';
-  const panel = drillPanel(sub, full, gradeId, contactEmail);
+  const panel = drillPanel(sub, full, gradeId, contactEmail, runNew, noRecheck);
   return `<li class="health-row health-${sub.status}" data-drill-sub="${h(sub.name)}">${sym(sub.status)}<strong class="health-row-name">${h(sub.name)}:</strong> <span class="health-status">${h(sub.label)}</span>${reason}${fix}${panel}</li>`;
 }
 
-function groupHtml(main, full, runNew, gradeId, contactEmail) {
+function groupHtml(main, full, runNew, gradeId, contactEmail, noRecheck) {
   const parts = [];
   let cluster;
   let list = [];
@@ -433,7 +439,7 @@ function groupHtml(main, full, runNew, gradeId, contactEmail) {
       }
     }
     if (sub.status !== 'good') allGood = false;
-    list.push(rowHtml(sub, full, runNew, gradeId, contactEmail));
+    list.push(rowHtml(sub, full, runNew, gradeId, contactEmail, noRecheck));
   }
   flush();
   if (main.reason) parts.push(`<p class="health-why">${reasonHtml(main.reason, runNew)}</p>`);
@@ -598,10 +604,10 @@ function phoneSvg(model) {
  * @param {{ full?: boolean, runNew?: (text: string) => string }} [opts] `runNew` gives the report's own
  *   "Run a new check" link (trusted HTML), so every mention of it in a reason is a link.
  */
-export function healthMapHtml(model, { full = false, runNew, mapFirst = false, gradeId, contactEmail } = {}) {
+export function healthMapHtml(model, { full = false, runNew, mapFirst = false, gradeId, contactEmail, noRecheck = false } = {}) {
   // A report from before these checks: one line with the link, not the same link on every row (Step 2 review V10).
   const oldNote = model.old ? `\n  <p class="health-note health-old">${reasonHtml(OLD_REPORT_NOTE, runNew)}</p>` : '';
-  const groups = model.mains.map(m => groupHtml(m, full, runNew, gradeId, contactEmail)).join('\n');
+  const groups = model.mains.map(m => groupHtml(m, full, runNew, gradeId, contactEmail, noRecheck)).join('\n');
   // Final read item 21: on phones the small script starts the list collapsed and shows this button; without the
   // script (or on a wide screen) the whole list shows and the button stays hidden.
   const rows = (groups.match(/<li class="health-row\b/gu) ?? []).length;

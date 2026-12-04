@@ -117,7 +117,8 @@ export function uploadPage({ photoEnabled = true, discarded = false, founders, f
     return layout({ title: 'List your business free | First Answer Pages', body: manualBody, ...search });
   }
   const body = `<section class="rise">
-  <h1>List your business free</h1>${discardedNote}
+  <h1>List your business free</h1>
+  <p class="rise-revive">Bring an old phone book ad back to life. Snap a photo and we&#39;ll fill in a draft.</p>${discardedNote}
   <p class="tagline">Send a photo of a business card, flyer, sign or storefront. We&#39;ll read it into a draft listing.</p>
   <p>You get to look over and fix every field before anything is published. The photo is read once and isn&#39;t saved.</p>${invite}
   <form id="rise-form" class="rise-form" method="POST" action="/rise" enctype="application/x-www-form-urlencoded">

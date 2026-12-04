@@ -362,7 +362,7 @@ export function createApp(deps = {}) {
     const check = config.graderEnabled !== false ? `<p><a href="${NOT_FOUND_CHECK_HREF}">${NOT_FOUND_CHECK_TEXT}</a></p>` : '';
     res.status(404).type('html').send(layout({
       title: 'Page not found',
-      body: `<section class="message"><h1>Page not found</h1><p><a href="/">Back to the directory</a></p>${check}</section>`,
+      body: `<section class="message"><h1>Page not found</h1><p>This page is still in the grave.</p><p><a href="/">Back to the directory</a></p>${check}</section>`,
     }));
   });
 
