@@ -1,3 +1,5 @@
+> **Note (Dec 4, 2026):** this spec and the code for it were written and built by Claude on Nov 15, outside Kiro. See "What was not built by Kiro" in the README.
+
 # Implementation Plan
 
 - [x] 1. Founding Member program

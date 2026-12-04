@@ -2,7 +2,7 @@
 
 The old phone book, back from the dead and readable by AI. Built with Kiro for Kiroween 2026 (Resurrection).
 
-**Live:** [firstanswerpages.com](https://firstanswerpages.com) · **Video:** VIDEO LINK · **License:** MIT
+**Live:** [firstanswerpages.com](https://firstanswerpages.com) · **Video:** [youtu.be/Y9vQ9KbBKCs](https://youtu.be/Y9vQ9KbBKCs) · **License:** MIT
 
 A plumber with a fridge magnet and no website doesn't exist to an AI assistant. First Answer Pages gives every local business a free listing that people and AI can both read, and a free check that shows an owner whether AI names them today. It is part of First Answer (firstanswerhq.com).
 
@@ -26,17 +26,19 @@ First Answer Pages is two things in one. It's a directory that carries the signs
 
 Two AIs, one rule. Kiro writes the code and the tests. Claude reviews Kiro's work, runs the test suite in the cloud, and writes its findings back into `.kiro/specs` as fix lists with no code in them. The owner decides what the product does and approves every feature.
 
-Kiro's terminal didn't work on the build laptop, so Claude also saved Kiro's work to GitHub. That's why Claude shows as co-author on Kiro's commits. The commit subjects say who did what: "built by Kiro" or "written by Claude".
+Kiro's terminal didn't work on the build laptop, so for most of the build Claude also saved Kiro's work to GitHub. That's why Claude shows as co-author on most commits, Kiro's included. From Dec 1 the work was saved on the build laptop under the owner's name. Most commit subjects say who did what ("built by Kiro", "from Kiro", "written by Claude", "Claude:"). Work from Nov 14 to 17 has no label; it was Claude's (see "What was not built by Kiro").
+
+**Where to see Kiro's own record.** The history starts on Nov 8 with Kiro's first spec. Kiro's own task logs, `.kiro/specs/listings-and-ai-readable-pages/tasks.meta.json` (29 tasks, Nov 8) and `.kiro/specs/super-pages/tasks.meta.json` (131 tasks, Nov 9 and 10), list every task Kiro ran with its session IDs: the directory, the listing pages, `/llms.txt`, the MCP server, photo listing and the Séance. Kiro's built-in property-test runner shows no results there, because the laptop's terminal never returned output; the property tests ran in the cloud instead.
 
 | Kiro feature | Where to look | What it did here |
 | --- | --- | --- |
 | Specs | `.kiro/specs` (10 feature specs and 2 fix-list folders, 71 numbered requirements, more than 540 checked tasks) | The main features: requirements, design, tasks. Every review round after that is a file in the same folder (over 130 of them), behavior and test cases only. |
 | Steering | `.kiro/steering` (6 files) | Product, structure, tech, wording rules, safe website fetching, and a build-process note. |
-| Hooks | `.kiro/hooks` (2 hooks) | An agent hook fixes wording in the report's text files when they're saved. A second hook is set to run the check's tests on save; on the build laptop it couldn't report back, so the suite ran in the cloud after each push. |
+| Hooks | `.kiro/hooks` (2 hooks) | An agent hook fixes wording in the two report text files (`grade-html.js`, `fix-kit.js`) when they're saved. A second hook is set to run the check's tests on save; on the build laptop it couldn't report back, so the suite ran in the cloud after each push. |
 | Property tests | `test/` (63 files use fast-check, 178 property checks) | Address guard, safe fetch, name matching, the daily AI budget. |
 | MCP | `server/routes/mcp.js`, `server/lib/mcp.js` | MCP is the product: the site is an MCP server with `search_listings`, `get_listing` and `request_quote`. |
 
-**Start reading with the rebuild.** The first version of the AI Visibility Check was written by Claude, outside Kiro. On Nov 18 its source (14 files) was deleted and Kiro rebuilt it from `.kiro/specs/ai-visibility-grader`, with the existing tests as the bar. The first day took 17 review rounds, each a dated file in that folder.
+**Start reading with the rebuild.** Kiro built the first version of the AI Visibility Check from its spec on Nov 11 and 12. From Nov 14 to 17 Claude reworked it heavily outside Kiro. So on Nov 18 its source (14 files) was deleted and Kiro rebuilt it from `.kiro/specs/ai-visibility-grader`, with the existing tests as the bar. The first day took 17 review rounds, each a dated file in that folder.
 
 ## Tests
 
@@ -44,17 +46,21 @@ Kiro's terminal didn't work on the build laptop, so Claude also saved Kiro's wor
 node --test
 ```
 
-2,501 tests. 2,491 pass. Tests use a temporary data folder and mock providers and make no network calls. Ten fail, and they're left red on purpose: all ten were broken by drill-down work written outside Kiro on Nov 26 (see below).
+2,501 tests. 2,491 pass. Tests use a temporary data folder and mock providers and make no network calls. Ten fail. All ten are in drill-down pieces built outside Kiro on Nov 26 (listed below); Kiro's rebuild of those pieces wasn't finished by the deadline.
 
 - `test/health-map.test.js`: "seven main nodes…", "color is never the only cue…", "the CSS: reduced motion…", "V3/H8…", "J5, J6, J10…", "H5…", "V10/V11…"
 - `test/agency-report.test.js`: "K2…"
 - `test/grade-lead.test.js`: "gate on: the report shows the Lead_Form…"
 - `test/grade-review-fixes.test.js`: "a report with no website hides the search preview…"
 
+One timing test ("V80: a 1 MB page … stays under 200 ms") can also fail on a slow or busy machine; it passes when run on its own.
+
 ## What was not built by Kiro
 
-- The first version of the AI Visibility Check (Claude). Kiro replaced it on Nov 18. The tests it was rebuilt against came from that first version.
+- Claude's Nov 14 to 17 rework of the AI Visibility Check (Kiro built the first version on Nov 11 and 12). It was deleted on Nov 18 and Kiro rebuilt the check from its spec.
 - A handful of pieces from Nov 26 and 27 (Claude): the "describe what you do" box on the check form, two settings, the Checking page progress bar, the health list drill-down (`public/js/health-drill.js`), the globe drawing (`public/js/health-orb.js`), and most of the tap layer on the health map (`public/js/health-interact.js`). The full list is in `.kiro/specs/judge-fixes/fixes-2026-12-01-part3.md`. Rebuilding them in Kiro was planned and not finished before the deadline.
+- Work from Nov 14 to 17 (Claude): the phone-book restyle, Founding Members and the paid Verified stamp, including their spec in `.kiro/specs/founders-and-verification` (`server/lib/founders.js`, `server/lib/trust.js`, `server/lib/trust-providers.js`, `server/routes/verify.js` and their tests), and the first ChatGPT and Gemini second opinions. The second opinions were replaced in the Nov 18 rebuild. Founding Members and the Verified stamp were not rebuilt.
+- Smaller fixes by Claude on top of Kiro's work: Nov 10 ("plus cloud fixes" and review fixes), Nov 26 (speed and page-freeze fixes) and Nov 27 (the monthly watch route order).
 - Seven fixes from Nov 30 (Claude) were reverted on Dec 1 and rebuilt by Kiro.
 - The review notes and fix lists in `.kiro/specs` (Claude). Kiro built from them.
 - No code existed before the contest.
@@ -186,7 +192,7 @@ Without an AI key, runs use a built-in mock, and every mock answer is labeled "D
 
 ### The AI Visibility Grader (`/grade`)
 
-A free check for one local business. The owner types the business name, city, state, what they do, and a website if they have one. In about two minutes the Grader shows:
+A free check for one local business. The owner types the business name, city, state, what they do, and a website if they have one. In about a minute the Grader shows:
 
 - whether an AI assistant names the business when asked for the best business like it in that city, and who it names instead;
 - whether the business's website lets AI assistants in (`robots.txt`), labels its name and phone in a way AI can read, and has an `llms.txt` info sheet;
