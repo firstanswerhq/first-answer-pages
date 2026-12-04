@@ -38,7 +38,7 @@ Kiro's terminal didn't work on the build laptop, so for most of the build Claude
 | Property tests | `test/` (63 files use fast-check, 178 property checks) | Address guard, safe fetch, name matching, the daily AI budget. |
 | MCP | `server/routes/mcp.js`, `server/lib/mcp.js` | MCP is the product: the site is an MCP server with `search_listings`, `get_listing` and `request_quote`. |
 
-**Start reading with the rebuild.** The first version of the AI Visibility Check (Nov 11 to 17) was built in the cloud from the spec's task list, not in the Kiro IDE, so it has no Kiro task log, and Claude reworked it heavily from Nov 14 to 17. On Nov 18 its source (14 files) was deleted and Kiro rebuilt it in the IDE from `.kiro/specs/ai-visibility-grader`, with the existing tests as the bar. The first day took 17 review rounds, each a dated file in that folder.
+**Start reading with the rebuild.** Kiro built the first version of the AI Visibility Check from its spec on Nov 11 and 12. From Nov 14 to 17 Claude reworked it heavily outside Kiro. So on Nov 18 its source (14 files) was deleted and Kiro rebuilt it from `.kiro/specs/ai-visibility-grader`, with the existing tests as the bar. The first day took 17 review rounds, each a dated file in that folder.
 
 ## Tests
 
@@ -57,7 +57,7 @@ One timing test ("V80: a 1 MB page … stays under 200 ms") can also fail on a s
 
 ## What was not built by Kiro
 
-- The first version of the AI Visibility Check (built in the cloud, reworked by Claude). Kiro replaced it on Nov 18. The tests it was rebuilt against came from that first version.
+- Claude's Nov 14 to 17 rework of the AI Visibility Check (Kiro built the first version on Nov 11 and 12). It was deleted on Nov 18 and Kiro rebuilt the check from its spec.
 - A handful of pieces from Nov 26 and 27 (Claude): the "describe what you do" box on the check form, two settings, the Checking page progress bar, the health list drill-down (`public/js/health-drill.js`), the globe drawing (`public/js/health-orb.js`), and most of the tap layer on the health map (`public/js/health-interact.js`). The full list is in `.kiro/specs/judge-fixes/fixes-2026-12-01-part3.md`. Rebuilding them in Kiro was planned and not finished before the deadline.
 - Work from Nov 14 to 17 (Claude): the phone-book restyle, Founding Members and the paid Verified stamp, including their spec in `.kiro/specs/founders-and-verification` (`server/lib/founders.js`, `server/lib/trust.js`, `server/lib/trust-providers.js`, `server/routes/verify.js` and their tests), and the first ChatGPT and Gemini second opinions. The second opinions were replaced in the Nov 18 rebuild. Founding Members and the Verified stamp were not rebuilt.
 - Smaller fixes by Claude on top of Kiro's work: Nov 10 ("plus cloud fixes" and review fixes), Nov 26 (speed and page-freeze fixes) and Nov 27 (the monthly watch route order).
