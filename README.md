@@ -2,7 +2,7 @@
 
 The old phone book, back from the dead and readable by AI. Built with Kiro for Kiroween 2026 (Resurrection).
 
-**Live:** [firstanswerpages.com](https://firstanswerpages.com) · **Video:** VIDEO LINK · **License:** MIT
+**Live:** [firstanswerpages.com](https://firstanswerpages.com) · **Video:** [youtu.be/Y9vQ9KbBKCs](https://youtu.be/Y9vQ9KbBKCs) · **License:** MIT
 
 A plumber with a fridge magnet and no website doesn't exist to an AI assistant. First Answer Pages gives every local business a free listing that people and AI can both read, and a free check that shows an owner whether AI names them today. It is part of First Answer (firstanswerhq.com).
 
