@@ -46,12 +46,9 @@ Kiro's terminal didn't work on the build laptop, so for most of the build Claude
 node --test
 ```
 
-2,501 tests. 2,491 pass. Tests use a temporary data folder and mock providers and make no network calls. Ten fail. All ten are in drill-down pieces built outside Kiro on Nov 26 (listed below); Kiro's rebuild of those pieces wasn't finished by the deadline.
+2,509 tests, all passing. Tests use a temporary data folder and mock providers and make no network calls.
 
-- `test/health-map.test.js`: "seven main nodes…", "color is never the only cue…", "the CSS: reduced motion…", "V3/H8…", "J5, J6, J10…", "H5…", "V10/V11…"
-- `test/agency-report.test.js`: "K2…"
-- `test/grade-lead.test.js`: "gate on: the report shows the Lead_Form…"
-- `test/grade-review-fixes.test.js`: "a report with no website hides the search preview…"
+Until Dec 4, ten tests failed. All ten were broken by drill-down pieces written outside Kiro on Nov 26. Kiro fixed them on Dec 4 from a fix list (`.kiro/specs/judge-fixes/fixes-2026-12-04-part5.md`, parts 5 and 5b), along with the phone tap on the health map.
 
 One timing test ("V80: a 1 MB page … stays under 200 ms") can also fail on a slow or busy machine; it passes when run on its own.
 
